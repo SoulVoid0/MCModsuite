@@ -46,12 +46,12 @@ void main() {
     float cov = tv_coverage(wx, wz);
     float d = tv_cloud(cov);
     float rain = tv_rain(cov);
-    if (d < 0.04) { kill(); return; }
+    if (d < 0.12) { kill(); return; }
     float thick = (28.0 + 230.0 * pow(d, 1.6)) * (1.0 + rain * 0.7);
     float base = uBase + (1.0 - d) * 26.0 - rain * 60.0;
     float topY = base + thick;
     // blocky but less boxy: shrink thin cells
-    float inset = (1.0 - smoothstep(0.1, 0.6, d)) * 0.3;
+    float inset = (1.0 - smoothstep(0.12, 0.3, d)) * 0.12;
 
     int f = gl_VertexID / 6, k = gl_VertexID % 6;
     vec2 q = Q[k];

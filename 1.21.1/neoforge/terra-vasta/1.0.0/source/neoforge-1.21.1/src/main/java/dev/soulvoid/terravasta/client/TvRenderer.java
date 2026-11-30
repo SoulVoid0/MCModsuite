@@ -67,6 +67,11 @@ public final class TvRenderer {
             && mc.level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL && !broken && !shaderpack();
     }
 
+    /** Clouds were drawn in the last frame (diagnostics). */
+    public boolean cloudsDrawn() {
+        return cloudsDrawn;
+    }
+
     public float spooky() {
         return Config.get(Config.SPOOKY, false) ? Config.get(Config.SPOOKY_DARKNESS, 0.55).floatValue() : 0f;
     }
@@ -120,7 +125,8 @@ public final class TvRenderer {
         camZ = cam.z;
         pt = e.getPartialTick().getGameTimeDeltaPartialTick(false);
         spooky = spooky();
-        atmo.update(level, pt, spooky, ClientWeather.active() ? ClientWeather.rain(pt) : level.getRainLevel(pt));
+        atmo.update(level, pt, spooky, ClientWeather.active()
+            ? Math.max(ClientWeather.rain(pt), ClientWeather.overcast(pt) * 0.6f) : level.getRainLevel(pt));
         effects = Config.get(Config.SHADERS, true) && !pack;
         model = TvClientState.model(level.dimension().location());
 
@@ -131,6 +137,8 @@ public final class TvRenderer {
 
         // clear our LOD target (depth 1 = nothing) so later passes can always sample it
         targets.bind(targets.lodFbo);
+        RenderSystem.depthMask(true);
+        RenderSystem.colorMask(true, true, true, true);
         GL11.glClearColor(0f, 0f, 0f, 0f);
         GL11.glClearDepth(1.0);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
@@ -204,6 +212,7 @@ public final class TvRenderer {
             f = new WeatherField(model != null ? model.s : 0x5eed1234);
         targets.bind(targets.cloudFbo);
         GL30.glClearBufferfv(GL11.GL_COLOR, 1, new float[] {0f, 0f, 0f, 0f});
+        RenderSystem.depthMask(true); // vanilla leaves depth writes off here, and a masked clear does nothing
         GL11.glClearDepth(1.0);
         GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
         RenderSystem.enableDepthTest();

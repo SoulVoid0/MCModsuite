@@ -99,6 +99,16 @@ public abstract class LevelChunkMixin extends ChunkAccess implements DeltaChunk,
     }
 
     @Override
+    public LevelChunkTicks<Block> blockTicks() {
+        return this.blockTicks;
+    }
+
+    @Override
+    public LevelChunkTicks<Fluid> fluidTicks() {
+        return this.fluidTicks;
+    }
+
+    @Override
     public void setTicks(final LevelChunkTicks<Block> blocks, final LevelChunkTicks<Fluid> fluids) {
         this.blockTicks = blocks;
         this.fluidTicks = fluids;

@@ -52,7 +52,7 @@ public final class WeatherField {
 
     /** Coverage above which rain falls. clear weather still has a few showers when {@code showers} is set. */
     public static float rainThreshold(final float rain, final float thunder, final boolean showers) {
-        return lerp(lerp(showers ? 0.62f : 9f, 0.20f, rain), 0.06f, thunder);
+        return lerp(lerp(showers ? 0.58f : 9f, 0.08f, rain), -0.02f, thunder);
     }
 
     /** 0..1 cloud density at a column. */

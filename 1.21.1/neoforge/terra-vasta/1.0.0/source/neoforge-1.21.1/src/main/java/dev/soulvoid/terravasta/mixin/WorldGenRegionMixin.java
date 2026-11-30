@@ -26,8 +26,30 @@ public abstract class WorldGenRegionMixin {
     @Shadow @Final
     private ServerLevel level;
 
+    @Shadow @Final
+    private ChunkAccess center;
+
     @Shadow
     public abstract ChunkAccess getChunk(int x, int z);
+
+    /**
+     * A feature of this chunk wrote into a neighbouring chunk. When that neighbour is regenerated later while this
+     * chunk stays loaded, this feature will not run again, so the block is kept in the neighbour's delta.
+     */
+    @Inject(method = "setBlock", at = @At("RETURN"))
+    private void terravasta$markForeign(final BlockPos pos, final net.minecraft.world.level.block.state.BlockState state,
+                                        final int flags, final int recursion, final CallbackInfoReturnable<Boolean> cir) {
+        if (!cir.getReturnValueZ())
+            return;
+        final int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
+        if (cx == center.getPos().x && cz == center.getPos().z || !DeltaStorage.isTerraVasta(level))
+            return;
+        final ChunkAccess c = getChunk(cx, cz);
+        final int si = c.getSectionIndex(pos.getY());
+        if (si >= 0 && si < c.getSections().length)
+            ((dev.soulvoid.terravasta.delta.DeltaSection) c.getSection(si))
+                .terravasta$mark(((pos.getY() & 15) << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15));
+    }
 
     @Inject(method = "ensureCanWrite", at = @At("RETURN"), cancellable = true)
     private void terravasta$notIntoFullChunks(final BlockPos pos, final CallbackInfoReturnable<Boolean> cir) {

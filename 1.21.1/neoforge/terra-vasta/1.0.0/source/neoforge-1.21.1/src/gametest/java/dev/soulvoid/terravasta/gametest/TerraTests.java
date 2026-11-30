@@ -119,7 +119,7 @@ public final class TerraTests {
     @GameTest(template = "empty", timeoutTicks = 6000)
     public static void deltaRoundTrip(final GameTestHelper h) {
         final ServerLevel level = level(h);
-        final ChunkPos cp = new ChunkPos(3125, 3125); // around 50 000, 50 000
+        final ChunkPos cp = new ChunkPos(-46, 466); // mangrove swamp at about -735, 7463: trees, roots, mud, water
         final State st = new State();
         h.onEachTick(() -> {
             try {
@@ -189,6 +189,16 @@ public final class TerraTests {
                 st.deltaSize = size(tag.get());
                 LOG.info("[TV test] chunk {} saved as delta: {} bytes compressed (full format {} bytes, {}x smaller)",
                     cp, st.deltaSize, st.fullSize, String.format("%.1f", st.fullSize / (double) st.deltaSize));
+                final StringBuilder parts = new StringBuilder();
+                for (final String k : tag.get().getAllKeys()) {
+                    final CompoundTag one = new CompoundTag();
+                    one.put(k, tag.get().get(k));
+                    parts.append(k).append('=').append(size(one)).append(' ');
+                }
+                final CompoundTag d = tag.get().getCompound("terravasta:delta");
+                final net.minecraft.nbt.ListTag bt = tag.get().getList("block_ticks", 10);
+                LOG.info("[TV test] delta parts (compressed bytes each): {}; changed blocks {}; block ticks {} first {}", parts,
+                    d.getIntArray("pos").length, bt.size(), bt.isEmpty() ? "-" : bt.getCompound(0));
                 st.phase = 3;
             }
             case 3 -> {

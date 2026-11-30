@@ -30,7 +30,6 @@ public abstract class LevelChunkSectionMixin implements DeltaSection {
     @Override
     public void terravasta$setTracking(final boolean tracking) {
         terravasta$tracking = tracking;
-        terravasta$bits = null;
     }
 
     @Override

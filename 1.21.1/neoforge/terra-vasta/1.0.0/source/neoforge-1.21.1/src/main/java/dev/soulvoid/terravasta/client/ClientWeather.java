@@ -11,7 +11,7 @@ import dev.soulvoid.terravasta.weather.LocalWeather;
 /** Rain strength the client uses (sky darkening, rain drawn around you, sounds): the local rain where you are. */
 public final class ClientWeather {
 
-    private static float prev, cur;
+    private static float prev, cur, prevCloud, curCloud;
     private static boolean active;
 
     public static void tick() {
@@ -27,6 +27,14 @@ public final class ClientWeather {
             level.thunderLevel, Config.showers());
         prev = cur;
         cur += (target - cur) * 0.05f;
+        final float cloud = f.cloud((int) Math.floor(p.x), (int) Math.floor(p.z), level.getGameTime(), level.rainLevel, level.thunderLevel);
+        prevCloud = curCloud;
+        curCloud += (cloud - curCloud) * 0.03f;
+    }
+
+    /** How overcast it is where you are (0..1); greys the sky under thick cloud even where it is dry. */
+    public static float overcast(final float pt) {
+        return prevCloud + (curCloud - prevCloud) * pt;
     }
 
     public static float rain(final float pt) {

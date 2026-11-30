@@ -112,6 +112,15 @@ public final class DeltaStorage {
         d.putIntArray("pos", pos.toIntArray());
         d.putIntArray("st", st.toIntArray());
         d.put("palette", palette);
+        // scheduled ticks far from any change were scheduled by world generation: regeneration schedules them again
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet changed = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(pos.size());
+        final int baseY = chunk.getMinSection() << 4, bx = chunk.getPos().getMinBlockX(), bz = chunk.getPos().getMinBlockZ();
+        for (int i = 0; i < pos.size(); i++) {
+            final int p = pos.getInt(i), idx = p & 0xfff;
+            changed.add(BlockPos.asLong(bx + (idx & 15), baseY + ((p >>> 12) << 4) + (idx >> 8), bz + ((idx >> 4) & 15)));
+        }
+        filterTicks(tag.getList("block_ticks", Tag.TAG_COMPOUND), changed);
+        filterTicks(tag.getList("fluid_ticks", Tag.TAG_COMPOUND), changed);
         tag.remove("sections");
         tag.remove("Heightmaps");
         tag.remove("CarvingMasks");
@@ -119,6 +128,20 @@ public final class DeltaStorage {
         tag.remove("isLightOn");
         tag.put(KEY, d);
         return true;
+    }
+
+    private static void filterTicks(final ListTag ticks, final it.unimi.dsi.fastutil.longs.LongOpenHashSet changed) {
+        for (int i = ticks.size() - 1; i >= 0; i--) {
+            final CompoundTag t = ticks.getCompound(i);
+            final int x = t.getInt("x"), y = t.getInt("y"), z = t.getInt("z");
+            boolean near = false;
+            for (int dy = -2; dy <= 2 && !near; dy++)
+                for (int dx = -2; dx <= 2 && !near; dx++)
+                    for (int dz = -2; dz <= 2 && !near; dz++)
+                        near = changed.contains(BlockPos.asLong(x + dx, y + dy, z + dz));
+            if (!near)
+                ticks.remove(i);
+        }
     }
 
     // ------------------------------------------------------------------ load
@@ -161,17 +184,26 @@ public final class DeltaStorage {
                 chunk.setBlockEntityNbt(be);
             } else {
                 final BlockPos bp = BlockEntity.getPosFromTag(be);
-                final BlockEntity e = BlockEntity.loadStatic(bp, chunk.getBlockState(bp), be, level.registryAccess());
+                final net.minecraft.world.level.block.state.BlockState bs = chunk.getBlockState(bp);
+                if (!bs.hasBlockEntity())
+                    continue; // the block is gone (generation changed under it): drop its data quietly
+                final BlockEntity e = BlockEntity.loadStatic(bp, bs, be, level.registryAccess());
                 if (e != null)
                     chunk.setBlockEntity(e);
             }
         }
 
         // scheduled ticks
+        // the regenerated chunk's own generation ticks plus the saved ones (same position and type merge)
+        final long now = level.getGameTime();
+        final ListTag blockTicks = acc.blockTicks().save(now, b -> BuiltInRegistries.BLOCK.getKey(b).toString());
+        blockTicks.addAll(tag.getList("block_ticks", Tag.TAG_COMPOUND));
+        final ListTag fluidTicks = acc.fluidTicks().save(now, f -> BuiltInRegistries.FLUID.getKey(f).toString());
+        fluidTicks.addAll(tag.getList("fluid_ticks", Tag.TAG_COMPOUND));
         acc.setTicks(
-            net.minecraft.world.ticks.LevelChunkTicks.load(tag.getList("block_ticks", Tag.TAG_COMPOUND),
+            net.minecraft.world.ticks.LevelChunkTicks.load(blockTicks,
                 id -> BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(id)), cp),
-            net.minecraft.world.ticks.LevelChunkTicks.load(tag.getList("fluid_ticks", Tag.TAG_COMPOUND),
+            net.minecraft.world.ticks.LevelChunkTicks.load(fluidTicks,
                 id -> BuiltInRegistries.FLUID.getOptional(ResourceLocation.tryParse(id)), cp));
 
         if (pos.length > 0) {
@@ -206,6 +238,10 @@ public final class DeltaStorage {
 
         void setTicks(net.minecraft.world.ticks.LevelChunkTicks<Block> blocks,
                       net.minecraft.world.ticks.LevelChunkTicks<net.minecraft.world.level.material.Fluid> fluids);
+
+        net.minecraft.world.ticks.LevelChunkTicks<Block> blockTicks();
+
+        net.minecraft.world.ticks.LevelChunkTicks<net.minecraft.world.level.material.Fluid> fluidTicks();
     }
 
     @Nullable
