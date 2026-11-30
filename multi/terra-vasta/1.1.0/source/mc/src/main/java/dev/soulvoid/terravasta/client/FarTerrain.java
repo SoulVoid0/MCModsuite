@@ -125,7 +125,7 @@ public final class FarTerrain {
         final TerrainSettings s = m.settings;
         p.ui("uSeed", m.s);
         p.i4("uTerrainI", s.seaLevel(), s.floorY(), s.ceilingY(), s.continentPeriod());
-        p.f4("uTerrainF", s.oceanDepth(), s.mountainHeight(), s.landBias(), 0f);
+        p.f4("uTerrainF", s.oceanDepth(), s.mountainHeight(), s.landBias(), s.mountainScale());
         p.i3("uClimateP", Math.max(64, Math.round(40960 * s.biomeScale())), Math.max(64, Math.round(32768 * s.biomeScale())),
             Math.max(64, Math.round(16384 * s.biomeScale())));
     }

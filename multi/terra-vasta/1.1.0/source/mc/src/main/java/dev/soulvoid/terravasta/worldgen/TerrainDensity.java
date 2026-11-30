@@ -42,11 +42,12 @@ public record TerrainDensity(Output output, TerrainSettings settings, DensityFun
         Codec.INT.optionalFieldOf("min_y", D.minY()).forGetter(TerrainSettings::minY),
         Codec.INT.optionalFieldOf("max_y", D.maxY()).forGetter(TerrainSettings::maxY),
         Codec.intRange(1024, 1 << 20).optionalFieldOf("continent_period", D.continentPeriod()).forGetter(TerrainSettings::continentPeriod),
-        Codec.floatRange(16f, 4000f).optionalFieldOf("ocean_depth", D.oceanDepth()).forGetter(TerrainSettings::oceanDepth),
-        Codec.floatRange(0f, 4000f).optionalFieldOf("mountain_height", D.mountainHeight()).forGetter(TerrainSettings::mountainHeight),
+        Codec.floatRange(16f, 30000f).optionalFieldOf("ocean_depth", D.oceanDepth()).forGetter(TerrainSettings::oceanDepth),
+        Codec.floatRange(0f, 60000f).optionalFieldOf("mountain_height", D.mountainHeight()).forGetter(TerrainSettings::mountainHeight),
         Codec.floatRange(0.05f, 16f).optionalFieldOf("biome_scale", D.biomeScale()).forGetter(TerrainSettings::biomeScale),
         Codec.floatRange(-1f, 1f).optionalFieldOf("land_bias", D.landBias()).forGetter(TerrainSettings::landBias),
-        Codec.BOOL.optionalFieldOf("caves", D.caves()).forGetter(TerrainSettings::caves)
+        Codec.BOOL.optionalFieldOf("caves", D.caves()).forGetter(TerrainSettings::caves),
+        Codec.intRange(1, 16).optionalFieldOf("mountain_scale", D.mountainScale()).forGetter(TerrainSettings::mountainScale)
     ).apply(i, TerrainSettings::new));
 
     public static final MapCodec<TerrainDensity> MAP_CODEC = RecordCodecBuilder.mapCodec(i -> i.group(

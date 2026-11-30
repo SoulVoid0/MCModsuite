@@ -21,12 +21,6 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.neoforge.client.event.ScreenEvent;
 
 import dev.soulvoid.terravasta.Config;
 import dev.soulvoid.terravasta.client.FarTerrain;
@@ -39,7 +33,6 @@ import dev.soulvoid.terravasta.net.TvClientState;
  * -Dterravasta.autotest=true: creates a Terra Vasta world, visits a few views, saves screenshots to
  * run-autotest/screenshots, checks the GPU terrain against the CPU model, and quits.
  */
-@EventBusSubscriber(modid = "terravasta", value = Dist.CLIENT)
 public final class AutoTestClient {
 
     private static final Logger LOG = LogUtils.getLogger();
@@ -55,9 +48,8 @@ public final class AutoTestClient {
 
     private static final List<Scene> SCENES = new ArrayList<>();
 
-    @SubscribeEvent
-    public static void onTitle(final ScreenEvent.Init.Post event) {
-        if (!ON || created || !(event.getScreen() instanceof TitleScreen || event.getScreen() instanceof net.minecraft.client.gui.screens.AccessibilityOnboardingScreen))
+    public static void onScreen(final net.minecraft.client.gui.screens.Screen screen) {
+        if (!ON || created || !(screen instanceof TitleScreen || screen instanceof net.minecraft.client.gui.screens.AccessibilityOnboardingScreen))
             return;
         created = true;
         final Minecraft mc = Minecraft.getInstance();
@@ -71,12 +63,12 @@ public final class AutoTestClient {
         rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
         rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
         final ResourceKey<net.minecraft.world.level.levelgen.presets.WorldPreset> preset =
-            ResourceKey.create(Registries.WORLD_PRESET, ResourceLocation.fromNamespaceAndPath("terravasta", "realistic"));
+            ResourceKey.create(Registries.WORLD_PRESET, ResourceLocation.fromNamespaceAndPath("terravasta", "vast"));
         mc.createWorldOpenFlows().createFreshLevel(name,
             new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT),
             new WorldOptions(20261130L, true, false),
             ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(preset).value().createWorldDimensions(),
-            event.getScreen());
+            screen);
     }
 
     private static void cmd(final String c) {
@@ -84,8 +76,7 @@ public final class AutoTestClient {
         s.execute(() -> s.getCommands().performPrefixedCommand(s.createCommandSourceStack().withPermission(4), c));
     }
 
-    @SubscribeEvent
-    public static void onFrame(final RenderFrameEvent.Post e) {
+    public static void onFrame() {
         if (!ON || scene < 0)
             return;
         final long now = System.nanoTime();
@@ -101,8 +92,7 @@ public final class AutoTestClient {
         }
     }
 
-    @SubscribeEvent
-    public static void onTick(final ClientTickEvent.Post e) {
+    public static void onTick() {
         if (!ON)
             return;
         final Minecraft mc = Minecraft.getInstance();
@@ -134,7 +124,7 @@ public final class AutoTestClient {
         if (sceneTick == 370) {
             // the player may have dropped while chunks loaded: put the camera back before the screenshot
             final TerrainModel tm = TvClientState.model(mc.level.dimension().location());
-            final double y = Math.min(2020, Math.max(tm.column(cur.where[0], cur.where[1]).height, 63) + cur.above);
+            final double y = Math.min(net.minecraft.client.Minecraft.getInstance().level.getMaxBuildHeight() - 20, Math.max(tm.column(cur.where[0], cur.where[1]).height, 63) + cur.above);
             cmd(String.format("tp @p %d %.1f %d %.1f %.1f", cur.where[0], y, cur.where[1], cur.yaw, cur.pitch));
             mc.player.getAbilities().flying = true;
         }
@@ -187,7 +177,7 @@ public final class AutoTestClient {
         SCENES.add(new Scene("01_mountain_morning", "time set 1500", new int[] {peak[0] - 2500, peak[1] - 2500}, -45f, 8f, 250, false));
         SCENES.add(new Scene("02_valley_godrays", "time set 23300", new int[] {peak[0] - 1200, peak[1]}, -90f, -4f, 40, false));
         SCENES.add(new Scene("03_coast_noon", "time set 6000", coast, 30f, 20f, 180, false));
-        SCENES.add(new Scene("04_high_overview", "time set 4000", new int[] {peak[0], peak[1] + 6000}, 180f, 25f, 2100, false));
+        SCENES.add(new Scene("04_high_overview", "time set 4000", new int[] {peak[0], peak[1] + 6000}, 180f, 25f, 6000, false));
         SCENES.add(new Scene("05_storm_clouds", "weather thunder", new int[] {peak[0] + 3000, peak[1] + 3000}, 0f, -12f, 500, false));
         SCENES.add(new Scene("06_spooky", "weather clear", new int[] {peak[0] - 2500, peak[1] - 2500}, -45f, 8f, 250, true));
     }
@@ -196,7 +186,7 @@ public final class AutoTestClient {
         final Minecraft mc = Minecraft.getInstance();
         final TerrainModel m = TvClientState.model(mc.level.dimension().location());
         final float h = Math.max(m.column(s.where[0], s.where[1]).height, 63);
-        final double y = Math.min(2020, h + s.above);
+        final double y = Math.min(net.minecraft.client.Minecraft.getInstance().level.getMaxBuildHeight() - 20, h + s.above);
         Config.SPOOKY.set(s.spooky);
         cmd(s.setup);
         cmd(String.format("tp @p %d %.1f %d %.1f %.1f", s.where[0], y, s.where[1], s.yaw, s.pitch));

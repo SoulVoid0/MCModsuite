@@ -43,7 +43,7 @@ public abstract class WorldCreationUiStateMixin {
         if (cur != null && !cur.is(WorldPresets.NORMAL))
             return;
         for (final WorldCreationUiState.WorldTypeEntry e : getNormalPresetList())
-            if (e.preset() != null && e.preset().unwrapKey().map(k -> k.location().toString().equals("terravasta:realistic")).orElse(false)) {
+            if (e.preset() != null && e.preset().unwrapKey().map(k -> k.location().toString().equals("terravasta:vast")).orElse(false)) {
                 setWorldType(e);
                 return;
             }

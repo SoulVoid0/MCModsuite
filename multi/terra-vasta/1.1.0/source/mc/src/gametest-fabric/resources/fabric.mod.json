@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "terravasta_autotest",
+  "version": "1.0.0",
+  "name": "Terra Vasta auto test",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.soulvoid.terravasta.gametest.AutoTestFabric"] },
+  "depends": { "terravasta": "*" }
+}

@@ -14,13 +14,22 @@
     "SurfaceSystemMixin",
     "WorldGenRegionMixin",
     "LevelWeatherAccess",
-    "MinecraftServerMixin"
+    "MinecraftServerMixin",
+    "BlockPosMixin",
+    "WorldBoundsMixin",
+    "WorldBorderMixin",
+    "NaturalSpawnerMixin",
+    "ChunkAccessAccessor",
+    "NoiseBasedChunkGeneratorMixin",
+    "SectionSharingMixin",
+    "PalettedContainerAccessor"
   ],
   "client": [
     "client.LevelRendererMixin",
     "client.ShaderInstanceAccessor",
     "client.FogRendererMixin",
-    "client.WorldCreationUiStateMixin"
+    "client.WorldCreationUiStateMixin",
+    "client.ViewAreaMixin"
   ],
   "injectors": {
     "defaultRequire": 1

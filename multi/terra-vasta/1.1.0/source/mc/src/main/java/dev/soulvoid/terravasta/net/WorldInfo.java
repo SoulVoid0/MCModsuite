@@ -20,14 +20,14 @@ public record WorldInfo(ResourceLocation dimension, boolean terraVasta, long see
         @Override
         public TerrainSettings decode(final ByteBuf b) {
             return new TerrainSettings(b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readFloat(), b.readFloat(),
-                b.readFloat(), b.readFloat(), b.readBoolean());
+                b.readFloat(), b.readFloat(), b.readBoolean(), b.readInt());
         }
 
         @Override
         public void encode(final ByteBuf b, final TerrainSettings s) {
             b.writeInt(s.seaLevel()).writeInt(s.minY()).writeInt(s.maxY()).writeInt(s.continentPeriod());
             b.writeFloat(s.oceanDepth()).writeFloat(s.mountainHeight()).writeFloat(s.biomeScale()).writeFloat(s.landBias());
-            b.writeBoolean(s.caves());
+            b.writeBoolean(s.caves()).writeInt(s.mountainScale());
         }
     };
 

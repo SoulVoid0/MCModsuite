@@ -1,0 +1,187 @@
+package dev.soulvoid.terravasta.mixin;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import net.minecraft.Util;
+import net.minecraft.core.Holder;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.levelgen.Beardifier;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseChunk;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.level.levelgen.NoiseSettings;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.blending.Blender;
+
+import dev.soulvoid.terravasta.core.terrain.Column;
+import dev.soulvoid.terravasta.core.terrain.TerrainModel;
+import dev.soulvoid.terravasta.worldgen.TerraWorlds;
+
+/**
+ * Fast terrain fill for Terra Vasta chunks. Vanilla evaluates and places every block of the column, which for worlds
+ * tens of thousands of blocks tall is far too slow. The terrain model knows where the surface, the overhang band and
+ * the caves are, so only those sections (plus the sea surface, the ore-vein layer and the bedrock floor) go through
+ * vanilla's fill, each with its own noise chunk limited to that height range. Everything else is filled as whole
+ * single-block sections: solid rock below, open water or air above.
+ */
+@Mixin(NoiseBasedChunkGenerator.class)
+public abstract class NoiseBasedChunkGeneratorMixin {
+
+    @Shadow @Final private Holder<NoiseGeneratorSettings> settings;
+    @Shadow @Final private Supplier<Aquifer.FluidPicker> globalFluidPicker;
+
+    @Shadow
+    protected abstract ChunkAccess doFill(Blender blender, StructureManager structureManager, RandomState random, ChunkAccess chunk,
+        int minCellY, int cellCountY);
+
+    /**
+     * The noise chunk kept on each chunk while it generates (climate sampling, surface, carvers) only needs the height
+     * band around the surface; a full-height one holds megabytes of interpolation slices per chunk.
+     */
+    @Inject(method = "createNoiseChunk", at = @At("HEAD"), cancellable = true)
+    private void terravasta$smallNoiseChunk(final ChunkAccess chunk, final StructureManager structures, final Blender blender,
+        final RandomState random, final CallbackInfoReturnable<NoiseChunk> cir) {
+        final TerrainModel model = TerraWorlds.model(random);
+        if (model == null)
+            return;
+        final NoiseGeneratorSettings gs = settings.value();
+        final NoiseSettings ns = gs.noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
+        final ChunkPos cp = chunk.getPos();
+        float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+        for (int dz = 0; dz <= 16; dz += 8)
+            for (int dx = 0; dx <= 16; dx += 8) {
+                final float h = model.height(cp.getMinBlockX() + dx, cp.getMinBlockZ() + dz);
+                lo = Math.min(lo, h);
+                hi = Math.max(hi, h);
+            }
+        final int y0 = Math.max(ns.minY(), Math.floorDiv((int) lo - 48, 16) * 16);
+        final int y1 = Math.min(ns.minY() + ns.height(), Math.max(y0 + 16, Math.floorDiv((int) hi + 48 + 15, 16) * 16));
+        final NoiseSettings band = NoiseSettings.create(y0, y1 - y0, ns.noiseSizeHorizontal(), ns.noiseSizeVertical());
+        cir.setReturnValue(new NoiseChunk(16 / band.getCellWidth(), random, cp.getMinBlockX(), cp.getMinBlockZ(), band,
+            Beardifier.forStructuresInChunk(structures, cp), gs, globalFluidPicker.get(), blender));
+    }
+
+    @Inject(method = "fillFromNoise", at = @At("HEAD"), cancellable = true)
+    private void terravasta$fastFill(final Blender blender, final RandomState random, final StructureManager structures,
+        final ChunkAccess chunk, final CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
+        final TerrainModel model = TerraWorlds.model(random);
+        if (model == null)
+            return;
+        cir.setReturnValue(CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_noise",
+            () -> terravasta$fill(model, blender, random, structures, chunk)), Util.backgroundExecutor()));
+    }
+
+    private ChunkAccess terravasta$fill(final TerrainModel model, final Blender blender, final RandomState random,
+        final StructureManager structures, final ChunkAccess chunk) {
+        final long t0 = System.nanoTime();
+        try {
+            return terravasta$fill0(model, blender, random, structures, chunk);
+        } finally {
+            dev.soulvoid.terravasta.worldgen.GenStats.fill(System.nanoTime() - t0);
+        }
+    }
+
+    private ChunkAccess terravasta$fill0(final TerrainModel model, final Blender blender, final RandomState random,
+        final StructureManager structures, final ChunkAccess chunk) {
+        final NoiseGeneratorSettings gs = settings.value();
+        final NoiseSettings ns = gs.noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
+        final int minY = ns.minY(), maxY = minY + ns.height(), cellH = ns.getCellHeight();
+        if (ns.height() <= 0)
+            return chunk;
+        final ChunkPos cp = chunk.getPos();
+        final int sea = model.settings.seaLevel();
+        final boolean caves = model.settings.caves();
+
+        // height range that needs per-block work: surface +- overhang noise, caves under it
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        boolean wet = false;
+        for (int dz = 0; dz <= 16; dz += 2)
+            for (int dx = 0; dx <= 16; dx += 2) {
+                final Column c = model.column(cp.getMinBlockX() + dx, cp.getMinBlockZ() + dz);
+                final float h = c.height, a = c.roughness;
+                lo = Math.min(lo, (int) Math.floor(h - (caves ? 264f : a + 10f)));
+                hi = Math.max(hi, (int) Math.ceil(h + 1.6f * a + 4f));
+                wet |= h < sea;
+            }
+        lo = Math.max(minY, Math.floorDiv(lo - cellH, 16) * 16);
+        hi = Math.min(maxY, Math.floorDiv(hi + cellH + 15, 16) * 16);
+
+        final int n = chunk.getSectionsCount();
+        final boolean[] vanilla = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            final int y0 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i)), y1 = y0 + 16;
+            if (y0 < minY || y1 > maxY)
+                continue;
+            vanilla[i] = (y1 > lo && y0 < hi) // surface band
+                || y0 == minY // bedrock floor
+                || (y1 > -64 && y0 < 64 && y0 < hi) // ore veins and the deepslate transition
+                || (wet && y0 <= sea - 1 && sea - 1 < y1); // sea surface
+        }
+
+        final Beardifier beard = Beardifier.forStructuresInChunk(structures, cp);
+        final ChunkAccessAccessor acc = (ChunkAccessAccessor) chunk;
+        final NoiseChunk prev = acc.terravasta$getNoiseChunk();
+        try {
+            for (int i = 0; i < n; ) {
+                if (!vanilla[i]) {
+                    i++;
+                    continue;
+                }
+                int j = i;
+                while (j < n && vanilla[j])
+                    j++;
+                final int y0 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i));
+                final int y1 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(j - 1)) + 16;
+                final NoiseSettings band = NoiseSettings.create(y0, y1 - y0, ns.noiseSizeHorizontal(), ns.noiseSizeVertical());
+                final NoiseChunk nc = new NoiseChunk(16 / band.getCellWidth(), random, cp.getMinBlockX(), cp.getMinBlockZ(), band, beard,
+                    gs, globalFluidPicker.get(), blender);
+                acc.terravasta$setNoiseChunk(nc);
+                doFill(blender, structures, random, chunk, Math.floorDiv(y0, cellH), (y1 - y0) / cellH);
+                i = j;
+            }
+        } finally {
+            acc.terravasta$setNoiseChunk(prev);
+        }
+
+        // whole sections: rock below the band, water / air above it
+        final BlockState stone = gs.defaultBlock();
+        final BlockState deep = Blocks.DEEPSLATE.defaultBlockState();
+        final BlockState water = Blocks.WATER.defaultBlockState();
+        final LevelChunkSection[] sections = chunk.getSections();
+        for (int i = 0; i < n; i++) {
+            if (vanilla[i])
+                continue;
+            final int y0 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i)), y1 = y0 + 16;
+            if (y0 < minY || y1 > maxY)
+                continue;
+            final BlockState fill;
+            if (y1 <= lo)
+                fill = y0 >= 0 ? stone : deep;
+            else if (y0 >= hi && y1 <= sea)
+                fill = water;
+            else
+                continue; // air
+            final LevelChunkSection old = sections[i];
+            sections[i] = new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES),
+                old.getBiomes());
+        }
+        return chunk;
+    }
+}

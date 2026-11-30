@@ -136,7 +136,7 @@ public final class TvRenderer {
         effects = Config.get(Config.SHADERS, true) && !pack;
         model = TvClientState.model(level.dimension().location());
 
-        final int distance = Config.get(Config.LOD_DISTANCE, 32768);
+        final int distance = Config.get(Config.LOD_DISTANCE, 65536);
         lodFar = distance * 1.6f + 4000f;
         final float m00 = proj.m00(), m11 = proj.m11();
         lodProj = new Matrix4f().perspective((float) (2.0 * Math.atan(1.0 / m11)), m11 / m00, 8f, lodFar);
@@ -235,7 +235,7 @@ public final class TvRenderer {
         cloudGrid.gridUniforms(clouds, 4, camX, camZ);
         Gl.bind2D(0, main.getDepthTextureId());
         Gl.bind2D(1, targets.lodDepth);
-        final int maxDist = Math.min(Config.get(Config.LOD_DISTANCE, 32768), 60000);
+        final int maxDist = Math.min(Config.get(Config.LOD_DISTANCE, 65536), 60000);
         clouds.i("uSceneDepth", 0).i("uLodDepthTex", 1)
             .m4("uVanillaInvProj", new Matrix4f(proj).invert())
             .m4("uInvProj", new Matrix4f(lodProj).invert()).m4("uInvView", new Matrix4f(view).invert())

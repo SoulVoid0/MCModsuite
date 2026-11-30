@@ -1,0 +1,100 @@
+package dev.soulvoid.terravasta.mixin.client;
+
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ViewArea;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
+
+/**
+ * Vanilla keeps a render section (with five GPU buffers) for every 16-block section of the full world height inside
+ * the render distance: 158 000 of them for a 4064-tall world at 12 chunks. Vanilla already skips sections more than
+ * render distance above or below the camera, so this keeps only that vertical window and slides it with the camera.
+ * Worlds no taller than the window are unchanged.
+ */
+@Mixin(ViewArea.class)
+public abstract class ViewAreaMixin {
+
+    @Shadow @Final protected Level level;
+    @Shadow protected int sectionGridSizeY;
+    @Shadow protected int sectionGridSizeX;
+    @Shadow protected int sectionGridSizeZ;
+    @Shadow public SectionRenderDispatcher.RenderSection[] sections;
+
+    @Unique private boolean terravasta$window;
+    @Unique private int terravasta$base; // lowest section Y in the window
+
+    @Shadow
+    private int getSectionIndex(final int x, final int y, final int z) {
+        throw new AssertionError();
+    }
+
+    @Inject(method = "setViewDistance", at = @At("TAIL"))
+    private void terravasta$window(final int distance, final CallbackInfo ci) {
+        final int win = 2 * (distance + 1) + 1;
+        terravasta$window = level.getSectionsCount() > win;
+        if (terravasta$window)
+            sectionGridSizeY = win;
+        terravasta$base = level.getMinSection();
+    }
+
+    @Inject(method = "repositionCamera", at = @At("HEAD"), cancellable = true)
+    private void terravasta$reposition(final double camX, final double camZ, final CallbackInfo ci) {
+        if (!terravasta$window)
+            return;
+        ci.cancel();
+        final double camY = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().y;
+        final int cy = Mth.floor(camY) >> 4;
+        terravasta$base = Mth.clamp(cy - sectionGridSizeY / 2, level.getMinSection(), level.getMaxSection() - sectionGridSizeY);
+        final int i = Mth.ceil(camX), j = Mth.ceil(camZ);
+        final int lx = sectionGridSizeX * 16, lz = sectionGridSizeZ * 16;
+        final int bx = i - 8 - lx / 2, bz = j - 8 - lz / 2;
+        for (int k = 0; k < sectionGridSizeX; k++) {
+            final int x = bx + Math.floorMod(k * 16 - bx, lx);
+            for (int k1 = 0; k1 < sectionGridSizeZ; k1++) {
+                final int z = bz + Math.floorMod(k1 * 16 - bz, lz);
+                for (int k2 = 0; k2 < sectionGridSizeY; k2++) {
+                    final int sy = terravasta$base + Math.floorMod(k2 - terravasta$base, sectionGridSizeY);
+                    final SectionRenderDispatcher.RenderSection s = sections[getSectionIndex(k, k2, k1)];
+                    final BlockPos o = s.getOrigin();
+                    if (x != o.getX() || sy * 16 != o.getY() || z != o.getZ())
+                        s.setOrigin(x, sy * 16, z);
+                }
+            }
+        }
+    }
+
+    @Inject(method = "setDirty", at = @At("HEAD"), cancellable = true)
+    private void terravasta$setDirty(final int sx, final int sy, final int sz, final boolean main, final CallbackInfo ci) {
+        if (!terravasta$window)
+            return;
+        ci.cancel();
+        if (sy < terravasta$base || sy >= terravasta$base + sectionGridSizeY)
+            return;
+        sections[getSectionIndex(Math.floorMod(sx, sectionGridSizeX), Math.floorMod(sy, sectionGridSizeY), Math.floorMod(sz, sectionGridSizeZ))]
+            .setDirty(main);
+    }
+
+    @Inject(method = "getRenderSectionAt", at = @At("HEAD"), cancellable = true)
+    private void terravasta$at(final BlockPos pos, final CallbackInfoReturnable<SectionRenderDispatcher.RenderSection> cir) {
+        if (!terravasta$window)
+            return;
+        final int sy = Mth.floorDiv(pos.getY(), 16);
+        if (sy < terravasta$base || sy >= terravasta$base + sectionGridSizeY) {
+            cir.setReturnValue(null);
+            return;
+        }
+        cir.setReturnValue(sections[getSectionIndex(Mth.positiveModulo(Mth.floorDiv(pos.getX(), 16), sectionGridSizeX),
+            Math.floorMod(sy, sectionGridSizeY), Mth.positiveModulo(Mth.floorDiv(pos.getZ(), 16), sectionGridSizeZ))]);
+    }
+}

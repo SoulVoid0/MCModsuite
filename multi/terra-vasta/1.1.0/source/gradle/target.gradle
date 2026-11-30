@@ -18,7 +18,7 @@ def pp = tasks.register('preprocessMc') {
     doLast {
         def out = outDir.get().asFile
         project.delete(out)
-        ['main', loader, "gametest-${loader}"].each { set ->
+        ['main', loader, 'gametest', "gametest-${loader}"].each { set ->
             ['java', 'resources'].each { kind ->
                 def src = new File(mcDir, "${set}/${kind}")
                 if (!src.exists()) return

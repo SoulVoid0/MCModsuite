@@ -114,11 +114,12 @@ public final class TerrainModel {
             final float h01 = hillN * 0.5f + 0.5f;
             final float hills = h01 * h01 * 80f * (0.35f + inland);
             final float detail = fbm(sub(s, 22), xi, xf, zi, zf, 256, 3, 0.5f) * 5f;
-            final float mm = fbm(sub(s, 23), xi, xf, zi, zf, 12288, 3, 0.5f);
+            final int ms = ts.mountainScale();
+            final float mm = fbm(sub(s, 23), xi, xf, zi, zf, 12288 * ms, 3, 0.5f);
             M = smoothstep(-0.08f, 0.30f, mm) * smoothstep(-0.01f, 0.14f, c);
             if (M > 0f) {
-                R = ridged(sub(s, 24), xi, xf, zi, zf, 4096, 7, tmp);
-                final float rangeVar = 0.7f + 0.45f * (fbm(sub(s, 25), xi, xf, zi, zf, 16384, 2, 0.5f) * 0.5f + 0.5f);
+                R = ridged(sub(s, 24), xi, xf, zi, zf, 4096 * ms, ms > 1 ? 8 : 7, tmp);
+                final float rangeVar = 0.7f + 0.45f * (fbm(sub(s, 25), xi, xf, zi, zf, 16384 * ms, 2, 0.5f) * 0.5f + 0.5f);
                 final float rn = smoothstep(0.12f, 0.62f, R);
                 eLand = (float) Math.pow(M, 1.2) * ts.mountainHeight() * (float) Math.pow(rn, 1.4) * rangeVar + M * 140f * R;
             }

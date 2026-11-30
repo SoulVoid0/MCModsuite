@@ -1,7 +1,7 @@
 // Mirror of dev.soulvoid.terravasta.core.terrain.TerrainModel#compute (keep in sync). Needs noise.glsl.
 uniform uint uSeed;          // TerrainModel.s
 uniform ivec4 uTerrainI;     // seaLevel, floorY, ceilingY, continentPeriod
-uniform vec4 uTerrainF;      // oceanDepth, mountainHeight, landBias, unused
+uniform vec4 uTerrainF;      // oceanDepth, mountainHeight, landBias, mountainScale
 uniform ivec3 uClimateP;     // tPeriod, hPeriod, wPeriod
 
 struct TvColumn {
@@ -48,11 +48,12 @@ TvColumn tv_column(int x, int z) {
         float h01 = hillN * 0.5 + 0.5;
         float hills = h01 * h01 * 80.0 * (0.35 + inland);
         float detail = tv_fbm(tv_sub(s, 22), xi, xf, zi, zf, 256, 3, 0.5) * 5.0;
-        float mm = tv_fbm(tv_sub(s, 23), xi, xf, zi, zf, 12288, 3, 0.5);
+        int ms = int(uTerrainF.w + 0.5);
+        float mm = tv_fbm(tv_sub(s, 23), xi, xf, zi, zf, 12288 * ms, 3, 0.5);
         M = smoothstep(-0.08, 0.30, mm) * smoothstep(-0.01, 0.14, c);
         if (M > 0.0) {
-            R = tv_ridged(tv_sub(s, 24), xi, xf, zi, zf, 4096, 7);
-            float rangeVar = 0.7 + 0.45 * (tv_fbm(tv_sub(s, 25), xi, xf, zi, zf, 16384, 2, 0.5) * 0.5 + 0.5);
+            R = tv_ridged(tv_sub(s, 24), xi, xf, zi, zf, 4096 * ms, ms > 1 ? 8 : 7);
+            float rangeVar = 0.7 + 0.45 * (tv_fbm(tv_sub(s, 25), xi, xf, zi, zf, 16384 * ms, 2, 0.5) * 0.5 + 0.5);
             float rn = smoothstep(0.12, 0.62, R);
             eLand = pow(M, 1.2) * mountainHeight * pow(rn, 1.4) * rangeVar + M * 140.0 * R;
         }
