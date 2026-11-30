@@ -79,7 +79,12 @@ public abstract class NoiseBasedChunkGeneratorMixin {
     }
 
     @Inject(method = "fillFromNoise", at = @At("HEAD"), cancellable = true)
-    private void terravasta$fastFill(final Blender blender, final RandomState random, final StructureManager structures,
+//#if MC >= 12100
+    private void terravasta$fastFill(final Blender blender,
+//#else
+//$$    private void terravasta$fastFill(final java.util.concurrent.Executor executor, final Blender blender,
+//#endif
+                                      final RandomState random, final StructureManager structures,
         final ChunkAccess chunk, final CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
         final TerrainModel model = TerraWorlds.model(random);
         if (model == null)

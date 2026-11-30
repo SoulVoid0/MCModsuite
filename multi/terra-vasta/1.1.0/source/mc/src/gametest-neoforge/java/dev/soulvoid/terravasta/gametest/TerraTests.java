@@ -40,7 +40,7 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
 public final class TerraTests {
 
     private static final Logger LOG = LogUtils.getLogger();
-    static final ResourceKey<Level> DIM = ResourceKey.create(Registries.DIMENSION, ResourceLocation.fromNamespaceAndPath("terravasta", "tv_test"));
+    static final ResourceKey<Level> DIM = ResourceKey.create(Registries.DIMENSION, dev.soulvoid.terravasta.TerraVasta.id("terravasta", "tv_test"));
 
     static ServerLevel level(final GameTestHelper h) {
         return h.getLevel(); // the GameTest world uses the Terra Vasta preset (-Dterravasta.gametestPreset)

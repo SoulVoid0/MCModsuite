@@ -11,7 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
+
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
@@ -55,12 +55,16 @@ public final class ChunkMask {
         for (int dz = -r; dz <= r; dz++)
             for (int dx = -r; dx <= r; dx++) {
                 final int cx = ccx + dx, cz = ccz + dz;
-                final LevelChunk c = (LevelChunk) level.getChunk(cx, cz, ChunkStatus.FULL, false);
+                final LevelChunk c = (LevelChunk) level.getChunk(cx, cz, dev.soulvoid.terravasta.Mc.FULL, false);
                 if (c == null || c.isEmpty())
                     continue;
                 final int y = c.getHeight(Heightmap.Types.WORLD_SURFACE, 8, 8);
                 p.set(cx * 16 + 8, Math.max(level.getMinBuildHeight(), y), cz * 16 + 8);
+//#if MC >= 12002
                 if (mc.levelRenderer.isSectionCompiled(p))
+//#else
+//$$                if (mc.levelRenderer.isChunkCompiled(p))
+//#endif
                     buf.put((dz + SIZE / 2) * SIZE + dx + SIZE / 2, (byte) 255);
             }
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);

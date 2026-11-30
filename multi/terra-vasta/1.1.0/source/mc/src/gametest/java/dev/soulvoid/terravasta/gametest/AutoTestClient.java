@@ -63,12 +63,16 @@ public final class AutoTestClient {
         rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
         rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
         final ResourceKey<net.minecraft.world.level.levelgen.presets.WorldPreset> preset =
-            ResourceKey.create(Registries.WORLD_PRESET, ResourceLocation.fromNamespaceAndPath("terravasta", "vast"));
+            ResourceKey.create(Registries.WORLD_PRESET, dev.soulvoid.terravasta.TerraVasta.id("terravasta", "vast"));
         mc.createWorldOpenFlows().createFreshLevel(name,
             new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT),
             new WorldOptions(20261130L, true, false),
+//#if MC >= 12002
             ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(preset).value().createWorldDimensions(),
             screen);
+//#else
+//$$            ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(preset).value().createWorldDimensions());
+//#endif
     }
 
     private static void cmd(final String c) {

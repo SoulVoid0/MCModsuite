@@ -46,6 +46,8 @@ ext.ppText = { String text, Map vars, String fileName ->
             active = stack.pop()[0]
             out.append('\n')
         } else {
+            // '//$$' lines are code for the other versions, kept commented so the source tree still reads as one version
+            if (active && t.startsWith('//$$')) line = line.replaceFirst('//\\$\\$', '')
             out.append(active ? line : '').append('\n')
         }
     }

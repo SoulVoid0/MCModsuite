@@ -17,6 +17,13 @@ public final class TerraVastaFabricClient implements ClientModInitializer {
         KeyBindingHelper.registerKeyBinding(TvClient.SPOOKY_KEY);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> TvClient.tick());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> TvClient.loggedOut());
+//#if MC >= 12005
         ClientPlayNetworking.registerGlobalReceiver(WorldInfo.TYPE, (payload, ctx) -> ctx.client().execute(() -> TvClientState.accept(payload)));
+//#else
+//$$        ClientPlayNetworking.registerGlobalReceiver(WorldInfo.ID, (client, handler, buf, sender) -> {
+//$$            final WorldInfo info = WorldInfo.read(buf);
+//$$            client.execute(() -> TvClientState.accept(info));
+//$$        });
+//#endif
     }
 }

@@ -20,7 +20,7 @@ public abstract class GameTestServerMixin {
         at = @At(value = "INVOKE", target = "Lnet/minecraft/core/Registry;getHolderOrThrow(Lnet/minecraft/resources/ResourceKey;)Lnet/minecraft/core/Holder$Reference;"))
     private static ResourceKey<?> terravasta$preset(final ResourceKey<?> key) {
         if (Boolean.getBoolean("terravasta.gametestPreset"))
-            return ResourceKey.create(Registries.WORLD_PRESET, ResourceLocation.fromNamespaceAndPath("terravasta", "vast"));
+            return ResourceKey.create(Registries.WORLD_PRESET, dev.soulvoid.terravasta.TerraVasta.id("terravasta", "vast"));
         return key;
     }
 }

@@ -186,7 +186,7 @@ public final class DeltaStorage {
                 final net.minecraft.world.level.block.state.BlockState bs = chunk.getBlockState(bp);
                 if (!bs.hasBlockEntity())
                     continue; // the block is gone (generation changed under it): drop its data quietly
-                final BlockEntity e = BlockEntity.loadStatic(bp, bs, be, level.registryAccess());
+                final BlockEntity e = dev.soulvoid.terravasta.Mc.loadBlockEntity(bp, bs, be, level.registryAccess());
                 if (e != null)
                     chunk.setBlockEntity(e);
             }
@@ -207,7 +207,7 @@ public final class DeltaStorage {
 
         if (pos.length > 0) {
             net.minecraft.world.level.levelgen.Heightmap.primeHeightmaps(chunk,
-                net.minecraft.world.level.chunk.status.ChunkStatus.FULL.heightmapsAfter());
+                dev.soulvoid.terravasta.Mc.FULL.heightmapsAfter());
             chunk.initializeLightSources();
             final var light = level.getChunkSource().getLightEngine();
             final BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();

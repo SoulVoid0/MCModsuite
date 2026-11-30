@@ -1,0 +1,39 @@
+// Forge (MinecraftForge) targets, built with ModDevGradle's legacyforge plugin (reobfuscates to SRG on jar).
+legacyForge {
+    version = project.loader_version
+    if (project.hasProperty('parchment_version')) {
+        parchment {
+            minecraftVersion = project.parchment_minecraft
+            mappingsVersion = project.parchment_version
+        }
+    }
+    runs {
+        client { client(); gameDirectory = file('run') }
+        server { server(); gameDirectory = file('run-server'); programArgument '--nogui' }
+        autoTest {
+            client()
+            gameDirectory = file('run-autotest')
+            sourceSet = sourceSets.gametest
+            systemProperty 'terravasta.autotest', 'true'
+            jvmArgument '-Xmx6G'
+        }
+    }
+    mods {
+        terravasta {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gametest
+        }
+    }
+}
+mixin {
+    add sourceSets.main, 'terravasta.refmap.json'
+    config 'terravasta.mixins.json'
+}
+dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    gametestAnnotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+jar {
+    manifest.attributes(['MixinConfigs': 'terravasta.mixins.json'])
+}
+configurations { gametestCompileOnly.extendsFrom compileOnly }

@@ -6,7 +6,11 @@ import java.nio.file.Path;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+//#if MC >= 12005
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+//#else
+//$$import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+//#endif
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
@@ -28,9 +32,14 @@ public final class TerraVastaFabric implements ModInitializer, Platform {
     @Override
     public void onInitialize() {
         TerraVasta.init(this);
-        Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, ResourceLocation.fromNamespaceAndPath(TerraVasta.MOD_ID, "terrain"),
-            TerrainDensity.MAP_CODEC);
+//#if MC >= 12005
+        Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, TerraVasta.id("terrain"), TerrainDensity.MAP_CODEC);
+//#else
+//$$        Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, TerraVasta.id("terrain"), TerrainDensity.CODEC.codec());
+//#endif
+//#if MC >= 12005
         PayloadTypeRegistry.playS2C().register(WorldInfo.TYPE, WorldInfo.CODEC);
+//#endif
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> TvNetwork.send(handler.player));
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, from, to) -> TvNetwork.send(player));
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> TvNetwork.send(newPlayer));
@@ -53,8 +62,16 @@ public final class TerraVastaFabric implements ModInitializer, Platform {
 
     @Override
     public void sendWorldInfo(final ServerPlayer player, final WorldInfo info) {
+//#if MC >= 12005
         if (ServerPlayNetworking.canSend(player, WorldInfo.TYPE))
             ServerPlayNetworking.send(player, info);
+//#else
+//$$        if (ServerPlayNetworking.canSend(player, WorldInfo.ID)) {
+//$$            final net.minecraft.network.FriendlyByteBuf buf = PacketByteBufs.create();
+//$$            info.write(buf);
+//$$            ServerPlayNetworking.send(player, WorldInfo.ID, buf);
+//$$        }
+//#endif
     }
 
     private static Method readAttachments;

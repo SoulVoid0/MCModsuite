@@ -1,46 +1,51 @@
 package dev.soulvoid.terravasta.net;
 
-import io.netty.buffer.ByteBuf;
-
-import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+//#if MC >= 12005
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+//#endif
 
 import dev.soulvoid.terravasta.TerraVasta;
 import dev.soulvoid.terravasta.core.terrain.TerrainSettings;
 
 /** Server -> client: the dimension the player is in uses Terra Vasta terrain with this seed and shape. */
 public record WorldInfo(ResourceLocation dimension, boolean terraVasta, long seed, TerrainSettings settings, boolean localWeather)
-    implements CustomPacketPayload {
+//#if MC >= 12005
+    implements CustomPacketPayload
+//#endif
+{
 
-    public static final Type<WorldInfo> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(TerraVasta.MOD_ID, "world_info"));
+    public static final ResourceLocation ID = TerraVasta.id("world_info");
 
-    private static final StreamCodec<ByteBuf, TerrainSettings> SETTINGS = new StreamCodec<>() {
-        @Override
-        public TerrainSettings decode(final ByteBuf b) {
-            return new TerrainSettings(b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readFloat(), b.readFloat(),
-                b.readFloat(), b.readFloat(), b.readBoolean(), b.readInt());
-        }
+    public void write(final FriendlyByteBuf b) {
+        b.writeResourceLocation(dimension);
+        b.writeBoolean(terraVasta);
+        b.writeVarLong(seed);
+        final TerrainSettings s = settings;
+        b.writeInt(s.seaLevel()).writeInt(s.minY()).writeInt(s.maxY()).writeInt(s.continentPeriod());
+        b.writeFloat(s.oceanDepth()).writeFloat(s.mountainHeight()).writeFloat(s.biomeScale()).writeFloat(s.landBias());
+        b.writeBoolean(s.caves()).writeInt(s.mountainScale());
+        b.writeBoolean(localWeather);
+    }
 
-        @Override
-        public void encode(final ByteBuf b, final TerrainSettings s) {
-            b.writeInt(s.seaLevel()).writeInt(s.minY()).writeInt(s.maxY()).writeInt(s.continentPeriod());
-            b.writeFloat(s.oceanDepth()).writeFloat(s.mountainHeight()).writeFloat(s.biomeScale()).writeFloat(s.landBias());
-            b.writeBoolean(s.caves()).writeInt(s.mountainScale());
-        }
-    };
+    public static WorldInfo read(final FriendlyByteBuf b) {
+        final ResourceLocation dim = b.readResourceLocation();
+        final boolean tv = b.readBoolean();
+        final long seed = b.readVarLong();
+        final TerrainSettings s = new TerrainSettings(b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readFloat(), b.readFloat(),
+            b.readFloat(), b.readFloat(), b.readBoolean(), b.readInt());
+        return new WorldInfo(dim, tv, seed, s, b.readBoolean());
+    }
 
-    public static final StreamCodec<ByteBuf, WorldInfo> CODEC = StreamCodec.composite(
-        ResourceLocation.STREAM_CODEC, WorldInfo::dimension,
-        ByteBufCodecs.BOOL, WorldInfo::terraVasta,
-        ByteBufCodecs.VAR_LONG, WorldInfo::seed,
-        SETTINGS, WorldInfo::settings,
-        ByteBufCodecs.BOOL, WorldInfo::localWeather,
-        WorldInfo::new);
+//#if MC >= 12005
+    public static final Type<WorldInfo> TYPE = new Type<>(ID);
+    public static final StreamCodec<FriendlyByteBuf, WorldInfo> CODEC = CustomPacketPayload.codec(WorldInfo::write, WorldInfo::read);
 
     @Override
     public Type<? extends CustomPacketPayload> type() {
         return TYPE;
     }
+//#endif
 }

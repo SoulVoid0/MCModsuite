@@ -26,6 +26,7 @@ public abstract class LevelRendererMixin {
     @org.spongepowered.asm.mixin.Unique
     private TvRenderer.Frame terravasta$frame;
 
+//#if MC >= 12100
     @Inject(method = "renderLevel", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSky(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;FLnet/minecraft/client/Camera;ZLjava/lang/Runnable;)V",
         shift = At.Shift.AFTER))
@@ -36,6 +37,18 @@ public abstract class LevelRendererMixin {
         TvRenderer.INSTANCE.onStage(TvRenderer.AFTER_SKY, terravasta$frame);
     }
 
+//#else
+//$$    @Inject(method = "renderLevel", at = @At(value = "INVOKE",
+//$$        target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSky(Lcom/mojang/blaze3d/vertex/PoseStack;Lorg/joml/Matrix4f;FLnet/minecraft/client/Camera;ZLjava/lang/Runnable;)V",
+//$$        shift = At.Shift.AFTER))
+//$$    private void terravasta$afterSky(final PoseStack pose, final float pt, final long nanos, final boolean outline, final net.minecraft.client.Camera camera,
+//$$                                     final net.minecraft.client.renderer.GameRenderer gr, final net.minecraft.client.renderer.LightTexture lt,
+//$$                                     final Matrix4f projection, final CallbackInfo ci) {
+//$$        terravasta$frame = new TvRenderer.Frame(camera, new Matrix4f(pose.last().pose()), projection, pt);
+//$$        TvRenderer.INSTANCE.onStage(TvRenderer.AFTER_SKY, terravasta$frame);
+//$$    }
+//$$
+//#endif
     @Inject(method = "renderLevel", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSnowAndRain(Lnet/minecraft/client/renderer/LightTexture;FDDD)V",
         shift = At.Shift.AFTER))
@@ -53,8 +66,13 @@ public abstract class LevelRendererMixin {
 
     /** Our clouds replace vanilla's. */
     @Inject(method = "renderClouds", at = @At("HEAD"), cancellable = true)
+//#if MC >= 12005
     private void terravasta$clouds(final PoseStack pose, final Matrix4f frustum, final Matrix4f projection, final float pt,
                                    final double x, final double y, final double z, final CallbackInfo ci) {
+//#else
+//$$    private void terravasta$clouds(final PoseStack pose, final Matrix4f projection, final float pt,
+//$$                                   final double x, final double y, final double z, final CallbackInfo ci) {
+//#endif
         if (TvRenderer.INSTANCE.cloudsActive())
             ci.cancel();
     }

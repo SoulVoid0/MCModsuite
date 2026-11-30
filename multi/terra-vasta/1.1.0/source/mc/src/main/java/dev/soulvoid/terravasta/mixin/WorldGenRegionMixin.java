@@ -11,7 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.status.ChunkType;
+
 
 import dev.soulvoid.terravasta.delta.DeltaStorage;
 
@@ -55,7 +55,7 @@ public abstract class WorldGenRegionMixin {
     private void terravasta$notIntoFullChunks(final BlockPos pos, final CallbackInfoReturnable<Boolean> cir) {
         if (cir.getReturnValueZ() && DeltaStorage.isTerraVasta(level)) {
             final ChunkAccess c = getChunk(pos.getX() >> 4, pos.getZ() >> 4);
-            if (c.getPersistedStatus().getChunkType() == ChunkType.LEVELCHUNK)
+            if (dev.soulvoid.terravasta.Mc.isLevelChunk(c))
                 cir.setReturnValue(false);
         }
     }
