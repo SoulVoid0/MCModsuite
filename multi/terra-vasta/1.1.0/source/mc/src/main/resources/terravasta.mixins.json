@@ -1,0 +1,28 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.soulvoid.terravasta.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ChunkMapMixin",
+    "ChunkSerializerMixin",
+    "GameTestServerMixin",
+    "LevelChunkMixin",
+    "LevelChunkSectionMixin",
+    "LevelWeatherMixin",
+    "NoiseChunkMixin",
+    "SurfaceSystemMixin",
+    "WorldGenRegionMixin",
+    "LevelWeatherAccess",
+    "MinecraftServerMixin"
+  ],
+  "client": [
+    "client.LevelRendererMixin",
+    "client.ShaderInstanceAccessor",
+    "client.FogRendererMixin",
+    "client.WorldCreationUiStateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

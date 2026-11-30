@@ -1,0 +1,77 @@
+// Applied by every target after its loader plugin. Wires common + preprocessed mc sources + loader shim.
+def loader = project.loader
+def mcv = project.minecraft_version
+def vars = [MC: rootProject.mcInt(mcv), FABRIC: loader == 'fabric', FORGE: loader == 'forge', NEOFORGE: loader == 'neoforge']
+
+group = 'dev.soulvoid'
+version = rootProject.mod_version
+base.archivesName = "terra-vasta-${loader}-${mcv}"
+
+def mcDir = rootProject.file('mc/src')
+def commonDir = rootProject.file('common/src/main')
+
+def pp = tasks.register('preprocessMc') {
+    def outDir = layout.buildDirectory.dir('pp')
+    inputs.dir(mcDir)
+    inputs.property('vars', vars.toString())
+    outputs.dir(outDir)
+    doLast {
+        def out = outDir.get().asFile
+        project.delete(out)
+        ['main', loader, "gametest-${loader}"].each { set ->
+            ['java', 'resources'].each { kind ->
+                def src = new File(mcDir, "${set}/${kind}")
+                if (!src.exists()) return
+                def dst = new File(out, "${set == loader ? 'loader' : (set.startsWith('gametest') ? 'gametest' : set)}/${kind}")
+                src.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                    def rel = src.toPath().relativize(f.toPath()).toString()
+                    def target = new File(dst, rel)
+                    target.parentFile.mkdirs()
+                    if (rel.endsWith('.java') || rel.endsWith('.json') || rel.endsWith('.toml')) {
+                        target.text = rootProject.ppText(f.getText('UTF-8'), vars, rel)
+                    } else {
+                        java.nio.file.Files.copy(f.toPath(), target.toPath())
+                    }
+                }
+            }
+        }
+    }
+}
+
+def ppDir = layout.buildDirectory.dir('pp')
+sourceSets {
+    main {
+        java.srcDir("${commonDir}/java")
+        resources.srcDir("${commonDir}/resources")
+        java.srcDir(ppDir.map { it.dir('main/java') })
+        resources.srcDir(ppDir.map { it.dir('main/resources') })
+        java.srcDir(ppDir.map { it.dir('loader/java') })
+        resources.srcDir(ppDir.map { it.dir('loader/resources') })
+    }
+    gametest {
+        java.srcDir(ppDir.map { it.dir('gametest/java') })
+        resources.srcDir(ppDir.map { it.dir('gametest/resources') })
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+tasks.named('compileJava') { dependsOn pp }
+tasks.named('processResources') { dependsOn pp }
+tasks.named('compileGametestJava') { dependsOn pp }
+tasks.named('processGametestResources') { dependsOn pp }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(project.java_version as int)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+tasks.named('processResources', ProcessResources) {
+    def props = [mod_version: rootProject.mod_version, mc_range: project.mc_range, mc_range_fabric: project.findProperty('mc_range_fabric') ?: '',
+                 loader_range: project.findProperty('loader_range') ?: '']
+    inputs.properties(props)
+    filesMatching(['META-INF/neoforge.mods.toml', 'META-INF/mods.toml', 'fabric.mod.json']) { expand(props) }
+}
+
+tasks.register('copyJar', Copy) {
+    from(loader == 'fabric' ? tasks.named('remapJar') : tasks.named('jar'))
+    into rootProject.file("dist/${mcv}/${loader}")
+    rename { "terra-vasta-${rootProject.mod_version}-${loader}-${mcv}.jar" }
+}

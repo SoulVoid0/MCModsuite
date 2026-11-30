@@ -1,0 +1,226 @@
+package dev.soulvoid.terravasta;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+
+/**
+ * Loader-independent config: two plain {@code .properties} files in the config folder (the same on Fabric, Forge and
+ * NeoForge, every Minecraft version). Missing keys get their defaults and the file is rewritten with comments.
+ */
+public final class Config {
+
+    public abstract static class Value<T> {
+        final String file, key;
+        final String[] comment;
+        final T def;
+        volatile T value;
+
+        Value(final String file, final String key, final T def, final String... comment) {
+            this.file = file;
+            this.key = key;
+            this.def = def;
+            this.value = def;
+            this.comment = comment;
+            (file == COMMON ? COMMON_VALUES : CLIENT_VALUES).add(this);
+        }
+
+        public T get() {
+            return value;
+        }
+
+        public void set(final T v) {
+            value = v;
+        }
+
+        abstract T parse(String s);
+
+        String range() {
+            return "";
+        }
+    }
+
+    public static final class Bool extends Value<Boolean> {
+        Bool(final String file, final String key, final boolean def, final String... comment) {
+            super(file, key, def, comment);
+        }
+
+        @Override
+        Boolean parse(final String s) {
+            if (s.equalsIgnoreCase("true")) return true;
+            if (s.equalsIgnoreCase("false")) return false;
+            throw new IllegalArgumentException(s);
+        }
+    }
+
+    public static final class Int extends Value<Integer> {
+        final int min, max;
+
+        Int(final String file, final String key, final int def, final int min, final int max, final String... comment) {
+            super(file, key, def, comment);
+            this.min = min;
+            this.max = max;
+        }
+
+        @Override
+        Integer parse(final String s) {
+            return Math.max(min, Math.min(max, Integer.parseInt(s.trim())));
+        }
+
+        @Override
+        String range() {
+            return " (" + min + " to " + max + ")";
+        }
+    }
+
+    public static final class Dbl extends Value<Double> {
+        final double min, max;
+
+        Dbl(final String file, final String key, final double def, final double min, final double max, final String... comment) {
+            super(file, key, def, comment);
+            this.min = min;
+            this.max = max;
+        }
+
+        @Override
+        Double parse(final String s) {
+            return Math.max(min, Math.min(max, Double.parseDouble(s.trim())));
+        }
+
+        @Override
+        String range() {
+            return " (" + min + " to " + max + ")";
+        }
+    }
+
+    private static final String COMMON = "terravasta-common.properties", CLIENT = "terravasta-client.properties";
+    private static final List<Value<?>> COMMON_VALUES = new ArrayList<>(), CLIENT_VALUES = new ArrayList<>();
+    private static Path dir;
+
+    // ---- common (server side)
+    private static final Bool DELTA_STORAGE = new Bool(COMMON, "storage.deltaStorage", true,
+        "Save Terra Vasta chunks as only the blocks that changed after generation. The rest is",
+        "generated again from the seed when the chunk loads, so the world folder stays very small.",
+        "Turning this off is safe: delta chunks you visit are then written back as normal full chunks.",
+        "Do NOT remove Terra Vasta from a world with delta chunks: without it they load empty.");
+    private static final Int MAX_DELTA_BLOCKS = new Int(COMMON, "storage.maxDeltaBlocksPerChunk", 32768, 64, 1 << 20,
+        "A chunk with more changed blocks than this is saved in full instead (and stays full).");
+    private static final Bool LOCAL_WEATHER = new Bool(COMMON, "weather.localWeather", true,
+        "Rain falls only under rain clouds (local showers and storms that drift with the wind)",
+        "instead of everywhere at once. Turned off automatically when PMWeather is installed.");
+    private static final Bool SHOWERS = new Bool(COMMON, "weather.showersInClearWeather", true,
+        "Occasional local showers even while the global weather is clear.");
+    private static final Bool SHARE_SEED = new Bool(COMMON, "network.shareSeedWithClients", true,
+        "Send the terrain seed to clients so they can draw the far terrain (seed-based LOD) and the",
+        "local clouds. Players with the seed can find ores/structures with external tools; turn off on servers",
+        "where that matters (clients then only see vanilla render distance and no local clouds).");
+
+    // ---- client
+    public static final Bool DEFAULT_WORLD_TYPE = new Bool(CLIENT, "worldCreation.terraVastaByDefault", true,
+        "Preselect Terra Vasta as the world type on the Create New World screen (one click on World Type goes to Default).");
+    public static final Bool LOD_ENABLED = new Bool(CLIENT, "farTerrain.enabled", true,
+        "Draw the far terrain of Terra Vasta worlds from the seed, computed on the GPU.");
+    public static final Int LOD_DISTANCE = new Int(CLIENT, "farTerrain.distanceBlocks", 32768, 2048, 262144,
+        "How far the far terrain reaches (blocks from you).");
+    public static final Int LOD_DETAIL = new Int(CLIENT, "farTerrain.ringResolution", 128, 64, 256,
+        "Cells per side of each detail ring (more = finer far terrain, more GPU work).");
+    public static final Bool LOD_WITH_SHADERPACK = new Bool(CLIENT, "farTerrain.drawWithShaderpack", false,
+        "Keep drawing the far terrain while an Iris/Oculus shaderpack is active. Off by default",
+        "because shaderpacks render their own pipeline; use Voxy for shaderpack-compatible LODs.");
+    public static final Bool PUSH_VANILLA_FOG = new Bool(CLIENT, "farTerrain.replaceVanillaFog", true,
+        "Move vanilla's distance fog out to the far terrain (Terra Vasta's own haze replaces it).");
+    public static final Bool SHADERS = new Bool(CLIENT, "shaders.enabled", true,
+        "Built-in shader effects (sky, sun rays, terrain shadows, haze). They switch off by themselves",
+        "while an Iris/Oculus shaderpack is in use, so your shaderpack takes over.");
+    public static final Bool CUSTOM_SKY = new Bool(CLIENT, "shaders.sky", true, "Atmospheric sky (sunsets, horizon glow, stars).");
+    public static final Bool GODRAYS = new Bool(CLIENT, "shaders.godrays", true, "Sun rays (god rays) through clouds, trees and mountains.");
+    public static final Bool SHADOWS = new Bool(CLIENT, "shaders.shadows", true,
+        "Shadows: mountains shade valleys (from the terrain heightfield) and blocks cast short screen-space shadows.");
+    public static final Dbl SHADOW_STRENGTH = new Dbl(CLIENT, "shaders.shadowStrength", 0.45, 0.0, 1.0, "How dark shadows are.");
+    public static final Bool SPOOKY = new Bool(CLIENT, "shaders.spookyMode", false,
+        "Spooky mode: darker, colder, foggier shaders. Toggle in game with the Toggle Spooky Mode key.");
+    public static final Dbl SPOOKY_DARKNESS = new Dbl(CLIENT, "shaders.spookyDarkness", 0.55, 0.0, 0.95, "How dark spooky mode gets.");
+    public static final Bool CLOUDS = new Bool(CLIENT, "clouds.enabled", true,
+        "Terra Vasta's blocky volumetric clouds with local rain curtains. Off automatically when Simple Clouds,",
+        "Project Atmosphere or PMWeather draw the clouds.");
+    public static final Int CLOUD_HEIGHT = new Int(CLIENT, "clouds.cloudBaseY", 1100, 64, 2031, "Cloud base height (Y).");
+
+    public static boolean deltaStorage() { return DELTA_STORAGE.get(); }
+    public static int maxDeltaBlocks() { return MAX_DELTA_BLOCKS.get(); }
+    public static boolean localWeather() { return LOCAL_WEATHER.get(); }
+    public static boolean showers() { return SHOWERS.get(); }
+    public static boolean shareSeed() { return SHARE_SEED.get(); }
+
+    public static <T> T get(final Value<T> v, final T fallback) {
+        final T t = v.get();
+        return t == null ? fallback : t;
+    }
+
+    /** Reads both files (writing them with defaults and comments when missing or incomplete). */
+    public static synchronized void load(final Path configDir) {
+        dir = configDir;
+        load(COMMON, COMMON_VALUES);
+        load(CLIENT, CLIENT_VALUES);
+    }
+
+    public static synchronized void saveClient() {
+        if (dir != null)
+            save(CLIENT, CLIENT_VALUES);
+    }
+
+    private static void load(final String name, final List<Value<?>> values) {
+        final Path f = dir.resolve(name);
+        final Properties p = new Properties();
+        boolean complete = Files.isRegularFile(f);
+        if (complete) {
+            try (Reader r = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
+                p.load(r);
+            } catch (final IOException | IllegalArgumentException e) {
+                TerraVasta.LOGGER.warn("[Terra Vasta] could not read {}: {}", f, e.toString());
+            }
+        }
+        for (final Value<?> v : values)
+            complete &= read(v, p.getProperty(v.key));
+        if (!complete)
+            save(name, values);
+    }
+
+    private static <T> boolean read(final Value<T> v, final String s) {
+        if (s == null)
+            return false;
+        try {
+            v.value = v.parse(s.trim());
+            return true;
+        } catch (final RuntimeException e) {
+            TerraVasta.LOGGER.warn("[Terra Vasta] bad config value {}={}, using {}", v.key, s, v.def);
+            v.value = v.def;
+            return false;
+        }
+    }
+
+    private static void save(final String name, final List<Value<?>> values) {
+        try {
+            Files.createDirectories(dir);
+            try (Writer w = Files.newBufferedWriter(dir.resolve(name), StandardCharsets.UTF_8)) {
+                w.write("# Terra Vasta " + (name == COMMON ? "server/world" : "client") + " settings\n");
+                for (final Value<?> v : values) {
+                    w.write("\n");
+                    for (final String c : v.comment)
+                        w.write("# " + c + "\n");
+                    w.write("# default: " + v.def + v.range() + "\n");
+                    w.write(v.key + "=" + v.value + "\n");
+                }
+            }
+        } catch (final IOException e) {
+            TerraVasta.LOGGER.warn("[Terra Vasta] could not write {}: {}", name, e.toString());
+        }
+    }
+
+    private Config() {}
+}

@@ -1,0 +1,32 @@
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.layered {
+        officialMojangMappings()
+        if (project.hasProperty('parchment_version'))
+            parchment("org.parchmentmc.data:parchment-${project.parchment_minecraft}:${project.parchment_version}@zip")
+    }
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+repositories { maven { url = 'https://maven.parchmentmc.org' } }
+loom {
+    mixin { defaultRefmapName = 'terravasta.refmap.json' }
+    runs {
+        selfTest {
+            server()
+            name = 'Self test'
+            runDir = 'run-selftest'
+            vmArg '-Dterravasta.selftest=true'
+            vmArg '-Xmx6G'
+            programArg '--nogui'
+        }
+        autoTest {
+            client()
+            name = 'Auto test'
+            runDir = 'run-autotest'
+            source sourceSets.gametest
+            vmArg '-Dterravasta.autotest=true'
+            vmArg '-Xmx6G'
+        }
+    }
+}

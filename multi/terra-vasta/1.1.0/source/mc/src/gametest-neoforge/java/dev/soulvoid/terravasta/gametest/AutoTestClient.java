@@ -1,0 +1,242 @@
+package dev.soulvoid.terravasta.gametest;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+
+import dev.soulvoid.terravasta.Config;
+import dev.soulvoid.terravasta.client.FarTerrain;
+import dev.soulvoid.terravasta.client.TvRenderer;
+import dev.soulvoid.terravasta.core.terrain.Column;
+import dev.soulvoid.terravasta.core.terrain.TerrainModel;
+import dev.soulvoid.terravasta.net.TvClientState;
+
+/**
+ * -Dterravasta.autotest=true: creates a Terra Vasta world, visits a few views, saves screenshots to
+ * run-autotest/screenshots, checks the GPU terrain against the CPU model, and quits.
+ */
+@EventBusSubscriber(modid = "terravasta", value = Dist.CLIENT)
+public final class AutoTestClient {
+
+    private static final Logger LOG = LogUtils.getLogger();
+    private static final boolean ON = Boolean.getBoolean("terravasta.autotest");
+    private static boolean created;
+    private static int ticks;
+    private static int scene = -1;
+    private static int sceneTick;
+    private static final List<Runnable> PENDING = new ArrayList<>();
+    private static long frames, frameNanos, lastFrame;
+
+    record Scene(String name, String setup, int[] where, float yaw, float pitch, double above, boolean spooky) {}
+
+    private static final List<Scene> SCENES = new ArrayList<>();
+
+    @SubscribeEvent
+    public static void onTitle(final ScreenEvent.Init.Post event) {
+        if (!ON || created || !(event.getScreen() instanceof TitleScreen || event.getScreen() instanceof net.minecraft.client.gui.screens.AccessibilityOnboardingScreen))
+            return;
+        created = true;
+        final Minecraft mc = Minecraft.getInstance();
+        mc.options.renderDistance().set(12);
+        mc.options.hideGui = true;
+        mc.options.simulationDistance().set(5);
+        final String name = "tv-" + System.currentTimeMillis();
+        LOG.info("[TV auto] creating world {}", name);
+        final GameRules rules = new GameRules();
+        rules.getRule(GameRules.RULE_DAYLIGHT).set(false, null);
+        rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
+        rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
+        final ResourceKey<net.minecraft.world.level.levelgen.presets.WorldPreset> preset =
+            ResourceKey.create(Registries.WORLD_PRESET, ResourceLocation.fromNamespaceAndPath("terravasta", "realistic"));
+        mc.createWorldOpenFlows().createFreshLevel(name,
+            new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT),
+            new WorldOptions(20261130L, true, false),
+            ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(preset).value().createWorldDimensions(),
+            event.getScreen());
+    }
+
+    private static void cmd(final String c) {
+        final MinecraftServer s = Minecraft.getInstance().getSingleplayerServer();
+        s.execute(() -> s.getCommands().performPrefixedCommand(s.createCommandSourceStack().withPermission(4), c));
+    }
+
+    @SubscribeEvent
+    public static void onFrame(final RenderFrameEvent.Post e) {
+        if (!ON || scene < 0)
+            return;
+        final long now = System.nanoTime();
+        if (lastFrame != 0) {
+            frames++;
+            frameNanos += now - lastFrame;
+        }
+        lastFrame = now;
+        if (!PENDING.isEmpty()) {
+            final List<Runnable> r = new ArrayList<>(PENDING);
+            PENDING.clear();
+            r.forEach(Runnable::run);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onTick(final ClientTickEvent.Post e) {
+        if (!ON)
+            return;
+        final Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null)
+            return;
+        ticks++;
+        final TerrainModel m = TvClientState.model(mc.level.dimension().location());
+        if (scene < 0) {
+            if (ticks < 60)
+                return;
+            if (m == null) {
+                LOG.error("[TV auto] client got no Terra Vasta world info");
+                mc.stop();
+                return;
+            }
+            planScenes(m);
+            scene = 0;
+            sceneTick = 0;
+            startScene(SCENES.get(0));
+            return;
+        }
+        if (scene >= SCENES.size())
+            return;
+        final Scene cur = SCENES.get(scene);
+        if (sceneTick == 0 && Math.abs(mc.player.getX() - cur.where[0]) + Math.abs(mc.player.getZ() - cur.where[1]) > 64)
+            return; // wait for the teleport to arrive
+        if (sceneTick == 0) { frames = 0; frameNanos = 0; lastFrame = 0; }
+        sceneTick++;
+        if (sceneTick == 370) {
+            // the player may have dropped while chunks loaded: put the camera back before the screenshot
+            final TerrainModel tm = TvClientState.model(mc.level.dimension().location());
+            final double y = Math.min(2020, Math.max(tm.column(cur.where[0], cur.where[1]).height, 63) + cur.above);
+            cmd(String.format("tp @p %d %.1f %d %.1f %.1f", cur.where[0], y, cur.where[1], cur.yaw, cur.pitch));
+            mc.player.getAbilities().flying = true;
+        }
+        if (sceneTick == 398) {
+            final var f = dev.soulvoid.terravasta.weather.LocalWeather.field(mc.level);
+            int covered = 0, raining = 0, n = 0;
+            if (f != null)
+                for (int dx = -2048; dx <= 2048; dx += 64)
+                    for (int dz = -2048; dz <= 2048; dz += 64) {
+                        final int x = (int) mc.player.getX() + dx, z = (int) mc.player.getZ() + dz;
+                        if (f.cloud(x, z, mc.level.getGameTime(), dev.soulvoid.terravasta.weather.LocalWeather.globalRain(mc.level), dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(mc.level)) > 0.04f) covered++;
+                        if (f.rain(x, z, mc.level.getGameTime(), dev.soulvoid.terravasta.weather.LocalWeather.globalRain(mc.level), dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(mc.level), Config.showers()) > 0.15f) raining++;
+                        n++;
+                    }
+            LOG.info("[TV auto] weather: rainLevel {} field {} cloudsActive {} cloudsDrawn {} covered {}/{} raining {}/{} localRain {}",
+                dev.soulvoid.terravasta.weather.LocalWeather.globalRain(mc.level), f != null, TvRenderer.INSTANCE.cloudsActive(), TvRenderer.INSTANCE.cloudsDrawn(), covered, n, raining, n,
+                dev.soulvoid.terravasta.client.ClientWeather.rain(1f));
+        }
+        if (sceneTick == 400) {
+            final Scene s = SCENES.get(scene);
+            final double fps = frames == 0 ? 0 : frames / (frameNanos / 1e9);
+            LOG.info("[TV auto] scene {}: {} fps over {} frames", s.name, String.format("%.1f", fps), frames);
+            PENDING.add(() -> shot(s.name));
+            if (scene == 0)
+                PENDING.add(() -> gpuCheck(m));
+        }
+        if (sceneTick == 430) {
+            scene++;
+            sceneTick = 0;
+            if (scene >= SCENES.size()) {
+                LOG.info("[TV auto] done");
+                mc.stop();
+                return;
+            }
+            startScene(SCENES.get(scene));
+        }
+    }
+
+    private static void planScenes(final TerrainModel m) {
+        // a big mountain, a coast and an ocean near the origin
+        int[] peak = null, coast = null;
+        float best = 0;
+        for (int x = -30000; x <= 30000; x += 500)
+            for (int z = -30000; z <= 30000; z += 500) {
+                final Column c = m.column(x, z);
+                if (c.elevation > best) { best = c.elevation; peak = new int[] {x, z}; }
+                if (coast == null && c.elevation > 2 && c.elevation < 10 && Math.abs(x) + Math.abs(z) > 3000) coast = new int[] {x, z};
+            }
+        LOG.info("[TV auto] tallest peak within 30k: {} at {},{}", best, peak[0], peak[1]);
+        SCENES.add(new Scene("01_mountain_morning", "time set 1500", new int[] {peak[0] - 2500, peak[1] - 2500}, -45f, 8f, 250, false));
+        SCENES.add(new Scene("02_valley_godrays", "time set 23300", new int[] {peak[0] - 1200, peak[1]}, -90f, -4f, 40, false));
+        SCENES.add(new Scene("03_coast_noon", "time set 6000", coast, 30f, 20f, 180, false));
+        SCENES.add(new Scene("04_high_overview", "time set 4000", new int[] {peak[0], peak[1] + 6000}, 180f, 25f, 2100, false));
+        SCENES.add(new Scene("05_storm_clouds", "weather thunder", new int[] {peak[0] + 3000, peak[1] + 3000}, 0f, -12f, 500, false));
+        SCENES.add(new Scene("06_spooky", "weather clear", new int[] {peak[0] - 2500, peak[1] - 2500}, -45f, 8f, 250, true));
+    }
+
+    private static void startScene(final Scene s) {
+        final Minecraft mc = Minecraft.getInstance();
+        final TerrainModel m = TvClientState.model(mc.level.dimension().location());
+        final float h = Math.max(m.column(s.where[0], s.where[1]).height, 63);
+        final double y = Math.min(2020, h + s.above);
+        Config.SPOOKY.set(s.spooky);
+        cmd(s.setup);
+        cmd(String.format("tp @p %d %.1f %d %.1f %.1f", s.where[0], y, s.where[1], s.yaw, s.pitch));
+        mc.player.getAbilities().flying = true;
+        frames = 0;
+        frameNanos = 0;
+        lastFrame = 0;
+        LOG.info("[TV auto] scene {} at {},{},{} (ground {})", s.name, s.where[0], (int) y, s.where[1], (int) h);
+    }
+
+    private static void shot(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), c -> LOG.info("[TV auto] screenshot {}", name));
+    }
+
+    /** Ring 0 heights from the GPU against the CPU model at the same cells. */
+    private static void gpuCheck(final TerrainModel m) {
+        final FarTerrain far = TvRenderer.INSTANCE.far();
+        if (far.n < 0) {
+            LOG.error("[TV auto] GPU check: far terrain never ran");
+            return;
+        }
+        for (int L = 0; L < far.rings; L += 3) {
+            final float[] gpu = far.readRing(L);
+            double maxErr = 0, sumErr = 0;
+            int n = 0, bad = 0;
+            for (int v = 0; v < far.tex; v++)
+                for (int u = 0; u < far.tex; u++) {
+                    final int x = far.originX[L] + u * far.cell[L] + far.cell[L] / 2;
+                    final int z = far.originZ[L] + v * far.cell[L] + far.cell[L] / 2;
+                    final double err = Math.abs(gpu[v * far.tex + u] - m.column(x, z).height);
+                    maxErr = Math.max(maxErr, err);
+                    sumErr += err;
+                    if (err > 2) bad++;
+                    n++;
+                }
+            LOG.info("[TV auto] GPU check ring {} (cell {}): {} cells, mean |gpu-cpu| {} blocks, max {}, >2 blocks: {}",
+                L, far.cell[L], n, String.format("%.4f", sumErr / n), String.format("%.3f", maxErr), bad);
+        }
+    }
+
+    private AutoTestClient() {}
+}

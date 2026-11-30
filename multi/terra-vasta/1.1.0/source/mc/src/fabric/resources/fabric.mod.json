@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "terravasta",
+  "version": "${mod_version}",
+  "name": "Terra Vasta",
+  "description": "Realistic world generation (continents, ~2000-block-deep oceans, mountains close to 2000 blocks tall, 10 000+ block climate zones), delta saves, far terrain from the seed on the GPU, blocky volumetric clouds with local rain, built-in sky/sun-ray/shadow shaders and a spooky mode.",
+  "authors": ["SoulVoid0"],
+  "license": "AGPL-3.0-or-later",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.soulvoid.terravasta.TerraVastaFabric"],
+    "client": ["dev.soulvoid.terravasta.client.TerraVastaFabricClient"]
+  },
+  "mixins": ["terravasta.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "minecraft": "${mc_range_fabric}"
+  }
+}
