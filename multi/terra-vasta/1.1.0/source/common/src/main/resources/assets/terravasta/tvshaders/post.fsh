@@ -25,27 +25,6 @@ bool isSky(vec2 uv) {
     return texture(uSceneDepth, uv).r >= 1.0 && texture(uLodDepthTex, uv).r >= 1.0 && texture(uCloudDist, uv).r <= 0.0;
 }
 
-float contactShadow(vec3 vpos) {
-    // march towards the sun in view space and test against the depth buffer
-    vec3 sunV = (inverse(uInvView) * vec4(uSunDir, 0.0)).xyz;
-    float occl = 0.0;
-    float t = 0.15;
-    for (int k = 0; k < 14; k++) {
-        vec3 p = vpos + sunV * t;
-        vec4 c = inverse(uInvProj) * vec4(p, 1.0);
-        vec2 uv = c.xy / c.w * 0.5 + 0.5;
-        if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
-        float sd = texture(uSceneDepth, uv).r;
-        if (sd < 1.0) {
-            float sceneZ = viewPosAt(uv, sd).z;
-            float diff = sceneZ - p.z; // > 0: scene is in front of the ray point
-            if (diff > 0.02 && diff < 1.5 + t * 0.3) { occl = 1.0; break; }
-        }
-        t = t * 1.45 + 0.05;
-    }
-    return 1.0 - occl;
-}
-
 void main() {
     vec3 col = texture(uScene, vUv).rgb;
     float d = texture(uSceneDepth, vUv).r;
@@ -59,10 +38,11 @@ void main() {
             vec3 dx = dFdx(rel), dy = dFdy(rel);
             vec3 n = normalize(cross(dy, dx));
             if (dot(n, -viewDir) < 0.0) n = -n;
-            float facing = smoothstep(-0.05, 0.15, dot(n, uSunDir));
+            // screen-space normals are noisy on grass and leaves: only trust them on big, far surfaces
+            float facing = mix(1.0, smoothstep(-0.05, 0.15, dot(n, uSunDir)), smoothstep(64.0, 160.0, length(rel)));
             float lit = facing;
+            // only the terrain (mountain) shadow: block-scale shadows need a real shadow map, which shaderpacks do
             if (lit > 0.0) lit *= tv_terrainShadow(rel + n * 0.6);
-            if (lit > 0.0 && length(rel) < 96.0) lit *= mix(1.0, contactShadow(vpos), 1.0 - smoothstep(48.0, 96.0, length(rel)));
             col *= mix(1.0, 1.0 - uShadows, (1.0 - lit) * uDay);
         }
         if (uHazeVanilla > 0.5) col = tv_haze(col, rel, viewDir);

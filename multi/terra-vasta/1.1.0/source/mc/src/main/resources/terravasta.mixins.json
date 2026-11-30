@@ -13,12 +13,14 @@
     "NoiseChunkMixin",
     "SurfaceSystemMixin",
     "WorldGenRegionMixin",
-    "LevelWeatherAccess"
+    "LevelWeatherAccess",
+    "MinecraftServerMixin"
   ],
   "client": [
     "client.LevelRendererMixin",
     "client.ShaderInstanceAccessor",
-    "client.FogRendererMixin"
+    "client.FogRendererMixin",
+    "client.WorldCreationUiStateMixin"
   ],
   "injectors": {
     "defaultRequire": 1

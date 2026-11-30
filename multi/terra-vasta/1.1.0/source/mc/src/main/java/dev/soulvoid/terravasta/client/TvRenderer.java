@@ -34,6 +34,8 @@ public final class TvRenderer {
     private final Targets targets = new Targets();
     private final FarTerrain far = new FarTerrain();
     private final Atmosphere atmo = new Atmosphere();
+    private final Clouds cloudGrid = new Clouds();
+    private final ChunkMask mask = new ChunkMask();
     private Program sky, lod, composite, clouds, post;
     private boolean broken;
 
@@ -105,7 +107,7 @@ public final class TvRenderer {
         sky = new Program("sky", "fullscreen.vsh", "sky.fsh");
         lod = new Program("lod", "lod.vsh", "lod.fsh");
         composite = new Program("composite", "fullscreen.vsh", "composite.fsh");
-        clouds = new Program("clouds", "clouds.vsh", "clouds.fsh");
+        clouds = new Program("clouds", "fullscreen.vsh", "clouds.fsh");
         post = new Program("post", "fullscreen.vsh", "post.fsh");
     }
 
@@ -179,8 +181,10 @@ public final class TvRenderer {
             lod.m4("uProj", lodProj).m4("uView", view).f("uSea", model.settings.seaLevel());
             lod.f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
             Gl.bindEmptyVao();
-            final float inner = Math.max(0f, mc.options.getEffectiveRenderDistance() * 16f - 24f);
-            far.draw(lod, camX, camY, camZ, inner);
+            mask.update(mc, level, camX, camZ);
+            Gl.bind2D(6, mask.texture());
+            lod.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
+            far.draw(lod, camX, camY, camZ, 0f);
             RenderSystem.enableCull();
             // put it under the vanilla terrain
             targets.bind(targets.mainColorFbo);
@@ -214,38 +218,36 @@ public final class TvRenderer {
         final boolean local = f != null;
         if (f == null)
             f = new WeatherField(model != null ? model.s : 0x5eed1234);
+        final float rainG = dev.soulvoid.terravasta.weather.LocalWeather.globalRain(level);
+        final float thunderG = dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(level);
+        cloudGrid.update(f, level.getGameTime(), pt, rainG, thunderG, local && Config.showers(), camX, camZ);
+
         targets.bind(targets.cloudFbo);
         GL30.glClearBufferfv(GL11.GL_COLOR, 1, new float[] {0f, 0f, 0f, 0f});
-        RenderSystem.depthMask(true); // vanilla leaves depth writes off here, and a masked clear does nothing
-        GL11.glClearDepth(1.0);
-        GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthFunc(GL11.GL_LESS);
-        RenderSystem.depthMask(true);
+        RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
         RenderSystem.enableBlend();
         RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
             GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
         GL30.glDisablei(GL11.GL_BLEND, 1);
-        RenderSystem.disableCull();
         clouds.use();
-        Gl.bindArray(4, far.n > 0 ? far.heightArray : 0);
-        far.ringUniforms(clouds, camX, camZ, 4);
         commonUniforms(clouds);
-        Clouds.weatherUniforms(clouds, f, level.getGameTime(), pt, dev.soulvoid.terravasta.weather.LocalWeather.globalRain(level), dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(level),
-            local && Config.showers());
-        clouds.f("uBase", Config.get(Config.CLOUD_HEIGHT, 1100)).f("uCamYc", (float) camY)
-            .f("uSeaC", model != null ? model.settings.seaLevel() : level.getSeaLevel());
-        clouds.m4("uProj", lodProj).m4("uView", view);
+        cloudGrid.gridUniforms(clouds, 4, camX, camZ);
         Gl.bind2D(0, main.getDepthTextureId());
         Gl.bind2D(1, targets.lodDepth);
-        clouds.i("uSceneDepth", 0).i("uLodDepthTex", 1).m4("uVanillaInvProj", new Matrix4f(proj).invert())
-            .f2("uScreen", targets.width, targets.height).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z)
-            .f("uMaxDist", Math.min(Config.get(Config.LOD_DISTANCE, 32768), 36000));
-        Gl.bindEmptyVao();
-        Clouds.draw(clouds, camX, camZ, Math.min(Config.get(Config.LOD_DISTANCE, 32768), 36000));
+        final int maxDist = Math.min(Config.get(Config.LOD_DISTANCE, 32768), 60000);
+        clouds.i("uSceneDepth", 0).i("uLodDepthTex", 1)
+            .m4("uVanillaInvProj", new Matrix4f(proj).invert())
+            .m4("uInvProj", new Matrix4f(lodProj).invert()).m4("uInvView", new Matrix4f(view).invert())
+            .f("uBaseRel", (float) (Config.get(Config.CLOUD_HEIGHT, 1100) - camY))
+            .f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z)
+            .f("uMaxDist", maxDist)
+            .ui("uVoxSeed", f.seed() * 31 + 7);
+        Gl.fullscreen();
         GL30.glEnablei(GL11.GL_BLEND, 1);
         RenderSystem.disableBlend();
-        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.enableDepthTest();
         cloudsDrawn = true;
         finish(main);
     }

@@ -122,6 +122,8 @@ public final class Config {
         "where that matters (clients then only see vanilla render distance and no local clouds).");
 
     // ---- client
+    public static final Bool DEFAULT_WORLD_TYPE = new Bool(CLIENT, "worldCreation.terraVastaByDefault", true,
+        "Preselect Terra Vasta as the world type on the Create New World screen (one click on World Type goes to Default).");
     public static final Bool LOD_ENABLED = new Bool(CLIENT, "farTerrain.enabled", true,
         "Draw the far terrain of Terra Vasta worlds from the seed, computed on the GPU.");
     public static final Int LOD_DISTANCE = new Int(CLIENT, "farTerrain.distanceBlocks", 32768, 2048, 262144,

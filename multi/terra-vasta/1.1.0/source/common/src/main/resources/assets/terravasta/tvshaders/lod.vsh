@@ -6,7 +6,9 @@ uniform int uN;              // cells per side
 uniform float uCellF;        // cell size (blocks)
 uniform vec3 uOriginRel;     // texel-0 min corner relative to camera; y = -camera Y
 uniform ivec4 uHole;         // cells covered by the finer ring: minI, minJ, maxI, maxJ (exclusive); minI > maxI = none
-uniform float uInner;        // skip cells closer than this (vanilla terrain)
+uniform float uInner;        // unused (kept for old callers)
+uniform sampler2D uMask;     // 128x128 chunks, 1 = vanilla draws this chunk
+uniform vec2 uMaskRel;       // world min corner of mask texel 0, relative to camera
 uniform float uSea;
 uniform mat4 uProj;
 uniform mat4 uView;
@@ -20,15 +22,26 @@ const vec2 Q[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1
 float hAt(int i, int j) {
     return texelFetch(uHeights, ivec3(i + 1, j + 1, uRing), 0).r;
 }
+bool vanillaAt(vec2 rel) {
+    ivec2 t = ivec2(floor((rel - uMaskRel) / 16.0));
+    if (t.x < 0 || t.y < 0 || t.x >= 128 || t.y >= 128) return false;
+    return texelFetch(uMask, t, 0).r > 0.5;
+}
+// cell drawn by a finer ring, or entirely covered by chunks vanilla is drawing
 bool inHole(int i, int j) {
-    return i >= uHole.x && j >= uHole.y && i < uHole.z && j < uHole.w;
+    if (i >= uHole.x && j >= uHole.y && i < uHole.z && j < uHole.w) return true;
+    vec2 a = uOriginRel.xz + vec2(i + 1, j + 1) * uCellF;
+    if (uCellF <= 16.0) return vanillaAt(a + 0.5 * uCellF);
+    float e = uCellF - 1.0;
+    return vanillaAt(a + 1.0) && vanillaAt(a + vec2(e, 1.0)) && vanillaAt(a + vec2(1.0, e)) && vanillaAt(a + vec2(e))
+        && vanillaAt(a + 0.5 * uCellF);
 }
 
 void main() {
     int i = gl_InstanceID % uN, j = gl_InstanceID / uN;
     int f = gl_VertexID / 6, k = gl_VertexID % 6;
     vec2 cc = uOriginRel.xz + (vec2(i, j) + 1.5) * uCellF;
-    if (inHole(i, j) || length(cc) < uInner) {
+    if (inHole(i, j)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }

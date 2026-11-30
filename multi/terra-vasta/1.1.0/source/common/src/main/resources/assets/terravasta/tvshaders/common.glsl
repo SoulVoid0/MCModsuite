@@ -34,7 +34,10 @@ float tv_terrainShadow(vec3 rel) {
         if (y > 2100.0) break;
         float h = tv_heightAt(p.xz);
         if (h < -1e8) break;
-        lit = min(lit, clamp((y - h) / (t * 0.04 + 1.5), 0.0, 1.0));
+        // the heightfield is bilinear over 8+ block cells, so it can sit a few blocks above the real surface:
+        // allow that much before calling it shadow (no self-shadowing stripes on slopes)
+        float tol = 3.0 + uRingCell[0] * 0.75;
+        lit = min(lit, clamp((y - h + tol) / (t * 0.04 + 4.0), 0.0, 1.0));
         if (lit <= 0.0) break;
         t = t * 1.32 + 3.0;
     }
