@@ -1,0 +1,99 @@
+package dev.soulvoid.terravasta.client.gl;
+
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
+
+/** Our framebuffers, sized to the main render target. */
+public final class Targets {
+
+    public int width = -1, height = -1, mainColor = -1;
+
+    /** Far terrain: own color + log depth. */
+    public int lodFbo, lodColor, lodDepth;
+    /** Writes into the main color texture (no depth): sky, LOD composite, post output. */
+    public int mainColorFbo;
+    /** Clouds: main color + cloud distance, with its own depth buffer. */
+    public int cloudFbo, cloudDist, cloudDepth;
+    /** Copy of the frame for the post pass. */
+    public int copyFbo, copyColor;
+
+    public void ensure(final RenderTarget main) {
+        if (main.width == width && main.height == height && main.getColorTextureId() == mainColor)
+            return;
+        delete();
+        width = main.width;
+        height = main.height;
+        mainColor = main.getColorTextureId();
+
+        lodColor = tex(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, GL11.GL_LINEAR);
+        lodDepth = tex(GL30.GL_DEPTH_COMPONENT32F, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, GL11.GL_NEAREST);
+        lodFbo = fbo(lodColor, 0, lodDepth);
+
+        mainColorFbo = fbo(mainColor, 0, 0);
+
+        cloudDist = tex(GL30.GL_R32F, GL30.GL_RED, GL11.GL_FLOAT, GL11.GL_NEAREST);
+        cloudDepth = tex(GL30.GL_DEPTH_COMPONENT32F, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, GL11.GL_NEAREST);
+        cloudFbo = fbo(mainColor, cloudDist, cloudDepth);
+
+        copyColor = tex(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, GL11.GL_LINEAR);
+        copyFbo = fbo(copyColor, 0, 0);
+    }
+
+    private int tex(final int internal, final int format, final int type, final int filter) {
+        final int t = GlStateManager._genTexture();
+        GlStateManager._bindTexture(t);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internal, width, height, 0, format, type, (java.nio.ByteBuffer) null);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, filter);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        GlStateManager._bindTexture(0);
+        return t;
+    }
+
+    private static int fbo(final int color0, final int color1, final int depth) {
+        final int f = GlStateManager.glGenFramebuffers();
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, f);
+        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, color0, 0);
+        if (color1 != 0) {
+            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT1, GL11.GL_TEXTURE_2D, color1, 0);
+            GL20.glDrawBuffers(new int[] {GL30.GL_COLOR_ATTACHMENT0, GL30.GL_COLOR_ATTACHMENT1});
+        }
+        if (depth != 0)
+            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D, depth, 0);
+        final int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
+        if (status != GL30.GL_FRAMEBUFFER_COMPLETE)
+            throw new IllegalStateException("Terra Vasta framebuffer incomplete: 0x" + Integer.toHexString(status));
+        return f;
+    }
+
+    public void bind(final int fbo) {
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
+        GlStateManager._viewport(0, 0, width, height);
+    }
+
+    public void copyMainColor(final RenderTarget main) {
+        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+        GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copyFbo);
+        GL30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+    }
+
+    public void delete() {
+        if (width < 0)
+            return;
+        for (final int f : new int[] {lodFbo, mainColorFbo, cloudFbo, copyFbo})
+            GlStateManager._glDeleteFramebuffers(f);
+        for (final int t : new int[] {lodColor, lodDepth, cloudDist, cloudDepth, copyColor})
+            GlStateManager._deleteTexture(t);
+        width = height = -1;
+    }
+
+    @SuppressWarnings("unused")
+    private static final int UNUSED = GL14.GL_DEPTH_COMPONENT24;
+}

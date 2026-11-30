@@ -16,6 +16,8 @@
     "WorldGenRegionMixin"
   ],
   "client": [
+    "client.LevelRendererMixin",
+    "client.ShaderInstanceAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -24,6 +24,10 @@ public final class LocalWeather {
     private static final Map<Level, Optional<WeatherField>> SERVER = Collections.synchronizedMap(new WeakHashMap<>());
     private static boolean pmweather;
 
+    /** Client side: rain strength comes from the local field at the camera (set by the client weather tick). */
+    public static volatile boolean clientOverride;
+    public static volatile it.unimi.dsi.fastutil.floats.Float2FloatFunction clientRain;
+
     public static void init() {
         pmweather = ModList.get().isLoaded("pmweather");
     }

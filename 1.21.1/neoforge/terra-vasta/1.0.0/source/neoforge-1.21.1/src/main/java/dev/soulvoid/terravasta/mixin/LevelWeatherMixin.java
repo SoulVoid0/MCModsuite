@@ -14,6 +14,13 @@ import dev.soulvoid.terravasta.weather.LocalWeather;
 @Mixin(Level.class)
 public abstract class LevelWeatherMixin {
 
+    /** Client: sky darkening, rain drawn around the player and rain sounds follow the local rain at the camera. */
+    @Inject(method = "getRainLevel", at = @At("HEAD"), cancellable = true)
+    private void terravasta$localRainLevel(final float delta, final org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Float> cir) {
+        if (LocalWeather.clientOverride && ((Level) (Object) this).isClientSide && LocalWeather.clientRain != null)
+            cir.setReturnValue(LocalWeather.clientRain.get(delta));
+    }
+
     /** Rain (fire, farmland, lightning targets, cauldrons, mobs) only under local rain clouds. */
     @Inject(method = "isRainingAt", at = @At("HEAD"), cancellable = true)
     private void terravasta$localRain(final BlockPos pos, final CallbackInfoReturnable<Boolean> cir) {
