@@ -61,6 +61,7 @@ neoForge {
             type = 'gameTestServer'
             gameDirectory = file('run-gametest')
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'terravasta.gametestPreset', 'true'
             sourceSet = sourceSets.gametest
             jvmArgument '-Xmx6G'
         }
