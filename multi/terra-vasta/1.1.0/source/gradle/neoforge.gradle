@@ -1,0 +1,34 @@
+neoForge {
+    version = project.loader_version
+    if (project.hasProperty('parchment_version')) {
+        parchment {
+            minecraftVersion = project.parchment_minecraft
+            mappingsVersion = project.parchment_version
+        }
+    }
+    runs {
+        client { client(); gameDirectory = file('run') }
+        server { server(); gameDirectory = file('run-server'); programArgument '--nogui' }
+        selfTest {
+            server()
+            gameDirectory = file('run-selftest')
+            programArgument '--nogui'
+            systemProperty 'terravasta.selftest', 'true'
+            jvmArgument '-Xmx6G'
+        }
+        autoTest {
+            client()
+            gameDirectory = file('run-autotest')
+            sourceSet = sourceSets.gametest
+            systemProperty 'terravasta.autotest', 'true'
+            jvmArgument '-Xmx6G'
+        }
+    }
+    mods {
+        terravasta {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gametest
+        }
+    }
+}
+configurations { gametestCompileOnly.extendsFrom compileOnly }
