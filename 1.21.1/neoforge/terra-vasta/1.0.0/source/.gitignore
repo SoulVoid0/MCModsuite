@@ -1,0 +1,11 @@
+.gradle/
+build/
+*/build/
+run/
+run-*/
+*/run/
+*/run-*/
+libs/*.jar
+*/libs/*.jar
+*.iml
+.idea/
