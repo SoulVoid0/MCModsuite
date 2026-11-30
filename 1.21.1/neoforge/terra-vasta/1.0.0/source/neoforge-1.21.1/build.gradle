@@ -1,0 +1,101 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.+'
+}
+
+group = 'dev.soulvoid'
+version = project.mod_version
+base.archivesName = 'terra-vasta-neoforge-1.21.1'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+def commonDir = project(':common').projectDir
+
+sourceSets {
+    main {
+        // The loader-independent core is compiled straight into this jar.
+        java.srcDir "${commonDir}/src/main/java"
+        resources.srcDir "${commonDir}/src/main/resources"
+    }
+    gametest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+repositories {
+    mavenCentral()
+    flatDir { dirs 'libs' }
+}
+
+neoForge {
+    version = project.neoforge_version
+
+    parchment {
+        minecraftVersion = project.parchment_minecraft
+        mappingsVersion = project.parchment_version
+    }
+
+    runs {
+        client {
+            client()
+            gameDirectory = file('run')
+        }
+        server {
+            server()
+            gameDirectory = file('run-server')
+            programArgument '--nogui'
+        }
+        // Headless client check (xvfb-run): creates a Terra Vasta world, runs the GameTests on the integrated
+        // server and takes screenshots. Not part of the released jar.
+        autoTest {
+            client()
+            gameDirectory = file('run-autotest')
+            sourceSet = sourceSets.gametest
+            systemProperty 'neoforge.enableGameTest', 'true'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'terravasta.autotest', 'true'
+            jvmArgument '-Xmx6G'
+        }
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = file('run-gametest')
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'terravasta.gametestPreset', 'true'
+            sourceSet = sourceSets.gametest
+            jvmArgument '-Xmx6G'
+        }
+    }
+
+    mods {
+        terravasta {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gametest
+        }
+    }
+}
+
+configurations {
+    gametestCompileOnly.extendsFrom compileOnly
+}
+
+dependencies {
+    compileOnly fileTree(dir: 'libs', include: ['*.jar'])
+}
+
+tasks.named('processResources', ProcessResources) {
+    final def props = [mod_version: project.mod_version]
+    inputs.properties(props)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(props) }
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes([
+            'Specification-Title'   : 'terra-vasta',
+            'Specification-Version' : project.version,
+            'Implementation-Title'  : 'Terra Vasta',
+            'Implementation-Version': project.version
+        ])
+    }
+}

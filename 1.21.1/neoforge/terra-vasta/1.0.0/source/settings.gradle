@@ -1,0 +1,17 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://maven.neoforged.net/releases' }
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
+}
+
+rootProject.name = 'terra-vasta'
+
+// Loader-independent core (terrain model, noise, weather field, delta codec, GLSL sources). Plain Java, no Minecraft.
+include 'common'
+// One project per loader + Minecraft version. Each compiles the common core into its own jar.
+include 'neoforge-1.21.1'

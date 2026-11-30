@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.soulvoid.terravasta.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ChunkMapMixin",
+    "ChunkSerializerMixin",
+    "ChunkStatusTasksMixin",
+    "GameTestServerMixin",
+    "LevelChunkMixin",
+    "LevelChunkSectionMixin",
+    "LevelWeatherMixin",
+    "NoiseChunkMixin",
+    "SurfaceSystemMixin",
+    "WorldGenRegionMixin"
+  ],
+  "client": [
+    "client.LevelRendererMixin",
+    "client.ShaderInstanceAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

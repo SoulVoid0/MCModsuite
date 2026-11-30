@@ -1,0 +1,34 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "AGPL-3.0-or-later"
+
+[[mods]]
+modId = "terravasta"
+version = "${mod_version}"
+displayName = "Terra Vasta"
+authors = "SoulVoid0"
+description = '''
+Realistic world generation and long-distance performance in one mod (NeoForge 1.21.1).
+
+- "Terra Vasta (Realistic)" world type: continents, ~2000-block-deep oceans, mountain ranges close to 2000 blocks tall, rivers, and climate zones 10 000+ blocks across. Uses Minecraft's own biome, feature and structure systems, so biome/tree/structure mods keep working.
+- Delta saves: only the blocks you changed are stored; terrain, trees and structures are generated again from the seed.
+- Far terrain from the seed alone, computed on the GPU, out to 32 000+ blocks.
+- Blocky volumetric clouds, local rain, atmospheric sky, sun rays, terrain shadows and a spooky mode. Iris/Oculus shaderpacks take over when active.
+'''
+
+[[mixins]]
+config = "terravasta.mixins.json"
+
+[[dependencies.terravasta]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.0,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.terravasta]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1]"
+ordering = "NONE"
+side = "BOTH"
