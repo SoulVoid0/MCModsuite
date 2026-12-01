@@ -84,7 +84,11 @@ public final class TerraVastaForge implements Platform {
 
     @Override
     public boolean isModLoaded(final String modId) {
+//#if MC >= 260100
         return ModList.isLoaded(modId);
+//#else
+//$$        return ModList.get().isLoaded(modId);
+//#endif
     }
 
     @Override
