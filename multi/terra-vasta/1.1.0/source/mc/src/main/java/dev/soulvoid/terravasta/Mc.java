@@ -65,8 +65,10 @@ public final class Mc {
                                                                                  final net.minecraft.world.level.Level level) {
 //#if MC >= 12102
         return b.getPrecipitationAt(pos, level.getSeaLevel());
-//#else
+//#elseif MC >= 11904
 //$$        return b.getPrecipitationAt(pos);
+//#else
+//$$        return b.getPrecipitation();
 //#endif
     }
 

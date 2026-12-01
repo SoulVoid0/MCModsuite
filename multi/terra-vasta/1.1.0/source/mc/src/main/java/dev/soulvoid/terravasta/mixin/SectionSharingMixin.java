@@ -53,15 +53,21 @@ public abstract class SectionSharingMixin {
         }
     }
 
+//#if MC >= 12000
     @Inject(method = "<init>(Lnet/minecraft/world/level/chunk/PalettedContainer;Lnet/minecraft/world/level/chunk/PalettedContainerRO;)V", at = @At("TAIL"))
+//#else
+//$$    @Inject(method = "<init>(ILnet/minecraft/world/level/chunk/PalettedContainer;Lnet/minecraft/world/level/chunk/PalettedContainerRO;)V", at = @At("TAIL"))
+//#endif
     private void terravasta$init(final CallbackInfo ci) {
         terravasta$share();
     }
 
 //#if MC >= 12109
     @Inject(method = "<init>(Lnet/minecraft/world/level/chunk/PalettedContainerFactory;)V", at = @At("TAIL"))
-//#else
+//#elseif MC >= 12000
 //$$    @Inject(method = "<init>(Lnet/minecraft/core/Registry;)V", at = @At("TAIL"))
+//#else
+//$$    @Inject(method = "<init>(ILnet/minecraft/core/Registry;)V", at = @At("TAIL"))
 //#endif
     private void terravasta$initEmpty(final CallbackInfo ci) {
         terravasta$share();
@@ -109,7 +115,11 @@ public abstract class SectionSharingMixin {
         terravasta$share();
     }
 
+//#if MC >= 11904
     @Inject(method = {"readBiomes", "fillBiomesFromNoise"}, at = @At("TAIL"))
+//#else
+//$$    @Inject(method = "fillBiomesFromNoise", at = @At("TAIL"))
+//#endif
     private void terravasta$biomes(final CallbackInfo ci) {
         biomes = SharedSections.biomes(biomes);
     }

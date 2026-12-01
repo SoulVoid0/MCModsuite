@@ -194,13 +194,13 @@ public abstract class ViewAreaMixin {
         if (!terravasta$window)
             return;
         terravasta$sync();
-        final int sy = Mth.floorDiv(pos.getY(), 16);
+        final int sy = Math.floorDiv(pos.getY(), 16);
         if (sy < terravasta$base || sy >= terravasta$base + sectionGridSizeY) {
             cir.setReturnValue(null);
             return;
         }
-        cir.setReturnValue(sections[getSectionIndex(Mth.positiveModulo(Mth.floorDiv(pos.getX(), 16), sectionGridSizeX),
-            Math.floorMod(sy, sectionGridSizeY), Mth.positiveModulo(Mth.floorDiv(pos.getZ(), 16), sectionGridSizeZ))]);
+        cir.setReturnValue(sections[getSectionIndex(Mth.positiveModulo(Math.floorDiv(pos.getX(), 16), sectionGridSizeX),
+            Math.floorMod(sy, sectionGridSizeY), Mth.positiveModulo(Math.floorDiv(pos.getZ(), 16), sectionGridSizeZ))]);
     }
 //#endif
 }

@@ -89,10 +89,35 @@ public abstract class LevelRendererMixin {
     }
 
     /** Rain drawn around the player (and its splashes/sounds) only on columns where it rains locally. */
+//#if MC >= 11904
     @Redirect(method = {"renderSnowAndRain", "tickRain"},
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/biome/Biome;getPrecipitationAt(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/biome/Biome$Precipitation;"))
     private Biome.Precipitation terravasta$localPrecipitation(final Biome biome, final BlockPos pos) {
         final Biome.Precipitation p = biome.getPrecipitationAt(pos);
+//#else
+//$$    /** Before 1.19.4 the precipitation query has no position: it is taken from the biome lookup just before. */
+//$$    @org.spongepowered.asm.mixin.Unique private BlockPos terravasta$rainPos = BlockPos.ZERO;
+//$$
+//$$    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "renderSnowAndRain", require = 0,
+//$$        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getBiome(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/core/Holder;"))
+//$$    private BlockPos terravasta$rainPosLevel(final BlockPos pos) {
+//$$        terravasta$rainPos = pos.immutable();
+//$$        return pos;
+//$$    }
+//$$
+//$$    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "tickRain", require = 0,
+//$$        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/LevelReader;getBiome(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/core/Holder;"))
+//$$    private BlockPos terravasta$rainPosReader(final BlockPos pos) {
+//$$        terravasta$rainPos = pos.immutable();
+//$$        return pos;
+//$$    }
+//$$
+//$$    @Redirect(method = {"renderSnowAndRain", "tickRain"},
+//$$        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/biome/Biome;getPrecipitation()Lnet/minecraft/world/level/biome/Biome$Precipitation;"))
+//$$    private Biome.Precipitation terravasta$localPrecipitation(final Biome biome) {
+//$$        final BlockPos pos = terravasta$rainPos;
+//$$        final Biome.Precipitation p = biome.getPrecipitation();
+//#endif
         if (p == Biome.Precipitation.NONE || !ClientWeather.active())
             return p;
         final var level = Minecraft.getInstance().level;

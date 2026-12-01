@@ -210,7 +210,9 @@ public final class DeltaStorage {
         if (pos.length > 0) {
             net.minecraft.world.level.levelgen.Heightmap.primeHeightmaps(chunk,
                 dev.soulvoid.terravasta.Mc.FULL.heightmapsAfter());
+//#if MC >= 12000
             chunk.initializeLightSources();
+//#endif
             final var light = level.getChunkSource().getLightEngine();
             final BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
             final int minY = chunk.getMinBuildHeight();

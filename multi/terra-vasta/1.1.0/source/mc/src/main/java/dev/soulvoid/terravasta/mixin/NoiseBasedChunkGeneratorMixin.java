@@ -195,8 +195,11 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             final LevelChunkSection old = sections[i];
 //#if MC >= 12109
             sections[i] = new LevelChunkSection(new PalettedContainer<>(fill, TERRAVASTA_STATES),
-//#else
+//#elseif MC >= 12000
 //$$            sections[i] = new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES),
+//#else
+//$$            sections[i] = new LevelChunkSection(chunk.getSectionYFromSectionIndex(i),
+//$$                new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES),
 //#endif
                 old.getBiomes());
         }

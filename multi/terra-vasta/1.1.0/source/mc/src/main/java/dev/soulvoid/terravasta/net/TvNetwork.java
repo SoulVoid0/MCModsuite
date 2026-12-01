@@ -17,7 +17,11 @@ public final class TvNetwork {
 //#if MC >= 12106
         final ServerLevel level = player.level();
 //#else
+//#if MC >= 12000
 //$$        final ServerLevel level = player.serverLevel();
+//#else
+//$$        final ServerLevel level = player.getLevel();
+//#endif
 //#endif
         final TerrainModel model = TerraWorlds.model(level);
 //#if MC >= 12109

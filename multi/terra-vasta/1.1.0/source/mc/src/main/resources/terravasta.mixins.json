@@ -32,9 +32,17 @@
 //#endif
     "NoiseBasedChunkGeneratorMixin",
     "SectionSharingMixin",
+//#if MC < 12000
+    "ThreadedLevelLightEngineMixin",
+    "LevelLightEngineMixin",
+    "LevelChunkSectionAccessor",
+//#endif
     "PalettedContainerAccessor"
   ],
   "client": [
+//#if MC < 12000
+    "client.ClientPacketListenerLightMixin",
+//#endif
     "client.LevelRendererMixin",
     "client.FogRendererMixin",
 //#if MC >= 12102
@@ -48,7 +56,11 @@
 //#if MC < 12105
     "client.ViewAreaMixin",
 //#endif
+//#if MC >= 11904
     "client.WorldCreationUiStateMixin"
+//#else
+    "client.WorldGenSettingsComponentMixin"
+//#endif
   ],
   "injectors": {
     "defaultRequire": 1
