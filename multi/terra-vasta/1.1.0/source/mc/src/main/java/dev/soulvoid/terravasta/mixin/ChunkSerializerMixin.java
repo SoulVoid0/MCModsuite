@@ -17,8 +17,23 @@ import dev.soulvoid.terravasta.delta.DeltaStorage;
 @Mixin(ChunkSerializer.class)
 public abstract class ChunkSerializerMixin {
 
+    /**
+     * A chunk that will be saved as a delta does not need its sections encoded at all: that encoding (an int[4096] per
+     * section, thousands of sections per tall chunk) was most of the memory churn of the game.
+     */
+    @Inject(method = "write", at = @At("HEAD"))
+    private static void terravasta$skipSections(final ServerLevel level, final ChunkAccess chunk, final CallbackInfoReturnable<CompoundTag> cir) {
+        LevelChunk lc = null;
+        if (chunk instanceof LevelChunk l)
+            lc = l;
+        else if (chunk instanceof ImposterProtoChunk ip)
+            lc = ip.getWrapped();
+        DeltaStorage.SKIP_SECTIONS.set(lc != null && DeltaStorage.willDelta(level, lc));
+    }
+
     @Inject(method = "write", at = @At("RETURN"))
     private static void terravasta$writeDelta(final ServerLevel level, final ChunkAccess chunk, final CallbackInfoReturnable<CompoundTag> cir) {
+        DeltaStorage.SKIP_SECTIONS.set(false);
         LevelChunk lc = null;
         if (chunk instanceof LevelChunk l)
             lc = l;

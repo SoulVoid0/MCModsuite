@@ -198,7 +198,9 @@ public final class TvRenderer {
             Gl.bindEmptyVao();
             mask.update(mc, level, camX, camZ);
             Gl.bind2D(6, mask.texture());
-            lod.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
+            lod.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ))
+                // vanilla draws sections at most render distance above / below the camera: fill in under that
+                .f("uVanillaFloor", (float) (((int) Math.floor(camY) >> 4) - Minecraft.getInstance().options.getEffectiveRenderDistance()) * 16f);
             Gl.bindArray(7, biomes.biomeTex);
             Gl.bind2D(8, biomes.paletteTex);
             lod.i("uTreeRings", biomes.active() && Config.get(Config.LOD_TREES, true) ? FarBiomes.TREE_RINGS : 0);

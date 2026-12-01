@@ -27,7 +27,7 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
 public abstract class SurfaceSystemMixin {
 
     @Unique
-    private static final int TERRAVASTA_SURFACE_DEPTH = 320;
+    private static final int TERRAVASTA_SURFACE_DEPTH = 128;
 
     @Redirect(method = "buildSurface",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/ChunkAccess;getMinBuildHeight()I"))

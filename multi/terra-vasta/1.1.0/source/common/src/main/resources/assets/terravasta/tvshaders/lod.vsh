@@ -14,6 +14,7 @@ uniform ivec2 uOriginW;      // texel-0 min corner in world blocks (for stable p
 uniform ivec4 uHole;         // cells covered by the finer ring: minI, minJ, maxI, maxJ (exclusive); minI > maxI = none
 uniform float uInner;        // unused (kept for old callers)
 uniform sampler2D uMask;     // 128x128 chunks, 1 = vanilla draws this chunk
+uniform float uVanillaFloor; // lowest Y vanilla draws (render distance below the camera); under it the far terrain fills in
 uniform vec2 uMaskRel;       // world min corner of mask texel 0, relative to camera
 uniform float uSea;
 uniform int uPass;           // 0 = ground (sea floor under water), 1 = water surface
@@ -37,14 +38,24 @@ bool vanillaAt(vec2 rel) {
     if (t.x < 0 || t.y < 0 || t.x >= 128 || t.y >= 128) return false;
     return texelFetch(uMask, t, 0).r > 0.5;
 }
-// cell drawn by a finer ring, or entirely covered by chunks vanilla is drawing
-bool inHole(int i, int j) {
-    if (i >= uHole.x && j >= uHole.y && i < uHole.z && j < uHole.w) return true;
+bool ringHole(int i, int j) {
+    return i >= uHole.x && j >= uHole.y && i < uHole.z && j < uHole.w;
+}
+// cell entirely covered by chunks vanilla is drawing
+bool covered(int i, int j) {
     vec2 a = uOriginRel.xz + vec2(i + 1, j + 1) * uCellF;
     if (uCellF <= 16.0) return vanillaAt(a + 0.5 * uCellF);
     float e = uCellF - 1.0;
     return vanillaAt(a + 1.0) && vanillaAt(a + vec2(e, 1.0)) && vanillaAt(a + vec2(1.0, e)) && vanillaAt(a + vec2(e))
         && vanillaAt(a + 0.5 * uCellF);
+}
+bool inHole(int i, int j) {
+    return ringHole(i, j) || covered(i, j);
+}
+// height the far terrain draws a cell to: under chunks vanilla draws, only up to where vanilla stops drawing
+float drawH(int i, int j) {
+    float h = hAt(i, j);
+    return covered(i, j) ? min(h, uVanillaFloor) : h;
 }
 int biomeAt(vec2 relCenter) {
     if (uBiomeOk == 0) return 65535;
@@ -87,12 +98,13 @@ void main() {
     vec2 cc = uOriginRel.xz + (vec2(i, j) + 1.5) * uCellF;
     vAlpha = 1.0;
     vWater = 0.0;
-    if (inHole(i, j)) {
+    bool cov = !ringHole(i, j) && covered(i, j);
+    if (ringHole(i, j) || (cov && (uPass == 1 || hAt(i, j) <= uVanillaFloor))) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
-    float h = hAt(i, j);
-    bool water = h < uSea - 0.5;
+    float h = cov ? uVanillaFloor : hAt(i, j);
+    bool water = hAt(i, j) < uSea - 0.5;
     if (uPass == 1 && (!water || f != 0)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
@@ -157,9 +169,10 @@ void main() {
         int di = f == 1 ? 1 : (f == 2 ? -1 : 0);
         int dj = f == 3 ? 1 : (f == 4 ? -1 : 0);
         int ni = i + di, nj = j + dj;
-        float hn = hAt(ni, nj);
+        bool outside = ni < 0 || nj < 0 || ni >= uN || nj >= uN || ringHole(ni, nj);
+        float hn = outside ? hAt(ni, nj) : drawH(ni, nj);
         float bottom = floor(hn + 0.5);
-        bool edge = ni < 0 || nj < 0 || ni >= uN || nj >= uN || inHole(ni, nj);
+        bool edge = outside;
         if (edge) bottom = min(bottom, top) - uCellF * 2.0;
         if (bottom >= top) {
             gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

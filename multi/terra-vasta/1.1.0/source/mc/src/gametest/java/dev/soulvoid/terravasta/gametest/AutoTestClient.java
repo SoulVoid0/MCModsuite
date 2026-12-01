@@ -101,7 +101,8 @@ public final class AutoTestClient {
 //$$        rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
 //#endif
         final ResourceKey<net.minecraft.world.level.levelgen.presets.WorldPreset> preset =
-            ResourceKey.create(Registries.WORLD_PRESET, dev.soulvoid.terravasta.TerraVasta.id("terravasta", "vast"));
+            ResourceKey.create(Registries.WORLD_PRESET, dev.soulvoid.terravasta.TerraVasta.id("terravasta",
+                System.getenv().getOrDefault("TV_PRESET", "vast")));
         mc.createWorldOpenFlows().createFreshLevel(name,
 //#if MC >= 260100
             new LevelSettings(name, GameType.CREATIVE, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true,
@@ -218,6 +219,9 @@ public final class AutoTestClient {
             PENDING.add(() -> shot(s.name));
             if (scene == 0 || scene == 6)
                 PENDING.add(() -> gpuCheck(m));
+            final int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+            final var dim = mc.level.dimension();
+            mc.getSingleplayerServer().execute(() -> oreCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, pz));
         }
         if (sceneTick == 430) {
             scene++;
@@ -253,7 +257,11 @@ public final class AutoTestClient {
         final int[] st = findStructure(m);
         if (st != null)
             SCENES.add(new Scene("08_far_village", "time set 4500", new int[] {st[0] - 420, st[1]}, -90f, 9f, 70, false));
-        SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {8_200_000, 8_200_000}, 45f, 12f, 220, false));
+        final int far = dev.soulvoid.terravasta.TallWorlds.tall() ? 8_200_000 : 29_900_000;
+        final net.minecraft.core.BlockPos probe = new net.minecraft.core.BlockPos(far, Minecraft.getInstance().level.getMaxBuildHeight() - 1, -far);
+        LOG.info("[TV auto] packing {}: limit {}, {} -> {}", dev.soulvoid.terravasta.TallWorlds.tall() ? "tall" : "wide",
+            dev.soulvoid.terravasta.TallWorlds.MAX_XZ, probe, net.minecraft.core.BlockPos.of(probe.asLong()));
+        SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));
     }
 
     private static int[] findStructure(final TerrainModel m) {
@@ -307,6 +315,32 @@ public final class AutoTestClient {
     }
 
     /** Ring 0 heights from the GPU against the CPU model at the same cells. */
+    /** Ores in the 3x3 chunks under the player, down to 400 blocks below the surface (server copy). */
+    private static void oreCount(final String name, final net.minecraft.server.level.ServerLevel lvl, final int px, final int pz) {
+        final int cx = px >> 4, cz = pz >> 4;
+        final java.util.Map<String, Integer> ores = new java.util.TreeMap<>();
+        int stone = 0;
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++) {
+                final net.minecraft.world.level.chunk.LevelChunk c = lvl.getChunkSource().getChunkNow(cx + dx, cz + dz);
+                if (c == null)
+                    continue;
+                for (int x = 0; x < 16; x++)
+                    for (int z = 0; z < 16; z++) {
+                        final int top = c.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR, x, z);
+                        for (int y = top; y > top - 400 && y > lvl.getMinBuildHeight(); y--) {
+                            final net.minecraft.world.level.block.state.BlockState st = c.getBlockState(new net.minecraft.core.BlockPos(x, y, z));
+                            final String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath();
+                            if (id.endsWith("_ore"))
+                                ores.merge(id, 1, Integer::sum);
+                            else if (id.equals("stone") || id.equals("deepslate"))
+                                stone++;
+                        }
+                    }
+            }
+        LOG.info("[TV auto] ores under {}: {} in {} stone", name, ores, stone);
+    }
+
     private static void gpuCheck(final TerrainModel m) {
         final FarTerrain far = TvRenderer.INSTANCE.far();
         if (far.n < 0) {

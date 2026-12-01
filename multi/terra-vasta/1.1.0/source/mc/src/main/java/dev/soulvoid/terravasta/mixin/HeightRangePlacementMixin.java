@@ -1,0 +1,53 @@
+package dev.soulvoid.terravasta.mixin;
+
+import java.util.stream.Stream;
+
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.heightproviders.HeightProvider;
+import net.minecraft.world.level.levelgen.placement.HeightRangePlacement;
+import net.minecraft.world.level.levelgen.placement.PlacementContext;
+
+import dev.soulvoid.terravasta.worldgen.TerraWorlds;
+
+/**
+ * Ores and other underground features (geodes, dungeons, dripstone, lava lakes...) are placed at absolute heights
+ * made for a world whose surface is near Y 64. In Terra Vasta the surface can be thousands of blocks higher or lower,
+ * so those heights are read as depths below the local surface instead, and the whole vanilla layering repeats every
+ * 384 blocks further down: every depth of stone has the same ores a vanilla world has.
+ */
+@Mixin(HeightRangePlacement.class)
+public abstract class HeightRangePlacementMixin {
+
+    private static final int VANILLA_MIN = -64, VANILLA_SURFACE = 64, PERIOD = 384;
+
+    @Shadow @Final private HeightProvider height;
+
+    @Inject(method = "getPositions", at = @At("HEAD"), cancellable = true)
+    private void terravasta$relative(final PlacementContext ctx, final RandomSource random, final BlockPos pos,
+        final CallbackInfoReturnable<Stream<BlockPos>> cir) {
+        final net.minecraft.server.level.ServerLevel lvl = ctx.getLevel().getLevel();
+        if (lvl == null || TerraWorlds.model(lvl) == null)
+            return;
+        final int minY = ctx.getMinBuildHeight();
+        int y = height.sample(random, ctx);
+        // heights given relative to the world bottom (above_bottom) come out near minY: read them as vanilla's
+        if (y < VANILLA_MIN && minY < VANILLA_MIN)
+            y = VANILLA_MIN + (y - minY);
+        final int depth = VANILLA_SURFACE - y; // below the surface of a vanilla world
+        final int surface = ctx.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, pos.getX(), pos.getZ());
+        final int x = pos.getX(), z = pos.getZ(), floor = minY + 4;
+        final Stream.Builder<BlockPos> out = Stream.builder();
+        for (int yy = surface - depth; yy > floor; yy -= PERIOD)
+            out.add(new BlockPos(x, yy, z));
+        cir.setReturnValue(out.build());
+    }
+}

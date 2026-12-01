@@ -33,6 +33,10 @@
     "NoiseBasedChunkGeneratorMixin",
     "SectionSharingMixin",
     "StepUpMixin",
+    "HeightRangePlacementMixin",
+//#if MC < 12102
+    "PalettedContainerPackMixin",
+//#endif
 //#if MC < 12000
     "ThreadedLevelLightEngineMixin",
     "LevelLightEngineMixin",

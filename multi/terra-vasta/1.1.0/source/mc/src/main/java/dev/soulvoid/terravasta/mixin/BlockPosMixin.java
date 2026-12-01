@@ -38,15 +38,21 @@ public abstract class BlockPosMixin {
 
     @Inject(method = "<clinit>", at = @At("TAIL"))
     private static void terravasta$repack(final CallbackInfo ci) {
+        terravasta$apply(TallWorlds.TALL_XZ_BITS);
+        TallWorlds.repacker = bits -> terravasta$apply(bits);
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private static void terravasta$apply(final int xzBits) {
 //#if MC >= 12102
-        final int PACKED_X_LENGTH = TallWorlds.XZ_BITS, PACKED_Z_LENGTH = TallWorlds.XZ_BITS;
-        PACKED_HORIZONTAL_LENGTH = TallWorlds.XZ_BITS;
-        MAX_HORIZONTAL_COORDINATE = (1 << TallWorlds.XZ_BITS) / 2 - 1;
+        final int PACKED_X_LENGTH = xzBits, PACKED_Z_LENGTH = xzBits;
+        PACKED_HORIZONTAL_LENGTH = xzBits;
+        MAX_HORIZONTAL_COORDINATE = (1 << xzBits) / 2 - 1;
 //#else
-//$$        PACKED_X_LENGTH = TallWorlds.XZ_BITS;
-//$$        PACKED_Z_LENGTH = TallWorlds.XZ_BITS;
+//$$        PACKED_X_LENGTH = xzBits;
+//$$        PACKED_Z_LENGTH = xzBits;
 //#endif
-        PACKED_Y_LENGTH = 64 - 2 * TallWorlds.XZ_BITS;
+        PACKED_Y_LENGTH = 64 - 2 * xzBits;
         PACKED_X_MASK = (1L << PACKED_X_LENGTH) - 1L;
         PACKED_Y_MASK = (1L << PACKED_Y_LENGTH) - 1L;
         PACKED_Z_MASK = (1L << PACKED_Z_LENGTH) - 1L;

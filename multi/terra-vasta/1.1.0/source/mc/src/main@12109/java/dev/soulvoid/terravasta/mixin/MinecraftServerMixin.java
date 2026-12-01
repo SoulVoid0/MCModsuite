@@ -51,4 +51,16 @@ public abstract class MinecraftServerMixin {
                 level.setRespawnData(LevelData.RespawnData.of(level.dimension(), pos, r.yaw(), r.pitch()));
         }
     }
+
+    /** Picks the block position packing for this world before any of its levels exist (see TallWorlds). */
+    @Inject(method = "createLevels", at = @At("HEAD"))
+    private void terravasta$packing(final CallbackInfo ci) {
+        boolean wide = true;
+        for (final net.minecraft.world.level.dimension.LevelStem stem
+            : ((MinecraftServer) (Object) this).registryAccess().registryOrThrow(Registries.LEVEL_STEM)) {
+            final net.minecraft.world.level.dimension.DimensionType t = stem.type().value();
+            wide &= dev.soulvoid.terravasta.TallWorlds.fitsWide(t.minY(), t.height());
+        }
+        dev.soulvoid.terravasta.TallWorlds.use(!wide);
+    }
 }

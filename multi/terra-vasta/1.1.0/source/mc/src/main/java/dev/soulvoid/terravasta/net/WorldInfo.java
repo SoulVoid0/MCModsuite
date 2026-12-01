@@ -28,6 +28,7 @@ public record WorldInfo(ResourceLocation dimension, boolean terraVasta, long see
         b.writeFloat(s.oceanDepth()).writeFloat(s.mountainHeight()).writeFloat(s.biomeScale()).writeFloat(s.landBias());
         b.writeBoolean(s.caves()).writeInt(s.mountainScale());
         b.writeBoolean(localWeather);
+        b.writeBoolean(dev.soulvoid.terravasta.TallWorlds.tall());
     }
 
     public static WorldInfo read(final FriendlyByteBuf b) {
@@ -36,7 +37,11 @@ public record WorldInfo(ResourceLocation dimension, boolean terraVasta, long see
         final long seed = b.readVarLong();
         final TerrainSettings s = new TerrainSettings(b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readFloat(), b.readFloat(),
             b.readFloat(), b.readFloat(), b.readBoolean(), b.readInt());
-        return new WorldInfo(dim, tv, seed, s, b.readBoolean());
+        final boolean localWeather = b.readBoolean();
+        // switch the block position packing right here, on the network thread, before any later packet is decoded
+        if (b.isReadable())
+            dev.soulvoid.terravasta.TallWorlds.use(b.readBoolean());
+        return new WorldInfo(dim, tv, seed, s, localWeather);
     }
 
 //#if MC >= 12005

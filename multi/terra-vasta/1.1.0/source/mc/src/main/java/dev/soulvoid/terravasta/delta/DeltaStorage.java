@@ -68,6 +68,27 @@ public final class DeltaStorage {
 
     // ------------------------------------------------------------------ save
 
+    /** Set while a chunk that will become a delta is being written: block / biome containers skip their packing. */
+    public static final ThreadLocal<Boolean> SKIP_SECTIONS = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    /** Same checks as {@link #toDelta}, without building anything: true when the chunk will be saved as a delta. */
+    public static boolean willDelta(final ServerLevel level, final LevelChunk chunk) {
+        if (!((DeltaChunk) chunk).terravasta$tracked() || !savesDeltas(level))
+            return false;
+        final int max = Config.maxDeltaBlocks();
+        int n = 0;
+        for (final LevelChunkSection sec : chunk.getSections()) {
+            final long[] bits = ((DeltaSection) sec).terravasta$changed();
+            if (bits == null)
+                continue;
+            for (final long w : bits)
+                n += Long.bitCount(w);
+            if (n > max)
+                return false;
+        }
+        return true;
+    }
+
     /**
      * Turns a full chunk tag into a delta tag in place. Returns false (tag untouched) when the chunk is not tracked or
      * has too many changes to be worth it.

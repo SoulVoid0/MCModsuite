@@ -83,6 +83,8 @@ void main() {
     if (tIn >= tOut) discard;
 
     const float LEVEL_END[3] = float[3](3600.0, 14000.0, 1e9);
+    const float NEAR = 112.0;
+    float fogT = 0.0, fogRain = 0.0, tFirst = 1e30;
     float t = tIn;
     bool hit = false;
     vec3 n = vec3(0.0);
@@ -107,18 +109,26 @@ void main() {
         for (int k = 0; k < 300; k++) {
             steps++;
             if (c.x < 0 || c.z < 0 || c.x >= uCloudN || c.z >= uCloudN) break;
+            float tn = min(tMax.x, min(tMax.y, tMax.z));
             if (c.y >= 0) {
                 vec2 dr = column(L, c.xz);
                 ivec3 vv = ivec3(c.x, c.y - 3, c.z);
                 if (solid(L, vv, dr)) {
-                    hit = true;
-                    n = lastN;
-                    hitDR = dr;
-                    hitF = float(vv.y);
-                    break;
+                    if (t < NEAR) {
+                        // close voxels (and the one the camera is in) are thin mist, not a wall
+                        float seg = min(min(tn, tEnd), NEAR) - t;
+                        fogT += seg;
+                        fogRain = max(fogRain, dr.y);
+                        tFirst = min(tFirst, t);
+                    } else {
+                        hit = true;
+                        n = lastN;
+                        hitDR = dr;
+                        hitF = float(vv.y);
+                        break;
+                    }
                 }
             }
-            float tn = min(tMax.x, min(tMax.y, tMax.z));
             if (tn >= tEnd) { t = tEnd; break; }
             if (tMax.x <= tMax.y && tMax.x <= tMax.z) { c.x += stp.x; tMax.x += tDelta.x; lastN = vec3(-float(stp.x), 0.0, 0.0); }
             else if (tMax.y <= tMax.z) { c.y += stp.y; tMax.y += tDelta.y; lastN = vec3(0.0, -float(stp.y), 0.0); }
@@ -128,7 +138,15 @@ void main() {
         }
         if (!hit) t = max(t, tEnd);
     }
-    if (!hit) discard;
+    // mist of the near cloud voxels the ray passed through: you can see about 150 blocks inside a cloud
+    float fogA = fogT > 0.0 ? (1.0 - exp(-fogT / 150.0)) * 0.85 : 0.0;
+    vec3 fogCol = (uAmbient * 1.15 + uSunColor * 0.35) * (1.0 - fogRain * 0.45);
+    if (!hit) {
+        if (fogA <= 0.002) discard;
+        oColor = vec4(fogCol * fogA, fogA);
+        oDist = tFirst;
+        return;
+    }
 
     vec3 rel = rd * t;
     float d = hitDR.x, rain = hitDR.y;
@@ -141,6 +159,7 @@ void main() {
     col = tv_haze(col, rel, rd);
     float fade = 1.0 - smoothstep(uMaxDist * 0.75, uMaxDist, t);
     float alpha = 0.97 * fade;
-    oColor = vec4(col * alpha, alpha); // premultiplied: the half-res target is filtered when scaled up
-    oDist = t;
+    // premultiplied (the half-res target is filtered when scaled up), with the near mist in front
+    oColor = vec4(fogCol * fogA + (1.0 - fogA) * col * alpha, fogA + (1.0 - fogA) * alpha);
+    oDist = min(t, tFirst);
 }
