@@ -51,7 +51,11 @@ public final class AutoTestClient {
     private static final List<Scene> SCENES = new ArrayList<>();
 
     public static void onScreen(final net.minecraft.client.gui.screens.Screen screen) {
-        if (!ON || created || !(screen instanceof TitleScreen || screen instanceof net.minecraft.client.gui.screens.AccessibilityOnboardingScreen))
+        if (!ON || created || !(screen instanceof TitleScreen
+//#if MC >= 12000
+            || screen instanceof net.minecraft.client.gui.screens.AccessibilityOnboardingScreen
+//#endif
+            ))
             return;
         created = true;
         final Minecraft mc = Minecraft.getInstance();
@@ -65,6 +69,25 @@ public final class AutoTestClient {
         mc.options.simulationDistance().set(5);
         final String name = "tv-" + System.currentTimeMillis();
         LOG.info("[TV auto] creating world {}", name);
+//#if MC < 11903
+//$$        // the world type is preselected by WorldGenSettingsComponentMixin; rules and game mode are set by command
+//$$        mc.tell(() -> {
+//$$            net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, screen);
+//$$            try {
+//$$                final java.lang.reflect.Field c = net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.class.getDeclaredField("worldGenSettingsComponent");
+//$$                c.setAccessible(true);
+//$$                final Object comp = c.get(mc.screen);
+//$$                final java.lang.reflect.Field e = comp.getClass().getDeclaredField("seedEdit");
+//$$                e.setAccessible(true);
+//$$                ((net.minecraft.client.gui.components.EditBox) e.get(comp)).setValue("20261130");
+//$$                final java.lang.reflect.Method m = net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.class.getDeclaredMethod("createNewWorld");
+//$$                m.setAccessible(true);
+//$$                m.invoke(mc.screen);
+//$$            } catch (final ReflectiveOperationException e) {
+//$$                throw new IllegalStateException(e);
+//$$            }
+//$$        });
+//#else
 //#if MC >= 12111
         // game rules are set by command once the world runs
 //#else
@@ -95,6 +118,7 @@ public final class AutoTestClient {
             screen);
 //#else
 //$$            ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(preset).value().createWorldDimensions());
+//#endif
 //#endif
     }
 
@@ -144,6 +168,13 @@ public final class AutoTestClient {
             cmd("gamerule advance_time false");
             cmd("gamerule advance_weather false");
             cmd("gamerule spawn_mobs false");
+//#endif
+//#if MC < 11903
+//$$            cmd("gamerule doDaylightCycle false");
+//$$            cmd("gamerule doWeatherCycle false");
+//$$            cmd("gamerule doMobSpawning false");
+//$$            cmd("gamemode creative @a");
+//$$            cmd("difficulty peaceful");
 //#endif
             planScenes(m);
             scene = 0;
