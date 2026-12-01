@@ -24,6 +24,7 @@
     "NaturalSpawnerMixin",
 //#if MC < 260300
     "ChunkAccessAccessor",
+    "RandomStateSeedMixin",
 //#endif
 //#if MC >= 260300
     "RandomStateAccessor",

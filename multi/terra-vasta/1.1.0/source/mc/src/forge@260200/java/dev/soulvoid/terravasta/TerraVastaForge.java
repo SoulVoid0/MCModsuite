@@ -11,7 +11,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkType;
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+//#if MC >= 260300
 import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
+//#else
+//$$import net.minecraft.world.level.levelgen.DensityFunction;
+//#endif
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraftforge.fml.ModList;
