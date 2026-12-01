@@ -37,7 +37,7 @@ public final class Gl {
     public static void restore() {
         GlState.activeTexture(GL13.GL_TEXTURE0);
         GlState.useProgram(0);
-//#if MC < 12106
+//#if MC < 12105
 //$$        dev.soulvoid.terravasta.mixin.client.ShaderInstanceAccessor.terravasta$setLastProgramId(-1);
 //$$        dev.soulvoid.terravasta.mixin.client.ShaderInstanceAccessor.terravasta$setLastAppliedShader(null);
 //$$        com.mojang.blaze3d.vertex.BufferUploader.invalidate();

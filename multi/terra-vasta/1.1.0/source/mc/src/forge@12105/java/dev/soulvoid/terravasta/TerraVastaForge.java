@@ -57,12 +57,21 @@ public final class TerraVastaForge implements Platform {
 
     public TerraVastaForge(final FMLJavaModLoadingContext context) {
         TerraVasta.init(this);
+//#if MC >= 12106
         DENSITY_TYPES.register(context.getModBusGroup());
         PlayerEvent.PlayerLoggedInEvent.BUS.addListener(e -> send(e.getEntity()));
         PlayerEvent.PlayerChangedDimensionEvent.BUS.addListener(e -> send(e.getEntity()));
         PlayerEvent.PlayerRespawnEvent.BUS.addListener(e -> send(e.getEntity()));
         if (FMLEnvironment.dist.isClient())
             dev.soulvoid.terravasta.client.TerraVastaForgeClient.init(context.getModBusGroup());
+//#else
+//$$        DENSITY_TYPES.register(context.getModEventBus());
+//$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, PlayerEvent.PlayerLoggedInEvent.class, e -> send(e.getEntity()));
+//$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, PlayerEvent.PlayerChangedDimensionEvent.class, e -> send(e.getEntity()));
+//$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, PlayerEvent.PlayerRespawnEvent.class, e -> send(e.getEntity()));
+//$$        if (FMLEnvironment.dist.isClient())
+//$$            dev.soulvoid.terravasta.client.TerraVastaForgeClient.init(context.getModEventBus());
+//#endif
         if (Boolean.getBoolean("terravasta.autotest")) {
             try {
                 Class.forName("dev.soulvoid.terravasta.gametest.AutoTestForge").getMethod("init").invoke(null);
@@ -104,7 +113,11 @@ public final class TerraVastaForge implements Platform {
 
     @Override
     public void deltaChunkLoaded(final ServerLevel level, final LevelChunk chunk, final CompoundTag tag) {
+//#if MC >= 12106
         ChunkDataEvent.Load.BUS.post(new ChunkDataEvent.Load(chunk,
+//#else
+//$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new ChunkDataEvent.Load(chunk,
+//#endif
 //#if MC >= 12109
             SerializableChunkData.parse(level, level.palettedContainerFactory(), tag),
 //#else

@@ -41,12 +41,17 @@ public abstract class LevelRendererMixin {
 //$$
 //$$    @Inject(method = "renderLevel", at = @At("HEAD"))
 //$$    private void terravasta$capture(final com.mojang.blaze3d.resource.GraphicsResourceAllocator alloc, final net.minecraft.client.DeltaTracker dt,
+//#if MC >= 12106
 //$$                                    final boolean outline, final net.minecraft.client.Camera camera, final Matrix4f view, final Matrix4f proj,
 //#if MC >= 12109
 //$$                                    final Matrix4f cullProj,
 //#endif
 //$$                                    final com.mojang.blaze3d.buffers.GpuBufferSlice fog, final org.joml.Vector4f fogColor,
 //$$                                    final boolean sky, final CallbackInfo ci) {
+//#else
+//$$                                    final boolean outline, final net.minecraft.client.Camera camera, final net.minecraft.client.renderer.GameRenderer gr,
+//$$                                    final Matrix4f view, final Matrix4f proj, final CallbackInfo ci) {
+//#endif
 //$$        terravasta$camera = camera;
 //$$        terravasta$view = view;
 //$$        terravasta$proj = proj;
@@ -77,7 +82,7 @@ public abstract class LevelRendererMixin {
 //#endif
 //#else
 //$$        final Matrix4f proj = TvRenderer.levelProjection != null ? new Matrix4f(TvRenderer.levelProjection) : new Matrix4f(terravasta$proj);
-//$$        final TvRenderer.Frame f = new TvRenderer.Frame(terravasta$camera.position(), terravasta$camera.getFluidInCamera() != FogType.NONE,
+//$$        final TvRenderer.Frame f = new TvRenderer.Frame(dev.soulvoid.terravasta.client.ClientMc.cameraPos(), terravasta$camera.getFluidInCamera() != FogType.NONE,
 //$$            new Matrix4f(terravasta$view), proj, terravasta$pt);
 //#endif
         terravasta$graph = graph;

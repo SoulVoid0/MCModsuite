@@ -10,6 +10,8 @@ minecraft {
         configureEach {
             systemProperty 'eventbus.api.strictRuntimeChecks', 'true'
             args '--mixin.config', 'terravasta.mixins.json'
+            // Forge before 1.21.6 finds dev mods only when they are named (MOD_CLASSES)
+            mods { terravasta { source sourceSets.main } }
         }
         // FG7 takes the launch setup from the run's name, so the autotest is the client run with -Pautotest
         register('client') {
@@ -25,7 +27,7 @@ minecraft {
 }
 dependencies {
     implementation minecraft.dependency("net.minecraftforge:forge:${project.loader_version}")
-    annotationProcessor 'net.minecraftforge:eventbus-validator:7.0.6'
+    if (rootProject.mcInt(project.minecraft_version) >= 12106) annotationProcessor 'net.minecraftforge:eventbus-validator:7.0.6'
 }
 jar {
     manifest.attributes(['MixinConfigs': 'terravasta.mixins.json'])

@@ -85,7 +85,7 @@ public final class TerraVastaNeoForge implements Platform {
 
     @Override
     public void deltaChunkLoaded(final ServerLevel level, final LevelChunk chunk, final CompoundTag tag) {
-//#if MC >= 12106
+//#if MC >= 12105
         tag.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).ifPresent(a -> chunk.readAttachmentsFromNBT(level.registryAccess(), a));
         NeoForge.EVENT_BUS.post(new ChunkDataEvent.Load(chunk,
 //#if MC >= 12109

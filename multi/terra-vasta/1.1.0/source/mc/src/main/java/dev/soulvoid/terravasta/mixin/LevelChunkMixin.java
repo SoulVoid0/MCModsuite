@@ -73,7 +73,7 @@ public abstract class LevelChunkMixin extends ChunkAccess implements DeltaChunk,
             proto.getEntities().clear();
             DeltaStorage.apply(level, (LevelChunk) (Object) this, saved, this);
             if (!DeltaStorage.savesDeltas(level))
-//#if MC >= 12106
+//#if MC >= 12105
                 this.markUnsaved(); // deltaStorage turned off: write it back as a full chunk
 //#else
 //$$                this.setUnsaved(true); // deltaStorage turned off: write it back as a full chunk

@@ -20,6 +20,22 @@ import dev.soulvoid.terravasta.client.TvRenderer;
 @Mixin(FogRenderer.class)
 public abstract class FogRendererMixin {
 
+//#if MC >= 12102
+//$$    @Inject(method = "setupFog", at = @At("RETURN"), cancellable = true)
+//$$    private static void terravasta$pushFog(final Camera camera, final FogRenderer.FogMode mode, final org.joml.Vector4f color, final float far,
+//$$                                           final boolean foggy, final float pt,
+//$$                                           final org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<net.minecraft.client.renderer.FogParameters> cir) {
+//$$        final net.minecraft.client.renderer.FogParameters p = cir.getReturnValue();
+//$$        if (p == net.minecraft.client.renderer.FogParameters.NO_FOG || mode != FogRenderer.FogMode.FOG_TERRAIN || foggy
+//$$            || !TvRenderer.INSTANCE.lodActive() || !Config.PUSH_VANILLA_FOG.get() || camera.getFluidInCamera() != FogType.NONE)
+//$$            return;
+//$$        final Minecraft mc = Minecraft.getInstance();
+//$$        if (mc.player != null && (mc.player.hasEffect(MobEffects.BLINDNESS) || mc.player.hasEffect(MobEffects.DARKNESS)))
+//$$            return;
+//$$        final int d = Config.LOD_DISTANCE.get();
+//$$        cir.setReturnValue(new net.minecraft.client.renderer.FogParameters(d * 0.9f, d * 1.6f, p.shape(), p.red(), p.green(), p.blue(), p.alpha()));
+//$$    }
+//#else
     @Inject(method = "setupFog", at = @At("TAIL"))
     private static void terravasta$pushFog(final Camera camera, final FogRenderer.FogMode mode, final float far, final boolean foggy,
                                            final float pt, final CallbackInfo ci) {
@@ -34,4 +50,5 @@ public abstract class FogRendererMixin {
         RenderSystem.setShaderFogStart(d * 0.9f);
         RenderSystem.setShaderFogEnd(d * 1.6f);
     }
+//#endif
 }

@@ -16,8 +16,10 @@ public abstract class GameRendererMixin {
     @ModifyArg(method = "renderLevel", at = @At(value = "INVOKE",
 //#if MC >= 260100
         target = "Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;"))
-//#else
+//#elseif MC >= 12106
 //$$        target = "Lnet/minecraft/client/renderer/PerspectiveProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;"))
+//#else
+//$$        target = "Lcom/mojang/blaze3d/systems/RenderSystem;setProjectionMatrix(Lorg/joml/Matrix4f;Lcom/mojang/blaze3d/ProjectionType;)V"))
 //#endif
     private Matrix4f terravasta$projection(final Matrix4f proj) {
         TvRenderer.levelProjection = new Matrix4f(proj);

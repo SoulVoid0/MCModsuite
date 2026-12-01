@@ -6,6 +6,7 @@ import net.minecraftforge.event.TickEvent;
 
 public final class TerraVastaForgeClient {
 
+//#if MC >= 12106
     public static void init(final net.minecraftforge.eventbus.api.bus.BusGroup modBus) {
         TvClient.init();
 //#if MC >= 260100
@@ -16,6 +17,15 @@ public final class TerraVastaForgeClient {
         TickEvent.ClientTickEvent.Post.BUS.addListener(e -> TvClient.tick());
         ClientPlayerNetworkEvent.LoggingOut.BUS.addListener(e -> TvClient.loggedOut());
     }
+//#else
+//$$    public static void init(final net.minecraftforge.eventbus.api.IEventBus modBus) {
+//$$        TvClient.init();
+//$$        final net.minecraftforge.eventbus.api.EventPriority p = net.minecraftforge.eventbus.api.EventPriority.NORMAL;
+//$$        modBus.addListener(p, false, RegisterKeyMappingsEvent.class, e -> e.register(TvClient.SPOOKY_KEY));
+//$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(p, false, TickEvent.ClientTickEvent.Post.class, e -> TvClient.tick());
+//$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(p, false, ClientPlayerNetworkEvent.LoggingOut.class, e -> TvClient.loggedOut());
+//$$    }
+//#endif
 
     private TerraVastaForgeClient() {}
 }

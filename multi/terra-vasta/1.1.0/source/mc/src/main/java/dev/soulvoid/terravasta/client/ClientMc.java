@@ -32,7 +32,7 @@ public final class ClientMc {
     public static boolean overworldSky(final ClientLevel level) {
 //#if MC >= 12111
         return level.dimensionType().skybox() == net.minecraft.world.level.dimension.DimensionType.Skybox.OVERWORLD;
-//#elseif MC >= 12106
+//#elseif MC >= 12105
 //$$        return level.effects().skyType() == net.minecraft.client.renderer.DimensionSpecialEffects.SkyType.OVERWORLD;
 //#else
 //$$        return level.effects().skyType() == net.minecraft.client.renderer.DimensionSpecialEffects.SkyType.NORMAL;

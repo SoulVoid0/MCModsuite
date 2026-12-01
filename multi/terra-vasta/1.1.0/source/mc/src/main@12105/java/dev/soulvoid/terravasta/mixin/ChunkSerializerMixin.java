@@ -33,6 +33,13 @@ public abstract class ChunkSerializerMixin {
             ((ChunkSerializerMixin) (Object) cir.getReturnValue()).terravasta$delta = DeltaStorage.capture(level, lc);
     }
 
+    /** A delta chunk's sections are dropped from the tag anyway: don't pack thousands of them first (memory, save time). */
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "write", at = @At(value = "FIELD", opcode = org.objectweb.asm.Opcodes.GETFIELD,
+        target = "Lnet/minecraft/world/level/chunk/storage/SerializableChunkData;sectionData:Ljava/util/List;"))
+    private java.util.List<?> terravasta$sections(final SerializableChunkData self) {
+        return terravasta$delta != null ? java.util.List.of() : self.sectionData();
+    }
+
     @Inject(method = "write", at = @At("RETURN"))
     private void terravasta$writeDelta(final CallbackInfoReturnable<CompoundTag> cir) {
         if (terravasta$delta != null)

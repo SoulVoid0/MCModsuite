@@ -239,7 +239,7 @@ public final class AutoTestClient {
 //#if MC >= 12106
         Screenshot.grab(mc.gameDirectory, name + ".png", dev.soulvoid.terravasta.client.ClientMc.mainTarget(), 1, c -> LOG.info("[TV auto] screenshot {}", name));
 //#else
-//$$        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), c -> LOG.info("[TV auto] screenshot {}", name));
+//$$        Screenshot.grab(mc.gameDirectory, name + ".png", dev.soulvoid.terravasta.client.ClientMc.mainTarget(), c -> LOG.info("[TV auto] screenshot {}", name));
 //#endif
     }
 
