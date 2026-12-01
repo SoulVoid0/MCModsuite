@@ -37,6 +37,17 @@ public abstract class LevelRendererMixin {
         TvRenderer.INSTANCE.onStage(TvRenderer.AFTER_SKY, terravasta$frame);
     }
 
+//#elseif MC >= 12005
+//$$    @Inject(method = "renderLevel", at = @At(value = "INVOKE",
+//$$        target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSky(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;FLnet/minecraft/client/Camera;ZLjava/lang/Runnable;)V",
+//$$        shift = At.Shift.AFTER))
+//$$    private void terravasta$afterSky(final float pt, final long nanos, final boolean outline, final net.minecraft.client.Camera camera,
+//$$                                     final net.minecraft.client.renderer.GameRenderer gr, final net.minecraft.client.renderer.LightTexture lt,
+//$$                                     final Matrix4f frustum, final Matrix4f projection, final CallbackInfo ci) {
+//$$        terravasta$frame = new TvRenderer.Frame(camera.getPosition(), camera.getFluidInCamera() != net.minecraft.world.level.material.FogType.NONE, frustum, projection, pt);
+//$$        TvRenderer.INSTANCE.onStage(TvRenderer.AFTER_SKY, terravasta$frame);
+//$$    }
+//$$
 //#else
 //$$    @Inject(method = "renderLevel", at = @At(value = "INVOKE",
 //$$        target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSky(Lcom/mojang/blaze3d/vertex/PoseStack;Lorg/joml/Matrix4f;FLnet/minecraft/client/Camera;ZLjava/lang/Runnable;)V",

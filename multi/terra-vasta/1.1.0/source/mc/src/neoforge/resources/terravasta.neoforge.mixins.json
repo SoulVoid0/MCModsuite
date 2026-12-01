@@ -3,6 +3,10 @@
   "minVersion": "0.8",
   "package": "dev.soulvoid.terravasta.mixin",
   "compatibilityLevel": "JAVA_17",
-  "mixins": ["ChunkStatusTasksMixin"],
+  "mixins": [
+//#if MC >= 12005
+    "ChunkStatusTasksMixin"
+//#endif
+  ],
   "injectors": {"defaultRequire": 1}
 }

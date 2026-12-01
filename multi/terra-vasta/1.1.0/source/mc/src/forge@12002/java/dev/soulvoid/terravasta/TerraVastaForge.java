@@ -2,14 +2,22 @@ package dev.soulvoid.terravasta;
 
 import java.nio.file.Path;
 
+//#if MC >= 12005
 import com.mojang.serialization.MapCodec;
+//#else
+//$$import com.mojang.serialization.Codec;
+//#endif
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.LevelChunk;
+//#if MC >= 12005
 import net.minecraft.world.level.chunk.status.ChunkType;
+//#else
+//$$import net.minecraft.world.level.chunk.ChunkStatus.ChunkType;
+//#endif
 //#if MC >= 12102
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 //#endif
@@ -40,12 +48,21 @@ import dev.soulvoid.terravasta.worldgen.TerrainDensity;
 @Mod(TerraVasta.MOD_ID)
 public final class TerraVastaForge implements Platform {
 
+//#if MC >= 12005
     private static final DeferredRegister<MapCodec<? extends DensityFunction>> DENSITY_TYPES =
         DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, TerraVasta.MOD_ID);
 
     static {
         DENSITY_TYPES.register("terrain", () -> TerrainDensity.MAP_CODEC);
     }
+//#else
+//$$    private static final DeferredRegister<Codec<? extends DensityFunction>> DENSITY_TYPES =
+//$$        DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, TerraVasta.MOD_ID);
+//$$
+//$$    static {
+//$$        DENSITY_TYPES.register("terrain", () -> TerrainDensity.CODEC.codec());
+//$$    }
+//#endif
 
     // optional on both sides: vanilla clients / servers without the mod still connect
     private static final SimpleChannel CHANNEL = ChannelBuilder.named(TerraVasta.id("main")).networkProtocolVersion(1)
@@ -54,9 +71,19 @@ public final class TerraVastaForge implements Platform {
         .encoder(WorldInfo::write)
         .decoder(WorldInfo::read)
         .consumerMainThread((info, ctx) -> TvClientState.accept(info))
+//#if MC >= 12005
         .add()
         .build();
+//#else
+//$$        .add();
+//#endif
 
+//#if MC < 12003
+//$$    public TerraVastaForge() {
+//$$        this(FMLJavaModLoadingContext.get());
+//$$    }
+//$$
+//#endif
     public TerraVastaForge(final FMLJavaModLoadingContext context) {
         TerraVasta.init(this);
 //#if MC >= 12106
@@ -117,7 +144,11 @@ public final class TerraVastaForge implements Platform {
     public void deltaChunkLoaded(final ServerLevel level, final LevelChunk chunk, final CompoundTag tag) {
 //#if MC < 12102
 //$$        if (tag.contains("ForgeCaps", net.minecraft.nbt.Tag.TAG_COMPOUND))
+//#if MC >= 12100
 //$$            chunk.readCapsFromNBT(level.registryAccess(), tag.getCompound("ForgeCaps"));
+//#else
+//$$            chunk.readCapsFromNBT(tag.getCompound("ForgeCaps"));
+//#endif
 //#endif
 //#if MC >= 12106
         ChunkDataEvent.Load.BUS.post(new ChunkDataEvent.Load(chunk,

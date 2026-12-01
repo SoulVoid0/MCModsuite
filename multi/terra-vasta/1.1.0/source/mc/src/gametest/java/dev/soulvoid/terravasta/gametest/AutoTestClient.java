@@ -90,7 +90,7 @@ public final class AutoTestClient {
 //$$            new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT),
 //#endif
             new WorldOptions(20261130L, true, false),
-//#if MC >= 12002
+//#if MC >= 12003
             ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(preset).value().createWorldDimensions(),
             screen);
 //#else

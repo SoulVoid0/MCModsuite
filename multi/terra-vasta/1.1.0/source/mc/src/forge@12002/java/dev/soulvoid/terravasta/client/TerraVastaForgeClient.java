@@ -22,7 +22,11 @@ public final class TerraVastaForgeClient {
 //$$        TvClient.init();
 //$$        final net.minecraftforge.eventbus.api.EventPriority p = net.minecraftforge.eventbus.api.EventPriority.NORMAL;
 //$$        modBus.addListener(p, false, RegisterKeyMappingsEvent.class, e -> e.register(TvClient.SPOOKY_KEY));
+//#if MC >= 12003
 //$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(p, false, TickEvent.ClientTickEvent.Post.class, e -> TvClient.tick());
+//#else
+//$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(p, false, TickEvent.ClientTickEvent.class, e -> { if (e.phase == TickEvent.Phase.END) TvClient.tick(); });
+//#endif
 //$$        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(p, false, ClientPlayerNetworkEvent.LoggingOut.class, e -> TvClient.loggedOut());
 //$$    }
 //#endif

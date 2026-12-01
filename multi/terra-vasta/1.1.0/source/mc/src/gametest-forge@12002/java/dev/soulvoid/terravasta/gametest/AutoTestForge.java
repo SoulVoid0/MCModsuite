@@ -18,8 +18,15 @@ public final class AutoTestForge {
 //$$        final net.minecraftforge.eventbus.api.IEventBus bus = net.minecraftforge.common.MinecraftForge.EVENT_BUS;
 //$$        final net.minecraftforge.eventbus.api.EventPriority p = net.minecraftforge.eventbus.api.EventPriority.NORMAL;
 //$$        bus.addListener(p, false, ScreenEvent.Init.Post.class, e -> AutoTestClient.onScreen(e.getScreen()));
+//#if MC >= 12003
 //$$        bus.addListener(p, false, TickEvent.RenderTickEvent.Post.class, e -> AutoTestClient.onFrame());
 //$$        bus.addListener(p, false, TickEvent.ClientTickEvent.Post.class, e -> {
+//#else
+//$$        bus.addListener(p, false, TickEvent.RenderTickEvent.class, e -> { if (e.phase == TickEvent.Phase.END) AutoTestClient.onFrame(); });
+//$$        bus.addListener(p, false, TickEvent.ClientTickEvent.class, e -> {
+//$$            if (e.phase != TickEvent.Phase.END)
+//$$                return;
+//#endif
 //$$            final net.minecraft.client.gui.screens.Screen screen = net.minecraft.client.Minecraft.getInstance().screen;
 //$$            if (screen != null)
 //$$                AutoTestClient.onScreen(screen);
