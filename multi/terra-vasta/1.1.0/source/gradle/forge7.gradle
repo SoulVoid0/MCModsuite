@@ -54,6 +54,8 @@ if (rootProject.mcInt(project.minecraft_version) < 12005) {
     def tsrg2 = srgDir.map { it.file('map2srg.tsrg') }
     def tsrg1 = srgDir.map { it.file('map2srg-v1.tsrg') }
     def refmap = srgDir.map { it.file('terravasta.refmap.json') }
+    def mixinOut = srgDir.map { it.file('mixin-members.tsrg') }
+    def merged = srgDir.map { it.file('reobf.tsrg') }
     def prepareSrg = tasks.register('prepareSrg') {
         def mc = project.minecraft_version
         outputs.files(tsrg2, tsrg1)
@@ -69,7 +71,8 @@ if (rootProject.mcInt(project.minecraft_version) < 12005) {
                 if (l.startsWith('tsrg2') || l.startsWith('\t\t')) return
                 if (l.startsWith('\t')) {
                     def p = l.substring(1).split(' ')
-                    out << (p.length == 3 ? "\t${p[0]} ${p[1]} ${p[2]}\n" : "\t${p[0]} ${p[p.length - 1]}\n")
+                    // methods keep their descriptor; tsrg2 may give fields one too, which v1 has no column for
+                    out << (p.length == 3 && p[1].startsWith('(') ? "\t${p[0]} ${p[1]} ${p[2]}\n" : "\t${p[0]} ${p[p.length - 1]}\n")
                 } else out << l << '\n'
             }
             tsrg1.get().asFile.text = out.toString()
@@ -77,8 +80,9 @@ if (rootProject.mcInt(project.minecraft_version) < 12005) {
     }
     tasks.named('compileJava', JavaCompile) {
         dependsOn prepareSrg
-        options.compilerArgs += ["-AreobfTsrgFile=${tsrg1.get().asFile}", "-AoutRefMapFile=${refmap.get().asFile}",
-                                 '-AdefaultObfuscationEnv=searge', '-AmappingTypes=tsrg', '-AquietMode=true']
+        // @Shadow members are not in the refmap: the processor lists them (outTsrgFile) and the rename below applies them
+        options.compilerArgs += ["-AreobfTsrgFile=${tsrg1.get().asFile}", "-AoutRefMapFile=${refmap.get().asFile}", "-AoutTsrgFile=${mixinOut.get().asFile}",
+                                 '-AdefaultObfuscationEnv=searge', '-AmappingTypes=tsrg']
     }
     tasks.named('jar', Jar) { from(refmap) }
     tasks.register('reobfJar', JavaExec) {
@@ -90,9 +94,19 @@ if (rootProject.mcInt(project.minecraft_version) < 12005) {
         classpath = configurations.art
         mainClass = 'net.minecraftforge.fart.Main'
         doFirst {
+            // the processor writes "owner name [desc] srgName" lines: regroup them as TSRG v1 classes
+            def byOwner = new LinkedHashMap<String, Set<String>>()
+            if (mixinOut.get().asFile.exists())
+                mixinOut.get().asFile.eachLine { l ->
+                    def p = l.trim().split(' ')
+                    if (p.length >= 3) byOwner.computeIfAbsent(p[0]) { new LinkedHashSet<String>() } << '\t' + p[1..-1].join(' ')
+                }
+            def extra = new StringBuilder()
+            byOwner.each { owner, members -> extra << "${owner} ${owner}\n"; members.each { extra << it << '\n' } }
+            merged.get().asFile.text = tsrg1.get().asFile.text + extra
             def libs = configurations.compileClasspath.files.collectMany { ['--lib', it.absolutePath] }
             args(['--input', input.get().asFile.absolutePath, '--output', output.get().asFile.absolutePath,
-                  '--names', tsrg2.get().asFile.absolutePath] + libs)
+                  '--names', merged.get().asFile.absolutePath] + libs)
         }
     }
 }
