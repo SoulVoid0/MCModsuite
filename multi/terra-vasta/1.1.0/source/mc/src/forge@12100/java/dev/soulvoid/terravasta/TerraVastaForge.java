@@ -10,7 +10,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkType;
+//#if MC >= 12102
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+//#endif
 //#if MC >= 260300
 import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
 //#else
@@ -113,6 +115,10 @@ public final class TerraVastaForge implements Platform {
 
     @Override
     public void deltaChunkLoaded(final ServerLevel level, final LevelChunk chunk, final CompoundTag tag) {
+//#if MC < 12102
+//$$        if (tag.contains("ForgeCaps", net.minecraft.nbt.Tag.TAG_COMPOUND))
+//$$            chunk.readCapsFromNBT(level.registryAccess(), tag.getCompound("ForgeCaps"));
+//#endif
 //#if MC >= 12106
         ChunkDataEvent.Load.BUS.post(new ChunkDataEvent.Load(chunk,
 //#else
@@ -120,8 +126,10 @@ public final class TerraVastaForge implements Platform {
 //#endif
 //#if MC >= 12109
             SerializableChunkData.parse(level, level.palettedContainerFactory(), tag),
-//#else
+//#elseif MC >= 12102
 //$$            SerializableChunkData.parse(level, level.registryAccess(), tag),
+//#else
+//$$            tag,
 //#endif
             ChunkType.LEVELCHUNK));
     }
