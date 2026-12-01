@@ -62,7 +62,7 @@ public final class TerraVastaForge implements Platform {
         PlayerEvent.PlayerChangedDimensionEvent.BUS.addListener(e -> send(e.getEntity()));
         PlayerEvent.PlayerRespawnEvent.BUS.addListener(e -> send(e.getEntity()));
         if (FMLEnvironment.dist.isClient())
-            dev.soulvoid.terravasta.client.TerraVastaForgeClient.init();
+            dev.soulvoid.terravasta.client.TerraVastaForgeClient.init(context.getModBusGroup());
         if (Boolean.getBoolean("terravasta.autotest")) {
             try {
                 Class.forName("dev.soulvoid.terravasta.gametest.AutoTestForge").getMethod("init").invoke(null);
@@ -105,6 +105,11 @@ public final class TerraVastaForge implements Platform {
     @Override
     public void deltaChunkLoaded(final ServerLevel level, final LevelChunk chunk, final CompoundTag tag) {
         ChunkDataEvent.Load.BUS.post(new ChunkDataEvent.Load(chunk,
-            SerializableChunkData.parse(level, level.palettedContainerFactory(), tag), ChunkType.LEVELCHUNK));
+//#if MC >= 12109
+            SerializableChunkData.parse(level, level.palettedContainerFactory(), tag),
+//#else
+//$$            SerializableChunkData.parse(level, level.registryAccess(), tag),
+//#endif
+            ChunkType.LEVELCHUNK));
     }
 }

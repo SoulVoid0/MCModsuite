@@ -42,7 +42,10 @@ public abstract class LevelRendererMixin {
 //$$    @Inject(method = "renderLevel", at = @At("HEAD"))
 //$$    private void terravasta$capture(final com.mojang.blaze3d.resource.GraphicsResourceAllocator alloc, final net.minecraft.client.DeltaTracker dt,
 //$$                                    final boolean outline, final net.minecraft.client.Camera camera, final Matrix4f view, final Matrix4f proj,
-//$$                                    final Matrix4f cullProj, final com.mojang.blaze3d.buffers.GpuBufferSlice fog, final org.joml.Vector4f fogColor,
+//#if MC >= 12109
+//$$                                    final Matrix4f cullProj,
+//#endif
+//$$                                    final com.mojang.blaze3d.buffers.GpuBufferSlice fog, final org.joml.Vector4f fogColor,
 //$$                                    final boolean sky, final CallbackInfo ci) {
 //$$        terravasta$camera = camera;
 //$$        terravasta$view = view;

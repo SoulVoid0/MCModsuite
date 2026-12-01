@@ -93,7 +93,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         final TerrainModel model = TerraWorlds.model(random);
         if (model == null)
             return;
-//#if MC >= 12109
+//#if MC >= 12106
         cir.setReturnValue(CompletableFuture.supplyAsync(() -> terravasta$fill(model, blender, random, structures, chunk),
             Util.backgroundExecutor().forName("wgen_fill_noise")));
 //#else

@@ -14,7 +14,7 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
 public final class TvNetwork {
 
     public static void send(final ServerPlayer player) {
-//#if MC >= 12109
+//#if MC >= 12106
         final ServerLevel level = player.level();
 //#else
 //$$        final ServerLevel level = player.serverLevel();

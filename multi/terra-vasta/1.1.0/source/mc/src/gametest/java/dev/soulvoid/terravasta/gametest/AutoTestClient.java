@@ -236,7 +236,7 @@ public final class AutoTestClient {
 
     private static void shot(final String name) {
         final Minecraft mc = Minecraft.getInstance();
-//#if MC >= 12109
+//#if MC >= 12106
         Screenshot.grab(mc.gameDirectory, name + ".png", dev.soulvoid.terravasta.client.ClientMc.mainTarget(), 1, c -> LOG.info("[TV auto] screenshot {}", name));
 //#else
 //$$        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), c -> LOG.info("[TV auto] screenshot {}", name));

@@ -21,7 +21,7 @@ public final class ClientMc {
     public static Vec3 cameraPos() {
 //#if MC >= 260200
         return Minecraft.getInstance().gameRenderer.mainCamera().position();
-//#elseif MC >= 12109
+//#elseif MC >= 12106
 //$$        return Minecraft.getInstance().gameRenderer.getMainCamera().position();
 //#else
 //$$        return Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
@@ -32,7 +32,7 @@ public final class ClientMc {
     public static boolean overworldSky(final ClientLevel level) {
 //#if MC >= 12111
         return level.dimensionType().skybox() == net.minecraft.world.level.dimension.DimensionType.Skybox.OVERWORLD;
-//#elseif MC >= 12109
+//#elseif MC >= 12106
 //$$        return level.effects().skyType() == net.minecraft.client.renderer.DimensionSpecialEffects.SkyType.OVERWORLD;
 //#else
 //$$        return level.effects().skyType() == net.minecraft.client.renderer.DimensionSpecialEffects.SkyType.NORMAL;

@@ -15,7 +15,7 @@ public abstract class ChunkStatusTasksMixin {
     /** A chunk restored from a delta save is not a new chunk: mods must not run their "new chunk" logic again. */
     // the lambda's number differs between versions; only one of them creates the load event
     @ModifyArg(method = {"lambda$full$0", "lambda$full$2"},
-//#if MC >= 12109
+//#if MC >= 12106
         at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/event/level/ChunkEvent$Load;<init>(Lnet/minecraft/world/level/chunk/LevelChunk;Z)V"),
         index = 1)
     private static boolean terravasta$notNew(final net.minecraft.world.level.chunk.LevelChunk chunk, final boolean newChunk) {

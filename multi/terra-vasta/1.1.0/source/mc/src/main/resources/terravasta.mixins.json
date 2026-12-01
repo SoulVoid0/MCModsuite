@@ -37,7 +37,7 @@
   "client": [
     "client.LevelRendererMixin",
     "client.FogRendererMixin",
-//#if MC >= 12109
+//#if MC >= 12106
     "client.GameRendererMixin",
     "client.ClientLevelMixin",
     "client.CloudRendererMixin",
