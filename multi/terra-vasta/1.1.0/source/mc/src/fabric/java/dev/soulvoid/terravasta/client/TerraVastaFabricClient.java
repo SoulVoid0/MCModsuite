@@ -2,7 +2,11 @@ package dev.soulvoid.terravasta.client;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+//#if MC >= 260300
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+//#else
+//$$import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+//#endif
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
@@ -14,7 +18,11 @@ public final class TerraVastaFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         TvClient.init();
-        KeyBindingHelper.registerKeyBinding(TvClient.SPOOKY_KEY);
+//#if MC >= 260300
+        KeyMappingHelper.registerKeyMapping(TvClient.SPOOKY_KEY);
+//#else
+//$$        KeyBindingHelper.registerKeyBinding(TvClient.SPOOKY_KEY);
+//#endif
         ClientTickEvents.END_CLIENT_TICK.register(mc -> TvClient.tick());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> TvClient.loggedOut());
 //#if MC >= 12005

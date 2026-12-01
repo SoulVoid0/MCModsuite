@@ -36,5 +36,39 @@ public final class Mc {
 //#endif
     }
 
+    // nullable
+    public static BlockPos spawnPosInChunk(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.ChunkPos pos) {
+//#if MC >= 260300
+        return net.minecraft.server.level.PlayerSpawnFinder.getSpawnPosInChunk(level, pos);
+//#else
+//$$        return net.minecraft.server.level.PlayerRespawnLogic.getSpawnPosInChunk(level, pos);
+//#endif
+    }
+
+    public static int chunkX(final net.minecraft.world.level.ChunkPos p) {
+        return p.getMinBlockX() >> 4;
+    }
+
+    public static int chunkZ(final net.minecraft.world.level.ChunkPos p) {
+        return p.getMinBlockZ() >> 4;
+    }
+
+    public static long packChunk(final net.minecraft.world.level.ChunkPos p) {
+//#if MC >= 260300
+        return p.pack();
+//#else
+//$$        return p.toLong();
+//#endif
+    }
+
+    public static net.minecraft.world.level.biome.Biome.Precipitation precipitation(final net.minecraft.world.level.biome.Biome b, final BlockPos pos,
+                                                                                 final net.minecraft.world.level.Level level) {
+//#if MC >= 260300
+        return b.getPrecipitationAt(pos, level.getSeaLevel());
+//#else
+//$$        return b.getPrecipitationAt(pos);
+//#endif
+    }
+
     private Mc() {}
 }

@@ -1,0 +1,11 @@
+# Name changes between Minecraft versions, applied by the preprocessor (build.gradle) after //#if handling.
+# Format: <min MC int> <Java regex> <replacement>   (applied in order when the target's MC >= min; '\s' cannot appear
+# in the regex since columns are space separated — use \x20 for a space)
+12102 \bgetMinBuildHeight\(\) getMinY()
+12102 \bgetMaxBuildHeight\(\) getMaxY()\x20+\x201
+12102 \bgetMinSection\(\) getMinSectionY()
+12102 \bgetMaxSection\(\) getMaxSectionY()\x20+\x201
+12111 \bResourceLocation\b Identifier
+12111 \breadResourceLocation\b readIdentifier
+12111 \bwriteResourceLocation\b writeIdentifier
+12111 \.location\(\) .identifier()

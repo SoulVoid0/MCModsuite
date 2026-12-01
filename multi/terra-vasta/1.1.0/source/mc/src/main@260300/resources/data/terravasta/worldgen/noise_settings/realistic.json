@@ -1,0 +1,60 @@
+{
+  "default_block": "minecraft:stone",
+  "default_fluid": "minecraft:water",
+  "disable_mob_generation": false,
+  "legacy_random_source": false,
+  "material_rule": "minecraft:overworld",
+  "noise": {
+    "min_y": -2032,
+    "height": 4064
+  },
+  "noise_router": {
+    "temperature": {
+      "type": "terravasta:terrain",
+      "output": "temperature",
+      "seed_noise": "terravasta:seed"
+    },
+    "vegetation": {
+      "type": "terravasta:terrain",
+      "output": "vegetation",
+      "seed_noise": "terravasta:seed"
+    },
+    "continents": {
+      "type": "terravasta:terrain",
+      "output": "continents",
+      "seed_noise": "terravasta:seed"
+    },
+    "erosion": {
+      "type": "terravasta:terrain",
+      "output": "erosion",
+      "seed_noise": "terravasta:seed"
+    },
+    "depth": {
+      "type": "terravasta:terrain",
+      "output": "depth",
+      "seed_noise": "terravasta:seed"
+    },
+    "ridges": {
+      "type": "terravasta:terrain",
+      "output": "ridges",
+      "seed_noise": "terravasta:seed"
+    },
+    "chunk_surface_level": {
+      "type": "terravasta:terrain",
+      "output": "surface",
+      "seed_noise": "terravasta:seed"
+    },
+    "final_density": {
+      "type": "minecraft:interpolated",
+      "cell_size_xz": 4,
+      "cell_size_y": 8,
+      "input": {
+        "type": "terravasta:terrain",
+        "output": "final",
+        "seed_noise": "terravasta:seed"
+      }
+    }
+  },
+  "sea_level": 63,
+  "spawn_target": []
+}

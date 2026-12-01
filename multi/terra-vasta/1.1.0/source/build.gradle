@@ -16,6 +16,20 @@ ext.ppEval = { String expr, Map vars ->
     return shell.evaluate(expr) as boolean
 }
 
+ext.remapRules = {
+    if (rootProject.ext.has('remapCache')) return rootProject.ext.remapCache
+    def rules = []
+    rootProject.file('remap.txt').eachLine { l ->
+        def t = l.trim()
+        if (t.isEmpty() || t.startsWith('#')) return
+        def p = t.split(' ')
+        def dec = { String x -> x.replace('\\x20', ' ') }
+        rules << [p[0] as int, dec(p[1]), java.util.regex.Matcher.quoteReplacement(dec(p.length > 2 ? p[2] : ''))]
+    }
+    rootProject.ext.remapCache = rules
+    return rules
+}
+
 ext.ppText = { String text, Map vars, String fileName ->
     def out = new StringBuilder()
     def stack = [] // each: [parentActive, branchTaken, active]
@@ -52,7 +66,10 @@ ext.ppText = { String text, Map vars, String fileName ->
         }
     }
     if (!stack.isEmpty()) throw new GradleException("${fileName}: missing //#endif")
-    return out.toString()
+    def result = out.toString()
+    if (fileName.endsWith('.java'))
+        rootProject.remapRules().each { r -> if ((vars.MC as int) >= r[0]) result = result.replaceAll(r[1], r[2]) }
+    return result
 }
 
 /** MC version string -> int: 1.20.5 -> 12005, 1.21 -> 12100, 26.3 -> 260300, 26.1.2 -> 260102. */

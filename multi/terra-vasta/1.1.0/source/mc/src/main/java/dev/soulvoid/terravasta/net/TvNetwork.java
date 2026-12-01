@@ -14,9 +14,17 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
 public final class TvNetwork {
 
     public static void send(final ServerPlayer player) {
-        final ServerLevel level = player.serverLevel();
+//#if MC >= 260300
+        final ServerLevel level = player.level();
+//#else
+//$$        final ServerLevel level = player.serverLevel();
+//#endif
         final TerrainModel model = TerraWorlds.model(level);
-        final boolean share = model != null && (Config.shareSeed() || level.getServer().isSingleplayerOwner(player.getGameProfile()));
+//#if MC >= 260300
+        final boolean share = model != null && (Config.shareSeed() || level.getServer().isSingleplayerOwner(player.nameAndId()));
+//#else
+//$$        final boolean share = model != null && (Config.shareSeed() || level.getServer().isSingleplayerOwner(player.getGameProfile()));
+//#endif
         final WorldInfo info = share
             ? new WorldInfo(level.dimension().location(), true, model.seed, model.settings, LocalWeather.enabled())
             : new WorldInfo(level.dimension().location(), false, 0L, TerrainSettings.DEFAULT, false);

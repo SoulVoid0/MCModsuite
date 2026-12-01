@@ -29,6 +29,6 @@ public abstract class NaturalSpawnerMixin {
         final BlockPos p = cir.getReturnValue();
         final int top = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, p.getX(), p.getZ()) + 1;
         final int lo = Math.max(level.getMinBuildHeight(), top - 320);
-        cir.setReturnValue(new BlockPos(p.getX(), Mth.randomBetweenInclusive(level.random, lo, top), p.getZ()));
+        cir.setReturnValue(new BlockPos(p.getX(), Mth.randomBetweenInclusive(level.getRandom(), lo, top), p.getZ()));
     }
 }

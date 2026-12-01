@@ -2,7 +2,6 @@ package dev.soulvoid.terravasta.worldgen;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.PlayerRespawnLogic;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -47,12 +46,12 @@ public final class TvSpawn {
             }
         }
         BlockPos pos = null;
-        final ChunkPos c0 = new ChunkPos(new BlockPos(bx, 0, bz));
+        final int cx0 = bx >> 4, cz0 = bz >> 4;
         for (int d = 0; d <= 2 && pos == null; d++)
             for (int dx = -d; dx <= d && pos == null; dx++)
                 for (int dz = -d; dz <= d && pos == null; dz++)
                     if (Math.max(Math.abs(dx), Math.abs(dz)) == d)
-                        pos = PlayerRespawnLogic.getSpawnPosInChunk(level, new ChunkPos(c0.x + dx, c0.z + dz));
+                        pos = dev.soulvoid.terravasta.Mc.spawnPosInChunk(level, new ChunkPos(cx0 + dx, cz0 + dz));
         if (pos == null)
             pos = new BlockPos(bx, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz), bz);
         TerraVasta.LOGGER.info("Terra Vasta spawn at {} (searched {} ms)", pos, (System.nanoTime() - t0) / 1_000_000);

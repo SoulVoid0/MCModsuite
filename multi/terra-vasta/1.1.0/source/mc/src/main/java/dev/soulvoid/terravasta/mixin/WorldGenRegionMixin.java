@@ -42,7 +42,7 @@ public abstract class WorldGenRegionMixin {
         if (!cir.getReturnValueZ())
             return;
         final int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
-        if (cx == center.getPos().x && cz == center.getPos().z || !DeltaStorage.isTerraVasta(level))
+        if (cx == dev.soulvoid.terravasta.Mc.chunkX(center.getPos()) && cz == dev.soulvoid.terravasta.Mc.chunkZ(center.getPos()) || !DeltaStorage.isTerraVasta(level))
             return;
         final ChunkAccess c = getChunk(cx, cz);
         final int si = c.getSectionIndex(pos.getY());

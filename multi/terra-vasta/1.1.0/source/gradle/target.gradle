@@ -15,24 +15,32 @@ def commonDir = rootProject.file('common/src/main')
 def pp = tasks.register('preprocessMc') {
     def outDir = layout.buildDirectory.dir('pp')
     inputs.dir(mcDir)
+    inputs.file(rootProject.file('remap.txt'))
     inputs.property('vars', vars.toString())
     outputs.dir(outDir)
     doLast {
         def out = outDir.get().asFile
         project.delete(out)
-        ['main', shim, 'gametest', "gametest-${shim}"].each { set ->
+        // version overlays: mc/src/main@12102/... replaces (or, as Name.java.remove, deletes) the file of the same path
+        // in main for targets with MC >= 12102; overlays apply in ascending order so the newest applicable wins
+        def overlays = (mcDir.listFiles() ?: []).findAll { it.isDirectory() && it.name ==~ /(main|gametest|${shim})@\d+/ }
+            .collect { [it, it.name.split('@')[1] as int] }.findAll { it[1] <= (vars.MC as int) }.sort { it[1] }
+        def sets = ['main', shim, 'gametest', "gametest-${shim}"] + overlays.collect { it[0].name }
+        sets.each { set ->
             ['java', 'resources'].each { kind ->
                 def src = new File(mcDir, "${set}/${kind}")
                 if (!src.exists()) return
-                def dst = new File(out, "${set == shim ? 'loader' : (set.startsWith('gametest') ? 'gametest' : set)}/${kind}")
+                def base = set.split('@')[0]
+                def dst = new File(out, "${base == shim ? 'loader' : (base.startsWith('gametest') ? 'gametest' : base)}/${kind}")
                 src.eachFileRecurse(groovy.io.FileType.FILES) { f ->
                     def rel = src.toPath().relativize(f.toPath()).toString()
                     def target = new File(dst, rel)
+                    if (rel.endsWith('.remove')) { new File(dst, rel - '.remove').delete(); return }
                     target.parentFile.mkdirs()
                     if (rel.endsWith('.java') || rel.endsWith('.json') || rel.endsWith('.toml') || rel.endsWith('.mcmeta')) {
                         target.text = rootProject.ppText(f.getText('UTF-8'), vars, rel)
                     } else {
-                        java.nio.file.Files.copy(f.toPath(), target.toPath())
+                        java.nio.file.Files.copy(f.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
                     }
                 }
             }
@@ -63,7 +71,7 @@ tasks.named('compileGametestJava') { dependsOn pp }
 tasks.named('processGametestResources') { dependsOn pp }
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(project.java_version as int)
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.compilerArgs += ['-Xmaxerrs', '5000'] }
 
 tasks.named('processResources', ProcessResources) {
     def props = [mod_version: rootProject.mod_version, mc_range: project.mc_range, mc_range_fabric: project.findProperty('mc_range_fabric') ?: '',

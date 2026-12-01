@@ -4,7 +4,11 @@ import java.lang.reflect.Method;
 import java.nio.file.Path;
 
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
+//#if MC >= 260300
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
+//#else
+//$$import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
+//#endif
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 //#if MC >= 12005
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -38,10 +42,18 @@ public final class TerraVastaFabric implements ModInitializer, Platform {
 //$$        Registry.register(BuiltInRegistries.DENSITY_FUNCTION_TYPE, TerraVasta.id("terrain"), TerrainDensity.CODEC.codec());
 //#endif
 //#if MC >= 12005
-        PayloadTypeRegistry.playS2C().register(WorldInfo.TYPE, WorldInfo.CODEC);
+//#if MC >= 260300
+        PayloadTypeRegistry.clientboundPlay().register(WorldInfo.TYPE, WorldInfo.CODEC);
+//#else
+//$$        PayloadTypeRegistry.playS2C().register(WorldInfo.TYPE, WorldInfo.CODEC);
+//#endif
 //#endif
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> TvNetwork.send(handler.player));
-        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, from, to) -> TvNetwork.send(player));
+//#if MC >= 260300
+        ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, from, to) -> TvNetwork.send(player));
+//#else
+//$$        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, from, to) -> TvNetwork.send(player));
+//#endif
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> TvNetwork.send(newPlayer));
     }
 

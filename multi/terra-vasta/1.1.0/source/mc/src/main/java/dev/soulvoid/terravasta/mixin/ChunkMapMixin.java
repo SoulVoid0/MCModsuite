@@ -42,7 +42,7 @@ public abstract class ChunkMapMixin {
     /** Keep the position known as a full chunk, so the half-generated copy is never saved over the delta. */
     @Inject(method = "createEmptyChunk", at = @At("RETURN"))
     private void terravasta$markRegenerating(final ChunkPos pos, final CallbackInfoReturnable<ChunkAccess> cir) {
-        if (DeltaStorage.pending(level).containsKey(pos.toLong()))
-            chunkTypeCache.put(pos.toLong(), (byte) 1);
+        if (DeltaStorage.pending(level).containsKey(dev.soulvoid.terravasta.Mc.packChunk(pos)))
+            chunkTypeCache.put(dev.soulvoid.terravasta.Mc.packChunk(pos), (byte) 1);
     }
 }

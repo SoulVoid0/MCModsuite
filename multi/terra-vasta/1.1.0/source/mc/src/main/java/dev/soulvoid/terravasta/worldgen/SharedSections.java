@@ -63,7 +63,11 @@ public final class SharedSections {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static <T> PalettedContainer<T> of(final PalettedContainer<T> like, final T value) {
         final dev.soulvoid.terravasta.mixin.PalettedContainerAccessor a = (dev.soulvoid.terravasta.mixin.PalettedContainerAccessor) like;
-        return new PalettedContainer<>((net.minecraft.core.IdMap) a.terravasta$registry(), value, a.terravasta$strategy());
+//#if MC >= 260300
+        return new PalettedContainer<>(value, a.terravasta$strategy());
+//#else
+//$$        return new PalettedContainer<>((net.minecraft.core.IdMap) a.terravasta$registry(), value, a.terravasta$strategy());
+//#endif
     }
 
     private SharedSections() {}

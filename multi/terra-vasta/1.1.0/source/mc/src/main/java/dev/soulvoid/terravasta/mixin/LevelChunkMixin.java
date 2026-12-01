@@ -47,7 +47,11 @@ public abstract class LevelChunkMixin extends ChunkAccess implements DeltaChunk,
     private boolean terravasta$restored;
 
     private LevelChunkMixin(final ChunkPos pos, final UpgradeData upgrade, final LevelHeightAccessor height,
-                            final Registry<Biome> biomes, final long inhabited, final LevelChunkSection[] sections,
+//#if MC >= 260300
+                            final net.minecraft.world.level.chunk.PalettedContainerFactory biomes, final long inhabited, final LevelChunkSection[] sections,
+//#else
+//$$                            final Registry<Biome> biomes, final long inhabited, final LevelChunkSection[] sections,
+//#endif
                             final BlendingData blending) {
         super(pos, upgrade, height, biomes, inhabited, sections, blending);
     }
@@ -69,7 +73,11 @@ public abstract class LevelChunkMixin extends ChunkAccess implements DeltaChunk,
             proto.getEntities().clear();
             DeltaStorage.apply(level, (LevelChunk) (Object) this, saved, this);
             if (!DeltaStorage.savesDeltas(level))
-                this.setUnsaved(true); // deltaStorage turned off: write it back as a full chunk
+//#if MC >= 260300
+                this.markUnsaved(); // deltaStorage turned off: write it back as a full chunk
+//#else
+//$$                this.setUnsaved(true); // deltaStorage turned off: write it back as a full chunk
+//#endif
         }
     }
 

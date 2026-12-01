@@ -4,7 +4,9 @@ package dev.soulvoid.terravasta.worldgen;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Aquifer;
-import net.minecraft.world.level.levelgen.DensityFunction;
+//#if MC < 260300
+//$$import net.minecraft.world.level.levelgen.DensityFunction;
+//#endif
 
 import dev.soulvoid.terravasta.core.noise.Noise;
 import dev.soulvoid.terravasta.core.terrain.TerrainModel;
@@ -38,12 +40,16 @@ public final class TvAquifer implements Aquifer {
 
     // nullable
     @Override
-    public BlockState computeSubstance(final DensityFunction.FunctionContext ctx, final double density) {
-        final int y = ctx.blockY();
+//#if MC >= 260300
+    public BlockState computeSubstance(final int bx, final int y, final int bz, final double density) {
+//#else
+//$$    public BlockState computeSubstance(final DensityFunction.FunctionContext ctx, final double density) {
+//$$        final int y = ctx.blockY(), bx = ctx.blockX(), bz = ctx.blockZ();
+//#endif
         if (density > 0.0) {
             if (y >= 8)
                 return null; // default block (stone); ore veins may still apply
-            final int x = ctx.blockX(), z = ctx.blockZ();
+            final int x = bx, z = bz;
             if (y < minY + 5) {
                 if (y == minY || (Noise.hash3(model.s ^ 0xbed, x, y, z) & 7) < (minY + 5 - y) * 8 / 5)
                     return BEDROCK;
@@ -54,7 +60,7 @@ public final class TvAquifer implements Aquifer {
         }
         if (y >= sea)
             return AIR;
-        final int x = ctx.blockX(), z = ctx.blockZ();
+        final int x = bx, z = bz;
         final float h = model.height(x, z);
         if (y > h || (h < sea + 2 && y > h - 48f))
             return WATER;

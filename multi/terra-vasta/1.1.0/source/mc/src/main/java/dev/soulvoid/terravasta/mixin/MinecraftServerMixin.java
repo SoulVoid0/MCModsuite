@@ -31,7 +31,7 @@ public abstract class MinecraftServerMixin {
         if (bonusChest)
             level.registryAccess().registry(Registries.CONFIGURED_FEATURE)
                 .flatMap(r -> r.getHolder(MiscOverworldFeatures.BONUS_CHEST))
-                .ifPresent(f -> f.value().place(level, level.getChunkSource().getGenerator(), level.random, pos));
+                .ifPresent(f -> f.value().place(level, level.getChunkSource().getGenerator(), level.getRandom(), pos));
         ci.cancel();
     }
 

@@ -13,9 +13,14 @@ public interface PalettedContainerAccessor {
     @Accessor("threadingDetector")
     void terravasta$setThreadingDetector(ThreadingDetector detector);
 
-    @Accessor("registry")
-    net.minecraft.core.IdMap<Object> terravasta$registry();
-
+//#if MC >= 260300
     @Accessor("strategy")
-    PalettedContainer.Strategy terravasta$strategy();
+    net.minecraft.world.level.chunk.Strategy terravasta$strategy();
+//#else
+//$$    @Accessor("registry")
+//$$    net.minecraft.core.IdMap<Object> terravasta$registry();
+//$$
+//$$    @Accessor("strategy")
+//$$    PalettedContainer.Strategy terravasta$strategy();
+//#endif
 }

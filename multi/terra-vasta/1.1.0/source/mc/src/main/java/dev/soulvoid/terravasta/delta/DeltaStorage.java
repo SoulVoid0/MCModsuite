@@ -243,12 +243,12 @@ public final class DeltaStorage {
     // nullable
     public static CompoundTag takePending(final ServerLevel level, final ChunkPos pos) {
         final Map<Long, CompoundTag> m = PENDING.get(level);
-        return m == null ? null : m.remove(pos.toLong());
+        return m == null ? null : m.remove(dev.soulvoid.terravasta.Mc.packChunk(pos));
     }
 
     public static Optional<CompoundTag> intercept(final ServerLevel level, final ChunkPos pos, final Optional<CompoundTag> tag) {
         if (tag.isPresent() && isDelta(tag.get())) {
-            pending(level).put(pos.toLong(), tag.get());
+            pending(level).put(dev.soulvoid.terravasta.Mc.packChunk(pos), tag.get());
             return Optional.empty();
         }
         return tag;

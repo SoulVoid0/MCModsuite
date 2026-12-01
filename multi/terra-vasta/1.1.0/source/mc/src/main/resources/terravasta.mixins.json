@@ -22,7 +22,12 @@
     "WorldBoundsMixin",
     "WorldBorderMixin",
     "NaturalSpawnerMixin",
+//#if MC < 260300
     "ChunkAccessAccessor",
+//#else
+    "RandomStateAccessor",
+    "NoiseChunkAccessor",
+//#endif
     "NoiseBasedChunkGeneratorMixin",
     "SectionSharingMixin",
     "PalettedContainerAccessor"

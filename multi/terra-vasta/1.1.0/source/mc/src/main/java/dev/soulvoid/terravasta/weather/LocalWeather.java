@@ -45,7 +45,7 @@ public final class LocalWeather {
 
     // nullable
     public static WeatherField field(final Level level) {
-        if (level.isClientSide)
+        if (level.isClientSide())
             return TvClientState.weather(level.dimension().location());
         if (!enabled())
             return null;
@@ -68,7 +68,7 @@ public final class LocalWeather {
             return false;
         if (level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, pos).getY() > pos.getY())
             return false;
-        return level.getBiome(pos).value().getPrecipitationAt(pos) == net.minecraft.world.level.biome.Biome.Precipitation.RAIN;
+        return dev.soulvoid.terravasta.Mc.precipitation(level.getBiome(pos).value(), pos, level) == net.minecraft.world.level.biome.Biome.Precipitation.RAIN;
     }
 
     private LocalWeather() {}
