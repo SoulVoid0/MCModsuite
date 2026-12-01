@@ -3,7 +3,7 @@ package dev.soulvoid.terravasta.client.gl;
 import org.lwjgl.opengl.GL11;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-//#if MC >= 260300
+//#if MC >= 260200
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -20,7 +20,7 @@ public final class GlState {
 
     /** Minecraft is drawing with OpenGL (26.x can also run on Vulkan, where our raw GL passes switch off). */
     public static boolean available(final RenderTarget main) {
-//#if MC >= 260300
+//#if MC >= 260200
         return main.getColorTexture() instanceof GlTexture;
 //#else
 //$$        return true;
@@ -28,7 +28,7 @@ public final class GlState {
     }
 
     public static int colorId(final RenderTarget main) {
-//#if MC >= 260300
+//#if MC >= 260200
         return ((GlTexture) main.getColorTexture()).glId();
 //#else
 //$$        return main.getColorTextureId();
@@ -36,7 +36,7 @@ public final class GlState {
     }
 
     public static int depthId(final RenderTarget main) {
-//#if MC >= 260300
+//#if MC >= 260200
         return ((GlTexture) main.getDepthTexture()).glId();
 //#else
 //$$        return main.getDepthTextureId();
@@ -45,7 +45,7 @@ public final class GlState {
 
     /** Vanilla depth: 1 = near, 0 = far (26.x reversed Z). */
     public static boolean reversedDepth() {
-//#if MC >= 260300
+//#if MC >= 260200
         return true;
 //#else
 //$$        return false;
@@ -54,7 +54,7 @@ public final class GlState {
 
     /** Clip space depth runs 0..1 instead of -1..1. */
     public static boolean zeroToOne() {
-//#if MC >= 260300
+//#if MC >= 260200
         return RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
 //#else
 //$$        return false;
@@ -77,7 +77,7 @@ public final class GlState {
     }
 
     public static void colorMaskAll() {
-//#if MC >= 260300
+//#if MC >= 260200
         GlStateManager._colorMask(15);
 //#else
 //$$        GlStateManager._colorMask(true, true, true, true);
@@ -85,7 +85,7 @@ public final class GlState {
     }
 
     public static void blend(final boolean on) {
-//#if MC >= 260300
+//#if MC >= 260200
         // per attachment in 26.x: our passes blend (if at all) only into attachment 0
         if (on)
             GlStateManager._enableBlend(0);
@@ -103,7 +103,7 @@ public final class GlState {
 
     /** Blending on a second color attachment (index 1). */
     public static void blendIndexed(final int index, final boolean on) {
-//#if MC >= 260300
+//#if MC >= 260200
         if (on)
             GlStateManager._enableBlend(index);
         else
@@ -128,7 +128,7 @@ public final class GlState {
     }
 
     public static void scissorOff() {
-//#if MC >= 260300
+//#if MC >= 260200
         GlStateManager._disableScissorTest();
 //#endif
     }
@@ -155,7 +155,7 @@ public final class GlState {
 
     /** Unbinds a sampler object from a texture unit, so the texture's own filtering applies. */
     public static void plainSampler(final int unit) {
-//#if MC >= 260300
+//#if MC >= 260200
         org.lwjgl.opengl.GL33C.glBindSampler(unit, 0);
 //#endif
     }
@@ -186,7 +186,7 @@ public final class GlState {
 
     /** Puts the default blend function and Minecraft's own framebuffer back after a pass. */
     public static void restoreMain(final RenderTarget main) {
-//#if MC >= 260300
+//#if MC >= 260200
         // every vanilla render pass binds its own framebuffer, program and pipeline state
         GlStateManager._glBindFramebuffer(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER, 0);
 //#else

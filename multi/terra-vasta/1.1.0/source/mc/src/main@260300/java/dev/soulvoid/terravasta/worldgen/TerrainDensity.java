@@ -75,7 +75,9 @@ public record TerrainDensity(Output output, TerrainSettings settings, Holder<Nor
 
     @Override
     public DensitySampler compileSampler(final CompileContext context) {
-        return new Sampler(this, TerrainModel.get(deriveSeed(new LegacySeedNoise(context.createRandom(seedNoise.unwrapKey().orElseThrow().identifier()))), settings));
+        final net.minecraft.resources.Identifier id = seedNoise.unwrapKey().orElseThrow().identifier();
+        final long seed = deriveSeed(new LegacySeedNoise(context.createRandom(id)));
+        return new Sampler(this, TerrainModel.get(seed, settings));
     }
 
     @Override

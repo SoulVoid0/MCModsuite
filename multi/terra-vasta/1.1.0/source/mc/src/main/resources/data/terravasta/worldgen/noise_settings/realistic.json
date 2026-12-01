@@ -44,9 +44,17 @@
     },
     "fluid_level_floodedness": 0.0,
     "fluid_level_spread": 0.0,
-    "initial_density_without_jaggedness": {
+//#if MC >= 260200
+    "preliminary_surface_level": {
+//#else
+//$$    "initial_density_without_jaggedness": {
+//#endif
       "type": "terravasta:terrain",
-      "output": "initial",
+//#if MC >= 260200
+      "output": "surface",
+//#else
+//$$      "output": "initial",
+//#endif
       "seed_noise": "terravasta:seed"
     },
     "lava": 0.0,

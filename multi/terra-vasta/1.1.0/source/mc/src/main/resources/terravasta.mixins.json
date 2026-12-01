@@ -24,7 +24,8 @@
     "NaturalSpawnerMixin",
 //#if MC < 260300
     "ChunkAccessAccessor",
-//#else
+//#endif
+//#if MC >= 260300
     "RandomStateAccessor",
     "NoiseChunkAccessor",
 //#endif
@@ -35,7 +36,7 @@
   "client": [
     "client.LevelRendererMixin",
     "client.FogRendererMixin",
-//#if MC >= 260300
+//#if MC >= 260200
     "client.GameRendererMixin",
     "client.ClientLevelMixin",
     "client.CloudRendererMixin",

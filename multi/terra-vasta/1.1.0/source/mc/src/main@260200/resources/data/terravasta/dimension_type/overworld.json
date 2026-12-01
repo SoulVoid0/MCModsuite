@@ -30,6 +30,7 @@
     },
     "minecraft:gameplay/nether_portal_spawns_piglin": true,
     "minecraft:gameplay/respawn_anchor_works": false,
+//#if MC >= 260300
     "minecraft:gameplay/straw_bed_rule": {
       "can_set_spawn": "never",
       "can_sleep": "when_dark",
@@ -38,6 +39,7 @@
         "translate": "block.minecraft.bed.no_sleep"
       }
     },
+//#endif
     "minecraft:visual/ambient_light_color": "#0a0a0a",
     "minecraft:visual/cloud_color": "#ccffffff",
     "minecraft:visual/cloud_height": 192.33,
@@ -49,10 +51,10 @@
   "has_ceiling": false,
   "has_ender_dragon_fight": false,
   "has_skylight": true,
-  "height": 32768,
+  "height": 4064,
   "infiniburn": "#minecraft:infiniburn_overworld",
-  "logical_height": 32768,
-  "min_y": -4096,
+  "logical_height": 4064,
+  "min_y": -2032,
   "monster_spawn_block_light_limit": 0,
   "monster_spawn_light_level": {
     "type": "minecraft:uniform",

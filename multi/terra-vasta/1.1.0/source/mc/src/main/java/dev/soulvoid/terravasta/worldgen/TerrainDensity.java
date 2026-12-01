@@ -24,7 +24,7 @@ public record TerrainDensity(Output output, TerrainSettings settings, DensityFun
 
     public enum Output implements StringRepresentable {
         FINAL("final"), INITIAL("initial"), TEMPERATURE("temperature"), VEGETATION("vegetation"), CONTINENTS("continents"),
-        EROSION("erosion"), RIDGES("ridges"), DEPTH("depth");
+        EROSION("erosion"), RIDGES("ridges"), DEPTH("depth"), SURFACE("surface");
 
         public static final Codec<Output> CODEC = StringRepresentable.fromEnum(Output::values);
         private final String name;
@@ -70,14 +70,24 @@ public record TerrainDensity(Output output, TerrainSettings settings, DensityFun
         return h;
     }
 
+//#if MC >= 260200
     @Override
-    public DensityFunction mapAll(final Visitor visitor) {
+    public DensityFunction mapChildren(final Visitor visitor) {
         final NoiseHolder seeded = visitor.visitNoise(seedNoise);
-        if (seeded != seedNoise && seeded.noise() != null) {
-            return visitor.apply(new TerrainDensity(output, settings, seeded, TerrainModel.get(deriveSeed(seeded.noise()), settings)));
-        }
-        return visitor.apply(this);
+        if (seeded != seedNoise && seeded.noise() != null)
+            return new TerrainDensity(output, settings, seeded, TerrainModel.get(deriveSeed(seeded.noise()), settings));
+        return this;
     }
+//#else
+//$$    @Override
+//$$    public DensityFunction mapAll(final Visitor visitor) {
+//$$        final NoiseHolder seeded = visitor.visitNoise(seedNoise);
+//$$        if (seeded != seedNoise && seeded.noise() != null) {
+//$$            return visitor.apply(new TerrainDensity(output, settings, seeded, TerrainModel.get(deriveSeed(seeded.noise()), settings)));
+//$$        }
+//$$        return visitor.apply(this);
+//$$    }
+//#endif
 
     @Override
     public double compute(final FunctionContext ctx) {
@@ -98,6 +108,12 @@ public record TerrainDensity(Output output, TerrainSettings settings, DensityFun
             case EROSION: return c.erosion;
             case RIDGES: return c.weirdness;
             case DEPTH: return Math.max(-40.0, Math.min(40.0, (c.height - y) / 128.0));
+            case SURFACE: {
+                // preliminary surface level: the top of the solid noise cell under the surface (as find_top_surface gives)
+                final int below = (int) Math.ceil(c.height - 3.125) - 1;
+                final int minY = settings.minY();
+                return minY + Math.floorDiv(below - minY, 8) * 8;
+            }
             default: return 0.0;
         }
     }
@@ -109,11 +125,15 @@ public record TerrainDensity(Output output, TerrainSettings settings, DensityFun
 
     @Override
     public double minValue() {
+        if (output == Output.SURFACE)
+            return settings.minY();
         return output == Output.DEPTH ? -40.0 : (output == Output.FINAL || output == Output.INITIAL ? -64.0 : -2.0);
     }
 
     @Override
     public double maxValue() {
+        if (output == Output.SURFACE)
+            return settings.maxY();
         return output == Output.DEPTH ? 40.0 : (output == Output.FINAL || output == Output.INITIAL ? 64.0 : 2.0);
     }
 

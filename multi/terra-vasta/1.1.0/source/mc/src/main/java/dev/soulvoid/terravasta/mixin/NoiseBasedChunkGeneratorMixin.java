@@ -43,6 +43,10 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
  */
 @Mixin(NoiseBasedChunkGenerator.class)
 public abstract class NoiseBasedChunkGeneratorMixin {
+//#if MC >= 260200
+    private static final net.minecraft.world.level.chunk.Strategy<net.minecraft.world.level.block.state.BlockState> TERRAVASTA_STATES =
+        net.minecraft.world.level.chunk.Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
+//#endif
 
     @Shadow @Final private Holder<NoiseGeneratorSettings> settings;
     @Shadow @Final private Supplier<Aquifer.FluidPicker> globalFluidPicker;
@@ -89,8 +93,13 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         final TerrainModel model = TerraWorlds.model(random);
         if (model == null)
             return;
-        cir.setReturnValue(CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_noise",
-            () -> terravasta$fill(model, blender, random, structures, chunk)), Util.backgroundExecutor()));
+//#if MC >= 260200
+        cir.setReturnValue(CompletableFuture.supplyAsync(() -> terravasta$fill(model, blender, random, structures, chunk),
+            Util.backgroundExecutor().forName("wgen_fill_noise")));
+//#else
+//$$        cir.setReturnValue(CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_noise",
+//$$            () -> terravasta$fill(model, blender, random, structures, chunk)), Util.backgroundExecutor()));
+//#endif
     }
 
     private ChunkAccess terravasta$fill(final TerrainModel model, final Blender blender, final RandomState random,
@@ -184,7 +193,11 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             else
                 continue; // air
             final LevelChunkSection old = sections[i];
-            sections[i] = new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES),
+//#if MC >= 260200
+            sections[i] = new LevelChunkSection(new PalettedContainer<>(fill, TERRAVASTA_STATES),
+//#else
+//$$            sections[i] = new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES),
+//#endif
                 old.getBiomes());
         }
         return chunk;

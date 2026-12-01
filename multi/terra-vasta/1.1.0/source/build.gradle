@@ -68,7 +68,8 @@ ext.ppText = { String text, Map vars, String fileName ->
     if (!stack.isEmpty()) throw new GradleException("${fileName}: missing //#endif")
     def result = out.toString()
     if (fileName.endsWith('.java'))
-        rootProject.remapRules().each { r -> if ((vars.MC as int) >= r[0]) result = result.replaceAll(r[1], r[2]) }
+        // a negative version means "below": -260300 applies to targets older than 26.3
+        rootProject.remapRules().each { r -> def mc = vars.MC as int; if (r[0] >= 0 ? mc >= r[0] : mc < -r[0]) result = result.replaceAll(r[1], r[2]) }
     return result
 }
 

@@ -13,7 +13,7 @@ public interface PalettedContainerAccessor {
     @Accessor("threadingDetector")
     void terravasta$setThreadingDetector(ThreadingDetector detector);
 
-//#if MC >= 260300
+//#if MC >= 260200
     @Accessor("strategy")
     net.minecraft.world.level.chunk.Strategy terravasta$strategy();
 //#else

@@ -47,6 +47,17 @@ final class LegacySeedNoise {
         return v < (double) i ? i - 1 : i;
     }
 
+    /**
+     * Xoroshiro's nextDouble as Mojang's bytecode computes it (53 bits times a float constant widened to double).
+     * Forge and NeoForge 26.x recompile Minecraft from decompiled source, where the same line multiplies in float
+     * precision; doing it here keeps the seed (and so the world) identical on every loader.
+     */
+    private static double nextDouble(final RandomSource random) {
+        if (random instanceof net.minecraft.world.level.levelgen.XoroshiroRandomSource)
+            return (double) (random.nextLong() >>> 11) * (double) 1.110223E-16F;
+        return random.nextDouble();
+    }
+
     private static double lerp(final double d, final double a, final double b) {
         return a + d * (b - a);
     }
@@ -60,9 +71,9 @@ final class LegacySeedNoise {
         private final double xo, yo, zo;
 
         Improved(final RandomSource random) {
-            xo = random.nextDouble() * 256.0;
-            yo = random.nextDouble() * 256.0;
-            zo = random.nextDouble() * 256.0;
+            xo = nextDouble(random) * 256.0;
+            yo = nextDouble(random) * 256.0;
+            zo = nextDouble(random) * 256.0;
             for (int i = 0; i < 256; i++)
                 p[i] = (byte) i;
             for (int k = 0; k < 256; k++) {

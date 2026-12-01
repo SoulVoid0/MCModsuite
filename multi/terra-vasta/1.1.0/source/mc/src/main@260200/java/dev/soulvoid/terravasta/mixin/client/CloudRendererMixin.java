@@ -13,7 +13,11 @@ import dev.soulvoid.terravasta.client.TvRenderer;
 @Mixin(CloudRenderer.class)
 public abstract class CloudRendererMixin {
 
+//#if MC >= 260300
     @Inject(method = {"render(Lnet/minecraft/client/CloudStatus;Lcom/mojang/renderpearl/api/commands/RenderPass;)V", "renderOit"},
+//#else
+//$$    @Inject(method = "render",
+//#endif
         at = @At("HEAD"), cancellable = true)
     private void terravasta$clouds(final CallbackInfo ci) {
         if (TvRenderer.INSTANCE.cloudsActive())

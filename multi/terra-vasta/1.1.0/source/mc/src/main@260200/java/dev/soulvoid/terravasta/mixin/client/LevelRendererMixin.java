@@ -35,13 +35,17 @@ public abstract class LevelRendererMixin {
     @Unique private TvRenderer.Frame terravasta$frame;
 
     @ModifyArg(method = "render", at = @At(value = "INVOKE",
-        target = "Lnet/minecraft/client/renderer/LevelRenderer;addMainPass(Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;Z)V"),
+        target = "Lnet/minecraft/client/renderer/LevelRenderer;addMainPass"),
         index = 0)
     private FrameGraphBuilder terravasta$beforeMain(final FrameGraphBuilder graph) {
         final CameraRenderState c = levelRenderState.cameraRenderState;
         final Matrix4f proj = TvRenderer.levelProjection != null ? new Matrix4f(TvRenderer.levelProjection) : new Matrix4f(c.projectionMatrix);
         final TvRenderer.Frame f = new TvRenderer.Frame(c.pos, c.fogType != FogType.NONE, new Matrix4f(c.viewRotationMatrix), proj,
+//#if MC >= 260300
             levelRenderState.worldPartialTicks);
+//#else
+//$$            net.minecraft.client.Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false));
+//#endif
         terravasta$graph = graph;
         terravasta$frame = f;
         terravasta$pass(graph, "terravasta_sky", TvRenderer.AFTER_SKY, f);

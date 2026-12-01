@@ -30,7 +30,12 @@ public abstract class MinecraftServerMixin {
             return;
         data.setSpawn(LevelData.RespawnData.of(level.dimension(), pos, 0.0F, 0.0F));
         if (bonusChest)
-            level.registryAccess().lookup(Registries.FEATURE)
+            level.registryAccess().lookup(
+//#if MC >= 260300
+                Registries.FEATURE)
+//#else
+//$$                Registries.CONFIGURED_FEATURE)
+//#endif
                 .flatMap(r -> r.get(MiscOverworldFeatures.BONUS_CHEST))
                 .ifPresent(f -> f.value().place(level, level.getChunkSource().getGenerator(), level.getRandom(), pos));
         ci.cancel();

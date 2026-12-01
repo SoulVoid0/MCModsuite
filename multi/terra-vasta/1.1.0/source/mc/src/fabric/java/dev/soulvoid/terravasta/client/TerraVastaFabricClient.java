@@ -2,7 +2,7 @@ package dev.soulvoid.terravasta.client;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-//#if MC >= 260300
+//#if MC >= 260200
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 //#else
 //$$import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -18,7 +18,7 @@ public final class TerraVastaFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         TvClient.init();
-//#if MC >= 260300
+//#if MC >= 260200
         KeyMappingHelper.registerKeyMapping(TvClient.SPOOKY_KEY);
 //#else
 //$$        KeyBindingHelper.registerKeyBinding(TvClient.SPOOKY_KEY);

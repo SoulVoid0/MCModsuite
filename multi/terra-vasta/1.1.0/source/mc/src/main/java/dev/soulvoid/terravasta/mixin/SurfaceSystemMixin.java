@@ -29,11 +29,18 @@ public abstract class SurfaceSystemMixin {
     @Unique
     private static final int TERRAVASTA_SURFACE_DEPTH = 320;
 
-    @Redirect(method = "buildSurface(Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/biome/BiomeManager;Lnet/minecraft/core/Registry;ZLnet/minecraft/world/level/levelgen/WorldGenerationContext;Lnet/minecraft/world/level/chunk/ChunkAccess;Lnet/minecraft/world/level/levelgen/NoiseChunk;Lnet/minecraft/world/level/levelgen/SurfaceRules$RuleSource;)V",
+    @Redirect(method = "buildSurface",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/ChunkAccess;getMinBuildHeight()I"))
+//#if MC >= 260200
     private int terravasta$surfaceBottom(final ChunkAccess chunk, final RandomState random, final BiomeManager biomes,
-                                         final Registry<Biome> registry, final boolean legacy, final WorldGenerationContext ctx,
-                                         final ChunkAccess sameChunk, final NoiseChunk noise, final SurfaceRules.RuleSource rule) {
+                                         final boolean legacy, final WorldGenerationContext ctx, final ChunkAccess sameChunk,
+                                         final NoiseChunk noise, final SurfaceRules.RuleSource rule,
+                                         final java.util.Set<net.minecraft.core.Holder<Biome>> possible) {
+//#else
+//$$    private int terravasta$surfaceBottom(final ChunkAccess chunk, final RandomState random, final BiomeManager biomes,
+//$$                                         final Registry<Biome> registry, final boolean legacy, final WorldGenerationContext ctx,
+//$$                                         final ChunkAccess sameChunk, final NoiseChunk noise, final SurfaceRules.RuleSource rule) {
+//#endif
         final int min = chunk.getMinBuildHeight();
         if (TerraWorlds.model(random) == null)
             return min;
