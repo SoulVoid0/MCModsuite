@@ -5,8 +5,8 @@ uniform vec4 uWindF;     // ceil(ox) - ox, ... (fractions in [0,1))
 uniform vec2 uWeatherT;  // cloud threshold, rain threshold (> 2 = no rain)
 
 float tv_coverage(int x, int z) {
-    float big = tv_fbm(tv_sub(uWeatherSeed, 1), x - uWindI.x, uWindF.x, z - uWindI.y, uWindF.y, 6144, 3, 0.5);
-    float cells = tv_fbm(tv_sub(uWeatherSeed, 2), x - uWindI.z, uWindF.z, z - uWindI.w, uWindF.w, 1536, 3, 0.55);
+    float big = tv_fbm(tv_sub(uWeatherSeed, 1), x - uWindI.x, uWindF.x, z - uWindI.y, uWindF.y, 14336, 3, 0.5);
+    float cells = tv_fbm(tv_sub(uWeatherSeed, 2), x - uWindI.z, uWindF.z, z - uWindI.w, uWindF.w, 3584, 3, 0.55);
     return big * 0.75 + cells * 0.45;
 }
 float tv_cloud(float cov) {

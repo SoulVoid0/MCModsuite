@@ -19,6 +19,8 @@ public final class Targets {
     public int mainColorFbo;
     /** Clouds: main color + cloud distance, with its own depth buffer. */
     public int cloudFbo, cloudDist, cloudDepth;
+    /** Clouds at half resolution (colour with alpha + distance), upsampled onto the frame. */
+    public int halfW, halfH, cloudHalfFbo, cloudHalfColor, cloudHalfDist;
     /** Copy of the frame for the post pass. */
     public int copyFbo, copyColor;
 
@@ -42,12 +44,27 @@ public final class Targets {
 
         copyColor = tex(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, GL11.GL_LINEAR);
         copyFbo = fbo(copyColor, 0, 0);
+
+        halfW = Math.max(1, width / 2);
+        halfH = Math.max(1, height / 2);
+        cloudHalfColor = tex(GL30.GL_RGBA16F, GL11.GL_RGBA, GL11.GL_FLOAT, GL11.GL_LINEAR, halfW, halfH);
+        cloudHalfDist = tex(GL30.GL_R32F, GL30.GL_RED, GL11.GL_FLOAT, GL11.GL_NEAREST, halfW, halfH);
+        cloudHalfFbo = fbo(cloudHalfColor, cloudHalfDist, 0);
+    }
+
+    public void bindHalf(final int fbo) {
+        GlState.bindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
+        GlState.viewport(0, 0, halfW, halfH);
     }
 
     private int tex(final int internal, final int format, final int type, final int filter) {
+        return tex(internal, format, type, filter, width, height);
+    }
+
+    private int tex(final int internal, final int format, final int type, final int filter, final int w, final int h) {
         final int t = GlState.genTexture();
         GlState.bindTexture(t);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internal, width, height, 0, format, type, (java.nio.ByteBuffer) null);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internal, w, h, 0, format, type, (java.nio.ByteBuffer) null);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, filter);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
@@ -86,9 +103,9 @@ public final class Targets {
     public void delete() {
         if (width < 0)
             return;
-        for (final int f : new int[] {lodFbo, mainColorFbo, cloudFbo, copyFbo})
+        for (final int f : new int[] {lodFbo, mainColorFbo, cloudFbo, copyFbo, cloudHalfFbo})
             GlState.deleteFramebuffer(f);
-        for (final int t : new int[] {lodColor, lodDepth, cloudDist, cloudDepth, copyColor})
+        for (final int t : new int[] {lodColor, lodDepth, cloudDist, cloudDepth, copyColor, cloudHalfColor, cloudHalfDist})
             GlState.deleteTexture(t);
         width = height = -1;
     }

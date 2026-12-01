@@ -22,7 +22,7 @@ import dev.soulvoid.terravasta.core.terrain.TerrainSettings;
 public final class FarTerrain {
 
     public static final int BASE_CELL = 8;
-    public static final int MAX_RINGS = 8;
+    public static final int MAX_RINGS = 20;
 
     public int n = -1, tex, rings;
     public int heightArray, colorArray, genFbo;
@@ -141,11 +141,13 @@ public final class FarTerrain {
         }
     }
 
-    /** Instanced draw of every ring. */
-    public void draw(final Program lod, final double camX, final double camY, final double camZ, final float inner) {
+    /** Instanced draw of every ring: pass 0 = ground, pass 1 = water surfaces. */
+    public void draw(final Program lod, final FarBiomes biomes, final double camX, final double camY, final double camZ, final int pass) {
+        lod.i("uPass", pass).i("uTexN", tex);
         for (int L = rings - 1; L >= 0; L--) {
             final int c = cell[L];
-            lod.i("uRing", L).i("uN", n).f("uCellF", c)
+            biomes.ringUniforms(lod, L, camX, camZ, 7, 8);
+            lod.i("uRing", L).i("uN", n).f("uCellF", c).i2("uOriginW", originX[L], originZ[L])
                 .f3("uOriginRel", (float) (originX[L] - camX), (float) -camY, (float) (originZ[L] - camZ));
             if (L > 0) {
                 final int fx = originX[L - 1] + cell[L - 1], fz = originZ[L - 1] + cell[L - 1]; // finer ring cell-0 corner
@@ -154,8 +156,30 @@ public final class FarTerrain {
             } else {
                 lod.i4("uHole", 1, 1, 0, 0);
             }
-            lod.f("uInner", inner);
-            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, 30, n * n);
+            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, pass == 0 ? 30 : 6, n * n);
+        }
+    }
+
+    /** Far trees of the near rings (instances from FarBiomes). */
+    public void drawTrees(final Program tree, final FarBiomes biomes, final double camX, final double camY, final double camZ) {
+        tree.f("uCamYNeg", (float) -camY);
+        for (int L = Math.min(rings, FarBiomes.TREE_RINGS) - 1; L >= 0; L--) {
+            final int count = biomes.treeCount[L];
+            if (count <= 0)
+                continue;
+            final int c = cell[L];
+            tree.i("uRing", L).f("uCellF", c).i("uBoxes", L == 0 ? 3 : 2)
+                .f2("uTreeOrigin", (float) (biomes.treeOX[L] - camX), (float) (biomes.treeOZ[L] - camZ))
+                .f4("uDrawRect", (float) (originX[L] + c - camX), (float) (originZ[L] + c - camZ),
+                    (float) (originX[L] + (long) c * (n + 1) - camX), (float) (originZ[L] + (long) c * (n + 1) - camZ));
+            if (L > 0) {
+                final int f = cell[L - 1];
+                tree.f4("uFinerRect", (float) (originX[L - 1] + f - camX), (float) (originZ[L - 1] + f - camZ),
+                    (float) (originX[L - 1] + (long) f * (n + 1) - camX), (float) (originZ[L - 1] + (long) f * (n + 1) - camZ));
+            } else {
+                tree.f4("uFinerRect", 1f, 1f, 0f, 0f);
+            }
+            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, (L == 0 ? 3 : 2) * 30, count);
         }
     }
 

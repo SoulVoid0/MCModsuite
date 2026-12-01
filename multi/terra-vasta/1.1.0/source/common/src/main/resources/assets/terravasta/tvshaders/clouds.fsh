@@ -38,7 +38,7 @@ bool solid(int L, ivec3 v, vec2 dr) {
     float d = dr.x;
     if (d < 0.1) return false;
     float rain = dr.y;
-    float h = (40.0 + 620.0 * d * d + 380.0 * rain * d) / uVoxY;      // stack height in voxels
+    float h = (120.0 + 1500.0 * d * d + 900.0 * rain * d) / uVoxY;      // stack height in voxels
     float b = floor((1.0 - d) * 1.5 + 0.5) - floor(rain * 2.0);        // rain clouds hang lower
     float top = b + max(1.0, floor(h));
     if (float(v.y) < b || float(v.y) >= top) return false;
@@ -104,7 +104,7 @@ void main() {
         vec3 tDelta = cs * inv;
         // the face we entered through: the slab top/bottom when starting at the layer edge
         vec3 lastN = vec3(0.0, -float(stp.y), 0.0);
-        for (int k = 0; k < 220; k++) {
+        for (int k = 0; k < 300; k++) {
             steps++;
             if (c.x < 0 || c.z < 0 || c.x >= uCloudN || c.z >= uCloudN) break;
             if (c.y >= 0) {
@@ -134,12 +134,13 @@ void main() {
     float d = hitDR.x, rain = hitDR.y;
     // light: sun on the faces that see it, sky light from above, darker towards the bottom of tall/rainy clouds
     float ndl = max(dot(n, uSunDir), 0.0);
-    float height = clamp(hitF * uVoxY / (40.0 + 620.0 * d * d + 380.0 * rain * d), 0.0, 1.0);
-    float self = mix(0.55, 1.0, height) * (1.0 - rain * 0.45);
+    float height = clamp(hitF * uVoxY / (120.0 + 1500.0 * d * d + 900.0 * rain * d), 0.0, 1.0);
+    float self = mix(0.78, 1.0, height) * (1.0 - rain * 0.5);
     vec3 col = vec3(1.0) * (uAmbient * (1.05 + 0.35 * n.y) * self + uSunColor * ndl * mix(0.6, 1.0, height) * (1.0 - rain * 0.3));
-    if (n.y < -0.5) col *= 0.72;
+    if (n.y < -0.5) col *= mix(0.86, 0.6, rain);
     col = tv_haze(col, rel, rd);
     float fade = 1.0 - smoothstep(uMaxDist * 0.75, uMaxDist, t);
-    oColor = vec4(col, 0.97 * fade);
+    float alpha = 0.97 * fade;
+    oColor = vec4(col * alpha, alpha); // premultiplied: the half-res target is filtered when scaled up
     oDist = t;
 }

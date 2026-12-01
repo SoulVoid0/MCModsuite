@@ -1,0 +1,469 @@
+package dev.soulvoid.terravasta.client;
+
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.nio.ShortBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.system.MemoryUtil;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
+
+import dev.soulvoid.terravasta.TerraVasta;
+import dev.soulvoid.terravasta.client.gl.GlState;
+import dev.soulvoid.terravasta.client.gl.Program;
+import dev.soulvoid.terravasta.core.terrain.Column;
+import dev.soulvoid.terravasta.core.terrain.TerrainModel;
+
+/**
+ * The real biomes under the far terrain, and the trees in them. For every far-terrain ring a background thread asks
+ * the world's own biome source (so any mod's biomes, TerraBlender regions included) which biome is at each cell,
+ * then scatters that biome's trees over the cells: several small trees per cell close by, one clump per cell further
+ * out, colour only beyond that. The render thread uploads the results: a biome index per ring cell, a palette of biome
+ * colours, and a list of tree instances per near ring.
+ *
+ * Works when the world runs in this game (singleplayer / LAN host); on a remote server the far terrain keeps its
+ * climate colours.
+ */
+public final class FarBiomes {
+
+    public static final int MAX_BIOMES = 1024, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 128;
+    public static final int TREE_CAP = TREE_W * TREE_H / 2;
+    private static final int[] CAP_PER_CELL = {3, 2, 1, 1};
+    public static final int UNKNOWN = 0xFFFF;
+
+    /** Biome at a block, from the world's biome source. */
+    public interface Sampler {
+        Holder<Biome> at(int x, int y, int z);
+    }
+
+    private record Request(int ring, int ox, int oz, int cell, int tex, int stamp) {}
+
+    private record Result(int ring, int ox, int oz, int cell, int tex, short[] ids, float[] trees, int count, int stamp) {}
+
+    private final Map<Holder<Biome>, Integer> ids = new ConcurrentHashMap<>();
+    private final List<BiomeLook> looks = new ArrayList<>(); // guarded by itself
+    private final AtomicInteger stamp = new AtomicInteger();
+    private final Request[] pending = new Request[FarTerrain.MAX_RINGS];
+    private final ConcurrentLinkedQueue<Result> done = new ConcurrentLinkedQueue<>();
+    private volatile Thread worker;
+    private volatile boolean stop;
+    private volatile Sampler sampler;
+    private volatile TerrainModel model;
+    private ResourceKey<Level> dimension;
+
+    // render thread state
+    public int biomeTex, paletteTex, treeTex;
+    private int texSize = -1, layers;
+    private int paletteUploaded;
+    public final int[] biomeOX = new int[FarTerrain.MAX_RINGS], biomeOZ = new int[FarTerrain.MAX_RINGS];
+    public final boolean[] biomeOk = new boolean[FarTerrain.MAX_RINGS];
+    public final int[] treeOX = new int[TREE_RINGS], treeOZ = new int[TREE_RINGS], treeCount = new int[TREE_RINGS];
+    private final int[] wantOX = new int[FarTerrain.MAX_RINGS], wantOZ = new int[FarTerrain.MAX_RINGS], wantCell = new int[FarTerrain.MAX_RINGS];
+
+    /** Whether biome data can exist at all (integrated server running this dimension). */
+    public boolean active() {
+        return sampler != null;
+    }
+
+    /** Called each frame before drawing: binds to the current world, uploads finished work. */
+    public void frame(final TerrainModel m, final ResourceKey<Level> dim, final int tex, final int rings) {
+        if (m != model || dim != dimension || sampler == null) {
+            final Sampler s = samplerFor(dim);
+            if (s != sampler || m != model || dim != dimension) {
+                reset();
+                model = m;
+                dimension = dim;
+                sampler = s;
+            }
+        }
+        if (sampler == null)
+            return;
+        ensureTextures(tex, rings);
+        if (worker == null)
+            startWorker();
+        Result r;
+        int uploads = 0;
+        while (uploads < 2 && (r = done.poll()) != null) {
+            upload(r);
+            uploads++;
+        }
+        uploadPalette();
+    }
+
+    /** The far terrain moved ring {@code L}: compute biomes for its new placement. */
+    public void request(final int L, final int ox, final int oz, final int cell) {
+        if (sampler == null || L >= FarTerrain.MAX_RINGS)
+            return;
+        if (wantOX[L] == ox && wantOZ[L] == oz && wantCell[L] == cell && (biomeOk[L] || pending[L] != null))
+            return;
+        wantOX[L] = ox;
+        wantOZ[L] = oz;
+        wantCell[L] = cell;
+        synchronized (pending) {
+            pending[L] = new Request(L, ox, oz, cell, texSize, stamp.get());
+            pending.notifyAll();
+        }
+    }
+
+    private static Sampler samplerFor(final ResourceKey<Level> dim) {
+        try {
+            final Minecraft mc = Minecraft.getInstance();
+            final net.minecraft.server.MinecraftServer srv = mc.getSingleplayerServer();
+            if (srv == null || dim == null)
+                return null;
+            final net.minecraft.server.level.ServerLevel lvl = srv.getLevel(dim);
+            if (lvl == null)
+                return null;
+//#if MC >= 11900 && MC < 260300
+            final net.minecraft.world.level.biome.BiomeSource bs = lvl.getChunkSource().getGenerator().getBiomeSource();
+            final net.minecraft.world.level.biome.Climate.Sampler cs = lvl.getChunkSource().randomState().sampler();
+            return (x, y, z) -> bs.getNoiseBiome(x >> 2, y >> 2, z >> 2, cs);
+//#else
+//$$            return null;
+//#endif
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void reset() {
+        stamp.incrementAndGet();
+        synchronized (pending) {
+            java.util.Arrays.fill(pending, null);
+        }
+        done.clear();
+        java.util.Arrays.fill(biomeOk, false);
+        java.util.Arrays.fill(treeCount, 0);
+        java.util.Arrays.fill(wantCell, 0);
+        ids.clear();
+        synchronized (looks) {
+            looks.clear();
+        }
+        paletteUploaded = 0;
+        BlockLook.clear();
+    }
+
+    private void startWorker() {
+        stop = false;
+        worker = new Thread(this::run, "Terra Vasta far biomes");
+        worker.setDaemon(true);
+        worker.setPriority(Thread.MIN_PRIORITY + 1);
+        worker.start();
+    }
+
+    public void shutdown() {
+        stop = true;
+        synchronized (pending) {
+            pending.notifyAll();
+        }
+        worker = null;
+        reset();
+        sampler = null;
+        model = null;
+        dimension = null;
+    }
+
+    private void run() {
+        final Thread self = Thread.currentThread();
+        while (!stop && worker == self) {
+            Request req = null;
+            synchronized (pending) {
+                for (int L = 0; L < pending.length && req == null; L++)
+                    if (pending[L] != null) {
+                        req = pending[L];
+                        pending[L] = null;
+                    }
+                if (req == null) {
+                    try {
+                        pending.wait(500);
+                    } catch (final InterruptedException e) {
+                        return;
+                    }
+                    continue;
+                }
+            }
+            try {
+                final Result r = compute(req);
+                if (r != null && r.stamp == stamp.get())
+                    done.add(r);
+            } catch (final RuntimeException e) {
+                TerraVasta.LOGGER.warn("[Terra Vasta] far biome sampling failed: {}", e.toString());
+                try {
+                    Thread.sleep(2000);
+                } catch (final InterruptedException ie) {
+                    return;
+                }
+            }
+        }
+    }
+
+    private int idOf(final Holder<Biome> h) {
+        final Integer known = ids.get(h);
+        if (known != null)
+            return known;
+        synchronized (looks) {
+            final Integer again = ids.get(h);
+            if (again != null)
+                return again;
+            if (looks.size() >= MAX_BIOMES)
+                return UNKNOWN;
+            BiomeLook look;
+            try {
+                look = BiomeLook.of(h);
+            } catch (final RuntimeException e) {
+                return UNKNOWN;
+            }
+            final int id = looks.size();
+            looks.add(look);
+            ids.put(h, id);
+            return id;
+        }
+    }
+
+    private BiomeLook look(final int id) {
+        synchronized (looks) {
+            return id < looks.size() ? looks.get(id) : null;
+        }
+    }
+
+    private Result compute(final Request q) {
+        final Sampler s = sampler;
+        final TerrainModel m = model;
+        if (s == null || m == null || q.tex <= 0)
+            return null;
+        final int tex = q.tex, cell = q.cell;
+        final short[] out = new short[tex * tex];
+        final float[] h = new float[tex * tex];
+        final int sea = m.settings.seaLevel();
+        for (int j = 0; j < tex; j++) {
+            if (stop || q.stamp != stamp.get())
+                return null;
+            for (int i = 0; i < tex; i++) {
+                final int x = q.ox + i * cell + cell / 2, z = q.oz + j * cell + cell / 2;
+                final Column c = m.column(x, z);
+                h[j * tex + i] = c.height;
+                final int y = (int) Math.floor(Math.max(c.height, sea - 40));
+                out[j * tex + i] = (short) idOf(s.at(x, y, z));
+            }
+        }
+        float[] trees = null;
+        int count = 0;
+        if (q.ring < TREE_RINGS) {
+            final int cap = CAP_PER_CELL[q.ring];
+            trees = new float[Math.min(TREE_CAP, (tex - 2) * (tex - 2) * cap) * 8];
+            final int maxTrees = trees.length / 8;
+            outer:
+            for (int j = 1; j < tex - 1; j++)
+                for (int i = 1; i < tex - 1; i++) {
+                    final int t = j * tex + i;
+                    final int id = out[t] & 0xFFFF;
+                    if (id == UNKNOWN)
+                        continue;
+                    final BiomeLook b = look(id);
+                    if (b == null || b.perChunk <= 0.0)
+                        continue;
+                    final float ht = h[t];
+                    if (ht < sea + 0.5f)
+                        continue;
+                    final float slope = Math.max(Math.abs(h[t + 1] - h[t - 1]), Math.abs(h[t + tex] - h[t - tex])) / (2f * cell);
+                    if (slope > 1.4f)
+                        continue;
+                    final double expected = b.perChunk * cell * cell / 256.0;
+                    final int wx = q.ox + i * cell, wz = q.oz + j * cell; // world min corner of this cell
+                    final int hh = hash(wx, wz, cell);
+                    int k = expected >= cap ? cap : (int) expected + ((hh & 1023) / 1024.0 < expected - Math.floor(expected) ? 1 : 0);
+                    final float scale = (float) Math.max(1.0, expected / cap);
+                    final float top = (float) Math.floor(ht + 0.5);
+                    for (int n = 0; n < k; n++) {
+                        if (count >= maxTrees)
+                            break outer;
+                        final int r = hash(wx + n * 7919, wz - n * 104729, cell + n);
+                        final float u = 0.12f + 0.76f * ((r & 1023) / 1023f), v = 0.12f + 0.76f * (((r >>> 10) & 1023) / 1023f);
+                        // tree kind by weight
+                        double pick = ((r >>> 20) & 1023) / 1024.0 * b.perChunk;
+                        int slot = 0;
+                        for (; slot < b.trees.size() - 1; slot++) {
+                            pick -= b.trees.get(slot).perChunk();
+                            if (pick < 0)
+                                break;
+                        }
+                        final int o = count * 8;
+                        trees[o] = (i + u) * cell;
+                        trees[o + 1] = top + 1f;
+                        trees[o + 2] = (j + v) * cell;
+                        trees[o + 3] = scale;
+                        trees[o + 4] = id;
+                        trees[o + 5] = slot;
+                        trees[o + 6] = 0.8f + 0.4f * (((r >>> 5) & 255) / 255f);
+                        trees[o + 7] = (r >>> 13) & 255;
+                        count++;
+                    }
+                }
+        }
+        return new Result(q.ring, q.ox, q.oz, cell, tex, out, trees, count, q.stamp);
+    }
+
+    private static int hash(final int x, final int z, final int c) {
+        int h = x * 0x27d4eb2d ^ z * 0x165667b1 ^ c * 0x9e3779b9;
+        h ^= h >>> 15;
+        h *= 0x85ebca6b;
+        h ^= h >>> 13;
+        h *= 0xc2b2ae35;
+        return h ^ (h >>> 16);
+    }
+
+    // ---------------------------------------------------------------- GL
+
+    private void ensureTextures(final int tex, final int rings) {
+        if (tex == texSize && rings == layers && biomeTex != 0)
+            return;
+        free();
+        texSize = tex;
+        layers = rings;
+        biomeTex = GL11.glGenTextures();
+        GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, biomeTex);
+        GL12.glTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, GL30.GL_R16UI, tex, tex, rings, 0, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_SHORT,
+            (ByteBuffer) null);
+        nearest(GL30.GL_TEXTURE_2D_ARRAY);
+        treeTex = GL11.glGenTextures();
+        GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, treeTex);
+        GL12.glTexImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, GL30.GL_RGBA32F, TREE_W, TREE_H, TREE_RINGS, 0, GL11.GL_RGBA, GL11.GL_FLOAT,
+            (ByteBuffer) null);
+        nearest(GL30.GL_TEXTURE_2D_ARRAY);
+        GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, 0);
+        paletteTex = GL11.glGenTextures();
+        GlState.bindTexture(paletteTex);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA32F, MAX_BIOMES, ROWS, 0, GL11.GL_RGBA, GL11.GL_FLOAT, (ByteBuffer) null);
+        nearest(GL11.GL_TEXTURE_2D);
+        paletteUploaded = 0;
+        java.util.Arrays.fill(biomeOk, false);
+        java.util.Arrays.fill(treeCount, 0);
+        java.util.Arrays.fill(wantCell, 0);
+        synchronized (pending) {
+            java.util.Arrays.fill(pending, null);
+        }
+        stamp.incrementAndGet();
+        done.clear();
+    }
+
+    private static void nearest(final int target) {
+        GL11.glTexParameteri(target, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(target, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(target, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(target, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+    }
+
+    private void upload(final Result r) {
+        if (r.tex != texSize || r.ring >= layers || r.stamp != stamp.get())
+            return;
+        final ShortBuffer sb = MemoryUtil.memAllocShort(r.ids.length);
+        try {
+            sb.put(r.ids).flip();
+            GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, biomeTex);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 2);
+            GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, r.ring, r.tex, r.tex, 1, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_SHORT, sb);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
+        } finally {
+            MemoryUtil.memFree(sb);
+        }
+        biomeOX[r.ring] = r.ox;
+        biomeOZ[r.ring] = r.oz;
+        biomeOk[r.ring] = true;
+        if (r.trees != null && r.ring < TREE_RINGS) {
+            final int texels = r.count * 2;
+            final int rows = (texels + TREE_W - 1) / TREE_W;
+            if (rows > 0) {
+                final FloatBuffer fb = MemoryUtil.memAllocFloat(rows * TREE_W * 4);
+                try {
+                    fb.put(r.trees, 0, r.count * 8);
+                    while (fb.position() < rows * TREE_W * 4)
+                        fb.put(0f);
+                    fb.flip();
+                    GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, treeTex);
+                    GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, r.ring, TREE_W, rows, 1, GL11.GL_RGBA, GL11.GL_FLOAT, fb);
+                } finally {
+                    MemoryUtil.memFree(fb);
+                }
+            }
+            treeOX[r.ring] = r.ox;
+            treeOZ[r.ring] = r.oz;
+            treeCount[r.ring] = r.count;
+        }
+        GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, 0);
+    }
+
+    private void uploadPalette() {
+        final List<BiomeLook> fresh;
+        synchronized (looks) {
+            if (paletteUploaded >= looks.size())
+                return;
+            fresh = new ArrayList<>(looks.subList(paletteUploaded, looks.size()));
+        }
+        final int first = paletteUploaded, n = fresh.size();
+        final FloatBuffer fb = MemoryUtil.memAllocFloat(n * ROWS * 4);
+        try {
+            for (int row = 0; row < ROWS; row++)
+                for (final BiomeLook b : fresh)
+                    putRow(fb, b, row);
+            fb.flip();
+            GlState.bindTexture(paletteTex);
+            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, first, 0, n, ROWS, GL11.GL_RGBA, GL11.GL_FLOAT, fb);
+        } finally {
+            MemoryUtil.memFree(fb);
+        }
+        paletteUploaded = first + n;
+    }
+
+    private static void putRow(final FloatBuffer fb, final BiomeLook b, final int row) {
+        int rgb;
+        float a;
+        switch (row) {
+            case 0 -> { rgb = BlockLook.color(b.top, true, b.grass, b.foliage); a = b.temperature; }
+            case 1 -> { rgb = BlockLook.color(b.floor, true, b.grass, b.foliage); a = b.canopy(); }
+            case 2 -> { rgb = b.water; a = b.precipitation ? 1f : 0f; }
+            default -> {
+                final int slot = (row - 3) / 2;
+                final boolean leaves = ((row - 3) & 1) == 0;
+                if (slot < b.trees.size()) {
+                    final BiomeLook.Tree t = b.trees.get(slot);
+                    rgb = leaves ? BlockLook.color(t.leaves(), true, b.grass, b.foliage) : BlockLook.color(t.log(), false, b.grass, b.foliage);
+                    a = leaves ? t.height() : t.radius() + 100f * t.shape();
+                } else {
+                    rgb = 0x406020;
+                    a = leaves ? 6f : 2f;
+                }
+            }
+        }
+        fb.put(((rgb >> 16) & 255) / 255f).put(((rgb >> 8) & 255) / 255f).put((rgb & 255) / 255f).put(a);
+    }
+
+    /** Uniforms for lod.vsh's biome lookup of ring L. */
+    public void ringUniforms(final Program p, final int L, final double camX, final double camZ, final int biomeUnit, final int paletteUnit) {
+        final boolean ok = sampler != null && L < layers && biomeOk[L];
+        p.i("uBiomeOk", ok ? 1 : 0).i("uBiomes", biomeUnit).i("uPalette", paletteUnit);
+        p.f2("uBiomeOrigin", (float) (biomeOX[L] - camX), (float) (biomeOZ[L] - camZ));
+    }
+
+    public void free() {
+        if (biomeTex != 0) {
+            GL11.glDeleteTextures(biomeTex);
+            GL11.glDeleteTextures(treeTex);
+            GL11.glDeleteTextures(paletteTex);
+        }
+        biomeTex = treeTex = paletteTex = 0;
+        texSize = -1;
+    }
+}

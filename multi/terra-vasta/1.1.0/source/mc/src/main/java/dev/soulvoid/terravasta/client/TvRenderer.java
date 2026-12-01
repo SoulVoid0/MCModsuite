@@ -36,7 +36,8 @@ public final class TvRenderer {
     private final Atmosphere atmo = new Atmosphere();
     private final Clouds cloudGrid = new Clouds();
     private final ChunkMask mask = new ChunkMask();
-    private Program sky, lod, composite, clouds, post;
+    private final FarBiomes biomes = new FarBiomes();
+    private Program sky, lod, tree, composite, clouds, cloudUp, post;
     private boolean broken;
 
     // per frame
@@ -112,8 +113,10 @@ public final class TvRenderer {
             return;
         sky = new Program("sky", "fullscreen.vsh", "sky.fsh");
         lod = new Program("lod", "lod.vsh", "lod.fsh");
+        tree = new Program("tree", "tree.vsh", "lod.fsh");
         composite = new Program("composite", "fullscreen.vsh", "composite.fsh");
         clouds = new Program("clouds", "fullscreen.vsh", "clouds.fsh");
+        cloudUp = new Program("cloudup", "fullscreen.vsh", "cloudup.fsh");
         post = new Program("post", "fullscreen.vsh", "post.fsh");
     }
 
@@ -148,8 +151,7 @@ public final class TvRenderer {
 
         final int distance = Config.get(Config.LOD_DISTANCE, 65536);
         lodFar = distance * 1.6f + 4000f;
-        final float m00 = proj.m00(), m11 = proj.m11();
-        lodProj = new Matrix4f().perspective((float) (2.0 * Math.atan(1.0 / m11)), m11 / m00, 8f, lodFar, zeroToOne);
+        lodProj = lodProjection(proj, lodFar, zeroToOne);
 
         // clear our LOD target (depth 1 = nothing) so later passes can always sample it
         targets.bind(targets.lodFbo);
@@ -175,7 +177,10 @@ public final class TvRenderer {
         final boolean lodOn = Config.get(Config.LOD_ENABLED, true) && model != null && (!pack || Config.get(Config.LOD_WITH_SHADERPACK, false));
         if (lodOn) {
             far.configure(model, Config.get(Config.LOD_DETAIL, 128), distance);
-            far.update(camX, camZ, far.ready() ? 2 : FarTerrain.MAX_RINGS);
+            far.update(camX, camZ, far.ready() ? 1 : FarTerrain.MAX_RINGS);
+            biomes.frame(model, level.dimension(), far.tex, far.rings);
+            for (int L = 0; L < far.rings; L++)
+                biomes.request(L, far.originX[L], far.originZ[L], far.cell[L]);
             targets.bind(targets.lodFbo);
             GlState.depthTest(true);
             GlState.depthFunc(GL11.GL_LESS);
@@ -194,7 +199,26 @@ public final class TvRenderer {
             mask.update(mc, level, camX, camZ);
             Gl.bind2D(6, mask.texture());
             lod.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
-            far.draw(lod, camX, camY, camZ, 0f);
+            Gl.bindArray(7, biomes.biomeTex);
+            Gl.bind2D(8, biomes.paletteTex);
+            lod.i("uTreeRings", biomes.active() && Config.get(Config.LOD_TREES, true) ? FarBiomes.TREE_RINGS : 0);
+            far.draw(lod, biomes, camX, camY, camZ, 0);
+            if (biomes.active() && Config.get(Config.LOD_TREES, true)) {
+                tree.use();
+                commonUniforms(tree);
+                far.ringUniforms(tree, camX, camZ, 4);
+                Gl.bindArray(9, biomes.treeTex);
+                tree.i("uTrees", 9).i("uPalette", 8).i("uMask", 6)
+                    .f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
+                tree.m4("uProj", lodProj).m4("uView", view).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
+                far.drawTrees(tree, biomes, camX, camY, camZ);
+                lod.use();
+            }
+            // water surfaces over the sea floor
+            GlState.blend(true);
+            GlState.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            far.draw(lod, biomes, camX, camY, camZ, 1);
+            GlState.blend(false);
             GlState.cull(true);
             // put it under the vanilla terrain
             targets.bind(targets.mainColorFbo);
@@ -209,8 +233,26 @@ public final class TvRenderer {
         finish(main);
     }
 
+    /**
+     * Our far-plane projection with the same view bobbing / hurt tilt as vanilla's. Vanilla's projection is
+     * P * B (P a plain perspective, B the bobbing rotation + translation), so B's rows come straight out of it:
+     * row 0 = proj row 0 / P.m00, row 1 = proj row 1 / P.m11, row 2 = -proj row 3; P.m00 and P.m11 are the
+     * lengths of those rows because B's rotation rows are unit vectors.
+     */
+    static Matrix4f lodProjection(final Matrix4f proj, final float far, final boolean zeroToOne) {
+        final float m00 = (float) Math.sqrt(proj.m00() * proj.m00() + proj.m10() * proj.m10() + proj.m20() * proj.m20());
+        final float m11 = (float) Math.sqrt(proj.m01() * proj.m01() + proj.m11() * proj.m11() + proj.m21() * proj.m21());
+        final Matrix4f bob = new Matrix4f(
+            proj.m00() / m00, proj.m01() / m11, -proj.m03(), 0f,
+            proj.m10() / m00, proj.m11() / m11, -proj.m13(), 0f,
+            proj.m20() / m00, proj.m21() / m11, -proj.m23(), 0f,
+            proj.m30() / m00, proj.m31() / m11, -proj.m33(), 1f);
+        return new Matrix4f().perspective((float) (2.0 * Math.atan(1.0 / m11)), m11 / m00, 8f, far, zeroToOne).mul(bob);
+    }
+
     private void commonUniforms(final Program p) {
         p.f("uCamY", (float) camY);
+        p.f("uTopY", model != null ? model.settings.seaLevel() + model.settings.mountainHeight() * 1.25f + 400f : 2100f);
         p.f2("uDepthMode", GlState.reversedDepth() ? 1f : 0f, zeroToOne ? 1f : 0f);
         p.f3("uSunDir", atmo.light.x, atmo.light.y, atmo.light.z);
         p.f3("uSunColor", atmo.sunColor.x, atmo.sunColor.y, atmo.sunColor.z);
@@ -234,13 +276,13 @@ public final class TvRenderer {
         final float thunderG = dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(level);
         cloudGrid.update(f, level.getGameTime(), pt, rainG, thunderG, local && Config.showers(), camX, camZ);
 
-        targets.bind(targets.cloudFbo);
+        // clouds march at half resolution (the most expensive pass), then get scaled up onto the frame
+        targets.bindHalf(targets.cloudHalfFbo);
+        GL30.glClearBufferfv(GL11.GL_COLOR, 0, new float[] {0f, 0f, 0f, 0f});
         GL30.glClearBufferfv(GL11.GL_COLOR, 1, new float[] {0f, 0f, 0f, 0f});
         GlState.depthTest(false);
         GlState.depthMask(false);
-        GlState.blend(true);
-        GlState.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
-        GlState.blendIndexed(1, false);
+        GlState.blend(false);
         clouds.use();
         commonUniforms(clouds);
         cloudGrid.gridUniforms(clouds, 4, camX, camZ);
@@ -255,7 +297,13 @@ public final class TvRenderer {
             .f("uMaxDist", maxDist)
             .ui("uVoxSeed", f.seed() * 31 + 7);
         Gl.fullscreen();
-        GlState.blendIndexed(1, true);
+        targets.bind(targets.mainColorFbo);
+        GlState.blend(true);
+        GlState.blendFuncSeparate(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
+        cloudUp.use();
+        Gl.bind2D(0, targets.cloudHalfColor);
+        cloudUp.i("uSrc", 0);
+        Gl.fullscreen();
         GlState.blend(false);
         GlState.depthMask(true);
         GlState.depthTest(true);
@@ -270,7 +318,7 @@ public final class TvRenderer {
         final RenderTarget main = ClientMc.mainTarget();
         GlState.scissorOff();
         if (!cloudsDrawn) {
-            targets.bind(targets.cloudFbo);
+            targets.bindHalf(targets.cloudHalfFbo);
             GL30.glClearBufferfv(GL11.GL_COLOR, 1, new float[] {0f, 0f, 0f, 0f});
         }
         targets.copyMainColor(main);
@@ -281,7 +329,7 @@ public final class TvRenderer {
         Gl.bind2D(0, targets.copyColor);
         Gl.bind2D(1, GlState.depthId(main));
         Gl.bind2D(2, targets.lodDepth);
-        Gl.bind2D(3, targets.cloudDist);
+        Gl.bind2D(3, targets.cloudHalfDist);
         Gl.bindArray(4, far.n > 0 ? far.heightArray : 0);
         post.i("uScene", 0).i("uSceneDepth", 1).i("uLodDepthTex", 2).i("uCloudDist", 3);
         far.ringUniforms(post, camX, camZ, 4);
@@ -319,6 +367,7 @@ public final class TvRenderer {
 
     public void reset() {
         far.invalidate();
+        biomes.shutdown();
     }
 
     @SuppressWarnings("unused")

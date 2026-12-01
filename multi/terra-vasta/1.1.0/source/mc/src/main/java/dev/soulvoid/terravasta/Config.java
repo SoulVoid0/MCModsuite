@@ -126,8 +126,10 @@ public final class Config {
         "Preselect Terra Vasta as the world type on the Create New World screen (one click on World Type goes to Default).");
     public static final Bool LOD_ENABLED = new Bool(CLIENT, "farTerrain.enabled", true,
         "Draw the far terrain of Terra Vasta worlds from the seed, computed on the GPU.");
-    public static final Int LOD_DISTANCE = new Int(CLIENT, "farTerrain.distanceBlocks", 65536, 2048, 262144,
-        "How far the far terrain reaches (blocks from you).");
+    public static final Int LOD_DISTANCE = new Int(CLIENT, "farTerrain.distanceBlocks", 65536, 2048, 30000000,
+        "How far the far terrain reaches (blocks from you). Up to 30000000 shows the whole world.");
+    public static final Bool LOD_TREES = new Bool(CLIENT, "farTerrain.trees", true,
+        "Trees and biome colours in the far terrain, read from the world's real biomes (singleplayer / LAN host).");
     public static final Int LOD_DETAIL = new Int(CLIENT, "farTerrain.ringResolution", 128, 64, 256,
         "Cells per side of each detail ring (more = finer far terrain, more GPU work).");
     public static final Bool LOD_WITH_SHADERPACK = new Bool(CLIENT, "farTerrain.drawWithShaderpack", false,

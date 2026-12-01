@@ -216,7 +216,7 @@ public final class AutoTestClient {
             final double fps = frames == 0 ? 0 : frames / (frameNanos / 1e9);
             LOG.info("[TV auto] scene {}: {} fps over {} frames", s.name, String.format("%.1f", fps), frames);
             PENDING.add(() -> shot(s.name));
-            if (scene == 0)
+            if (scene == 0 || scene == 6)
                 PENDING.add(() -> gpuCheck(m));
         }
         if (sceneTick == 430) {
@@ -248,6 +248,8 @@ public final class AutoTestClient {
         SCENES.add(new Scene("04_high_overview", "time set 4000", new int[] {peak[0], peak[1] + 6000}, 180f, 25f, 6000, false));
         SCENES.add(new Scene("05_storm_clouds", "weather thunder", new int[] {peak[0] + 3000, peak[1] + 3000}, 0f, -12f, 500, false));
         SCENES.add(new Scene("06_spooky", "weather clear", new int[] {peak[0] - 2500, peak[1] - 2500}, -45f, 8f, 250, true));
+        // near the edge of the world (the border sits at +-8.38M): terrain, far terrain and GPU/CPU agreement still exact
+        SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {8_200_000, 8_200_000}, 45f, 12f, 220, false));
     }
 
     private static void startScene(final Scene s) {

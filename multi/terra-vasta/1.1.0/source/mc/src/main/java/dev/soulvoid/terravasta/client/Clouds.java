@@ -21,7 +21,7 @@ public final class Clouds {
     public static final int N = 256;
     public static final int[] CELL = {32, 128, 512};
     public static final float VOXEL_Y = 32f;
-    public static final float MAX_TOP = 40f + 620f + 380f + 32f;
+    public static final float MAX_TOP = 120f + 1500f + 900f + 32f;
 
     private int tex = -1, fbo;
     private Program gen;

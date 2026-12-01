@@ -32,8 +32,8 @@ public final class WeatherField {
     /** Raw coverage around [-1, 1] at block (x, z) and game time. */
     public float coverage(final int x, final int z, final long gameTime) {
         final double ox = windX * gameTime, oz = windZ * gameTime;
-        final float big = fbmShifted(sub(s, 1), x, z, ox, oz, 6144, 3, 0.5f);
-        final float cells = fbmShifted(sub(s, 2), x, z, ox * 1.6, oz * 1.6, 1536, 3, 0.55f);
+        final float big = fbmShifted(sub(s, 1), x, z, ox, oz, 14336, 3, 0.5f);
+        final float cells = fbmShifted(sub(s, 2), x, z, ox * 1.6, oz * 1.6, 3584, 3, 0.55f);
         return big * 0.75f + cells * 0.45f;
     }
 
@@ -47,7 +47,7 @@ public final class WeatherField {
 
     /** Coverage threshold for the current global weather: lower = more clouds. */
     public static float cloudThreshold(final float rain, final float thunder) {
-        return lerp(lerp(0.30f, -0.05f, rain), -0.25f, thunder);
+        return lerp(lerp(0.02f, -0.18f, rain), -0.32f, thunder);
     }
 
     /** Coverage above which rain falls. clear weather still has a few showers when {@code showers} is set. */
