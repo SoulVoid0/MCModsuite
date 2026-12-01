@@ -34,10 +34,16 @@
   ],
   "client": [
     "client.LevelRendererMixin",
-    "client.ShaderInstanceAccessor",
     "client.FogRendererMixin",
-    "client.WorldCreationUiStateMixin",
-    "client.ViewAreaMixin"
+//#if MC >= 260300
+    "client.GameRendererMixin",
+    "client.ClientLevelMixin",
+    "client.CloudRendererMixin",
+//#else
+    "client.ShaderInstanceAccessor",
+    "client.ViewAreaMixin",
+//#endif
+    "client.WorldCreationUiStateMixin"
   ],
   "injectors": {
     "defaultRequire": 1

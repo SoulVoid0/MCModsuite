@@ -22,8 +22,13 @@ import dev.soulvoid.terravasta.TallWorlds;
 @Mixin(BlockPos.class)
 public abstract class BlockPosMixin {
 
-    @Shadow @Final @Mutable private static int PACKED_X_LENGTH;
-    @Shadow @Final @Mutable private static int PACKED_Z_LENGTH;
+//#if MC >= 260300
+    @Shadow @Final @Mutable public static int PACKED_HORIZONTAL_LENGTH;
+    @Shadow @Final @Mutable public static int MAX_HORIZONTAL_COORDINATE;
+//#else
+//$$    @Shadow @Final @Mutable private static int PACKED_X_LENGTH;
+//$$    @Shadow @Final @Mutable private static int PACKED_Z_LENGTH;
+//#endif
     @Shadow @Final @Mutable public static int PACKED_Y_LENGTH;
     @Shadow @Final @Mutable private static long PACKED_X_MASK;
     @Shadow @Final @Mutable private static long PACKED_Y_MASK;
@@ -33,8 +38,14 @@ public abstract class BlockPosMixin {
 
     @Inject(method = "<clinit>", at = @At("TAIL"))
     private static void terravasta$repack(final CallbackInfo ci) {
-        PACKED_X_LENGTH = TallWorlds.XZ_BITS;
-        PACKED_Z_LENGTH = TallWorlds.XZ_BITS;
+//#if MC >= 260300
+        final int PACKED_X_LENGTH = TallWorlds.XZ_BITS, PACKED_Z_LENGTH = TallWorlds.XZ_BITS;
+        PACKED_HORIZONTAL_LENGTH = TallWorlds.XZ_BITS;
+        MAX_HORIZONTAL_COORDINATE = (1 << TallWorlds.XZ_BITS) / 2 - 1;
+//#else
+//$$        PACKED_X_LENGTH = TallWorlds.XZ_BITS;
+//$$        PACKED_Z_LENGTH = TallWorlds.XZ_BITS;
+//#endif
         PACKED_Y_LENGTH = 64 - 2 * TallWorlds.XZ_BITS;
         PACKED_X_MASK = (1L << PACKED_X_LENGTH) - 1L;
         PACKED_Y_MASK = (1L << PACKED_Y_LENGTH) - 1L;

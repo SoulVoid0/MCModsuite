@@ -34,7 +34,7 @@ public final class ChunkMask {
     public void update(final Minecraft mc, final ClientLevel level, final double camX, final double camZ) {
         if (tex == 0) {
             tex = GL11.glGenTextures();
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+            dev.soulvoid.terravasta.client.gl.GlState.bindTexture(tex);
             GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_R8, SIZE, SIZE, 0, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
@@ -60,14 +60,16 @@ public final class ChunkMask {
                     continue;
                 final int y = c.getHeight(Heightmap.Types.WORLD_SURFACE, 8, 8);
                 p.set(cx * 16 + 8, Math.max(level.getMinBuildHeight(), y), cz * 16 + 8);
-//#if MC >= 12002
-                if (mc.levelRenderer.isSectionCompiled(p))
+//#if MC >= 260300
+                if (mc.levelRenderer.isSectionCompiledAndVisible(p, 0L))
+//#elseif MC >= 12002
+//$$                if (mc.levelRenderer.isSectionCompiled(p))
 //#else
 //$$                if (mc.levelRenderer.isChunkCompiled(p))
 //#endif
                     buf.put((dz + SIZE / 2) * SIZE + dx + SIZE / 2, (byte) 255);
             }
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+        dev.soulvoid.terravasta.client.gl.GlState.bindTexture(tex);
         GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
         GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, buf);
         GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);

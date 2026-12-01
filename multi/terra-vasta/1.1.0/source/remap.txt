@@ -9,3 +9,5 @@
 12111 \breadResourceLocation\b readIdentifier
 12111 \bwriteResourceLocation\b writeIdentifier
 12111 \.location\(\) .identifier()
+12102 \bregistryOrThrow\( lookupOrThrow(
+12102 \bgetHolderOrThrow\( getOrThrow(

@@ -7,18 +7,15 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.DimensionSpecialEffects;
-import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 
 import dev.soulvoid.terravasta.Config;
 import dev.soulvoid.terravasta.TerraVasta;
 import dev.soulvoid.terravasta.client.gl.Gl;
+import dev.soulvoid.terravasta.client.gl.GlState;
 import dev.soulvoid.terravasta.client.gl.Program;
 import dev.soulvoid.terravasta.client.gl.Targets;
 import dev.soulvoid.terravasta.core.terrain.TerrainModel;
@@ -30,6 +27,9 @@ import dev.soulvoid.terravasta.weather.LocalWeather;
 public final class TvRenderer {
 
     public static final TvRenderer INSTANCE = new TvRenderer();
+
+    /** Level projection of the current frame, where the render hooks cannot see it (26.x). */
+    public static Matrix4f levelProjection;
 
     private final Targets targets = new Targets();
     private final FarTerrain far = new FarTerrain();
@@ -47,6 +47,7 @@ public final class TvRenderer {
     private float pt;
     private TerrainModel model;
     private float lodFar;
+    private boolean zeroToOne;
 
     public static boolean shaderpack() {
         return Compat.shaderpackInUse();
@@ -65,7 +66,7 @@ public final class TvRenderer {
     public boolean cloudsActive() {
         final Minecraft mc = Minecraft.getInstance();
         return Config.get(Config.CLOUDS, true) && !Compat.otherClouds() && mc.level != null
-            && mc.level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL && !broken && !shaderpack();
+            && ClientMc.overworldSky(mc.level) && !broken && !shaderpack();
     }
 
     /** Clouds were drawn in the last frame (diagnostics). */
@@ -80,12 +81,15 @@ public final class TvRenderer {
     public static final int AFTER_SKY = 0, AFTER_WEATHER = 1, AFTER_LEVEL = 2;
 
     /** What the render hooks pass in: camera, view rotation, projection and partial tick of this frame. */
-    public record Frame(net.minecraft.client.Camera camera, Matrix4f modelView, Matrix4f proj, float partialTick) {}
+    public record Frame(Vec3 cameraPos, boolean underFluid, Matrix4f modelView, Matrix4f proj, float partialTick) {}
 
     /** Called from the LevelRenderer hooks (mixin), the same on every loader. */
     public void onStage(final int stage, final Frame e) {
         if (broken)
             return;
+        final int[] pixelBuffers = GlState.noPixelBuffers();
+        GlState.scissorOff();
+        GlState.colorMaskAll();
         try {
             if (stage == AFTER_SKY)
                 afterSky(e);
@@ -97,7 +101,9 @@ public final class TvRenderer {
             broken = true;
             TerraVasta.LOGGER.error("[Terra Vasta] renderer disabled after an error", ex);
             Gl.restore();
-            Minecraft.getInstance().getMainRenderTarget().bindWrite(true);
+            GlState.restoreMain(ClientMc.mainTarget());
+        } finally {
+            GlState.restorePixelBuffers(pixelBuffers);
         }
     }
 
@@ -116,16 +122,19 @@ public final class TvRenderer {
         final ClientLevel level = mc.level;
         frameOk = false;
         effects = lodDrawn = cloudsDrawn = false;
-        if (level == null || level.effects().skyType() != DimensionSpecialEffects.SkyType.NORMAL)
+        if (level == null || !ClientMc.overworldSky(level))
             return;
+        final RenderTarget main = ClientMc.mainTarget();
+        if (!GlState.available(main))
+            return;
+        GlState.scissorOff();
         final boolean pack = shaderpack();
         compile();
-        final RenderTarget main = mc.getMainRenderTarget();
         targets.ensure(main);
         frameOk = true;
         proj = new Matrix4f(e.proj());
         view = new Matrix4f(e.modelView());
-        final Vec3 cam = e.camera().getPosition();
+        final Vec3 cam = e.cameraPos();
         camX = cam.x;
         camY = cam.y;
         camZ = cam.z;
@@ -135,25 +144,26 @@ public final class TvRenderer {
             ? Math.max(ClientWeather.rain(pt), ClientWeather.overcast(pt) * 0.6f) : level.getRainLevel(pt));
         effects = Config.get(Config.SHADERS, true) && !pack;
         model = TvClientState.model(level.dimension().location());
+        zeroToOne = GlState.zeroToOne();
 
         final int distance = Config.get(Config.LOD_DISTANCE, 65536);
         lodFar = distance * 1.6f + 4000f;
         final float m00 = proj.m00(), m11 = proj.m11();
-        lodProj = new Matrix4f().perspective((float) (2.0 * Math.atan(1.0 / m11)), m11 / m00, 8f, lodFar);
+        lodProj = new Matrix4f().perspective((float) (2.0 * Math.atan(1.0 / m11)), m11 / m00, 8f, lodFar, zeroToOne);
 
         // clear our LOD target (depth 1 = nothing) so later passes can always sample it
         targets.bind(targets.lodFbo);
-        RenderSystem.depthMask(true);
-        RenderSystem.colorMask(true, true, true, true);
+        GlState.depthMask(true);
+        GlState.colorMaskAll();
         GL11.glClearColor(0f, 0f, 0f, 0f);
         GL11.glClearDepth(1.0);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
 
         // sky
-        if (effects && Config.get(Config.CUSTOM_SKY, true) && e.camera().getFluidInCamera() == FogType.NONE) {
+        if (effects && Config.get(Config.CUSTOM_SKY, true) && !e.underFluid()) {
             targets.bind(targets.mainColorFbo);
-            RenderSystem.disableDepthTest();
-            RenderSystem.disableBlend();
+            GlState.depthTest(false);
+            GlState.blend(false);
             sky.use();
             sky.m4("uInvProj", new Matrix4f(proj).invert()).m4("uInvView", new Matrix4f(view).invert());
             sky.f3("uSun", atmo.sun.x, atmo.sun.y, atmo.sun.z).f3("uMoon", atmo.moon.x, atmo.moon.y, atmo.moon.z);
@@ -167,11 +177,11 @@ public final class TvRenderer {
             far.configure(model, Config.get(Config.LOD_DETAIL, 128), distance);
             far.update(camX, camZ, far.ready() ? 2 : FarTerrain.MAX_RINGS);
             targets.bind(targets.lodFbo);
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthFunc(GL11.GL_LESS);
-            RenderSystem.depthMask(true);
-            RenderSystem.disableBlend();
-            RenderSystem.disableCull();
+            GlState.depthTest(true);
+            GlState.depthFunc(GL11.GL_LESS);
+            GlState.depthMask(true);
+            GlState.blend(false);
+            GlState.cull(false);
             lod.use();
             Gl.bindArray(4, far.heightArray);
             Gl.bindArray(5, far.colorArray);
@@ -185,10 +195,10 @@ public final class TvRenderer {
             Gl.bind2D(6, mask.texture());
             lod.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
             far.draw(lod, camX, camY, camZ, 0f);
-            RenderSystem.enableCull();
+            GlState.cull(true);
             // put it under the vanilla terrain
             targets.bind(targets.mainColorFbo);
-            RenderSystem.disableDepthTest();
+            GlState.depthTest(false);
             composite.use();
             Gl.bind2D(0, targets.lodColor);
             Gl.bind2D(1, targets.lodDepth);
@@ -201,6 +211,7 @@ public final class TvRenderer {
 
     private void commonUniforms(final Program p) {
         p.f("uCamY", (float) camY);
+        p.f2("uDepthMode", GlState.reversedDepth() ? 1f : 0f, zeroToOne ? 1f : 0f);
         p.f3("uSunDir", atmo.light.x, atmo.light.y, atmo.light.z);
         p.f3("uSunColor", atmo.sunColor.x, atmo.sunColor.y, atmo.sunColor.z);
         p.f3("uFogColor", atmo.fog.x, atmo.fog.y, atmo.fog.z);
@@ -212,7 +223,8 @@ public final class TvRenderer {
             return;
         final Minecraft mc = Minecraft.getInstance();
         final ClientLevel level = mc.level;
-        final RenderTarget main = mc.getMainRenderTarget();
+        final RenderTarget main = ClientMc.mainTarget();
+        GlState.scissorOff();
         // weather field: Terra Vasta seed, or a fixed one in other worlds (global weather only)
         WeatherField f = LocalWeather.field(level);
         final boolean local = f != null;
@@ -224,16 +236,15 @@ public final class TvRenderer {
 
         targets.bind(targets.cloudFbo);
         GL30.glClearBufferfv(GL11.GL_COLOR, 1, new float[] {0f, 0f, 0f, 0f});
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.enableBlend();
-        RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-            GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
-        GL30.glDisablei(GL11.GL_BLEND, 1);
+        GlState.depthTest(false);
+        GlState.depthMask(false);
+        GlState.blend(true);
+        GlState.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
+        GlState.blendIndexed(1, false);
         clouds.use();
         commonUniforms(clouds);
         cloudGrid.gridUniforms(clouds, 4, camX, camZ);
-        Gl.bind2D(0, main.getDepthTextureId());
+        Gl.bind2D(0, GlState.depthId(main));
         Gl.bind2D(1, targets.lodDepth);
         final int maxDist = Math.min(Config.get(Config.LOD_DISTANCE, 65536), 60000);
         clouds.i("uSceneDepth", 0).i("uLodDepthTex", 1)
@@ -244,10 +255,10 @@ public final class TvRenderer {
             .f("uMaxDist", maxDist)
             .ui("uVoxSeed", f.seed() * 31 + 7);
         Gl.fullscreen();
-        GL30.glEnablei(GL11.GL_BLEND, 1);
-        RenderSystem.disableBlend();
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
+        GlState.blendIndexed(1, true);
+        GlState.blend(false);
+        GlState.depthMask(true);
+        GlState.depthTest(true);
         cloudsDrawn = true;
         finish(main);
     }
@@ -256,18 +267,19 @@ public final class TvRenderer {
         if (!frameOk || !effects)
             return;
         final Minecraft mc = Minecraft.getInstance();
-        final RenderTarget main = mc.getMainRenderTarget();
+        final RenderTarget main = ClientMc.mainTarget();
+        GlState.scissorOff();
         if (!cloudsDrawn) {
             targets.bind(targets.cloudFbo);
             GL30.glClearBufferfv(GL11.GL_COLOR, 1, new float[] {0f, 0f, 0f, 0f});
         }
         targets.copyMainColor(main);
         targets.bind(targets.mainColorFbo);
-        RenderSystem.disableDepthTest();
-        RenderSystem.disableBlend();
+        GlState.depthTest(false);
+        GlState.blend(false);
         post.use();
         Gl.bind2D(0, targets.copyColor);
-        Gl.bind2D(1, main.getDepthTextureId());
+        Gl.bind2D(1, GlState.depthId(main));
         Gl.bind2D(2, targets.lodDepth);
         Gl.bind2D(3, targets.cloudDist);
         Gl.bindArray(4, far.n > 0 ? far.heightArray : 0);
@@ -285,7 +297,7 @@ public final class TvRenderer {
         new Matrix4f(proj).mul(view).transform(s);
         final boolean front = s.w > 0f;
         post.f3("uSunScreen", front ? s.x / s.w * 0.5f + 0.5f : 0f, front ? s.y / s.w * 0.5f + 0.5f : 0f, front && atmo.sun.y > -0.05f ? 1f : 0f);
-        final boolean fluid = e.camera().getFluidInCamera() != FogType.NONE;
+        final boolean fluid = e.underFluid();
         post.f("uRays", Config.get(Config.GODRAYS, true) ? 0.55f * atmo.day * (1f - atmo.rain * 0.8f) : 0f);
         post.f("uShadows", Config.get(Config.SHADOWS, true) ? Config.get(Config.SHADOW_STRENGTH, 0.45).floatValue() * (1f - atmo.rain * 0.6f) : 0f);
         post.f("uHazeVanilla", lodDrawn ? 1f : 0f).f("uUnderFluid", fluid ? 1f : 0f);
@@ -295,10 +307,10 @@ public final class TvRenderer {
 
     private void finish(final RenderTarget main) {
         Gl.restore();
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthMask(true);
-        RenderSystem.depthFunc(GL11.GL_LEQUAL);
-        main.bindWrite(true);
+        GlState.depthTest(true);
+        GlState.depthMask(true);
+        GlState.depthFunc(GL11.GL_LEQUAL);
+        GlState.restoreMain(main);
     }
 
     public FarTerrain far() {

@@ -62,11 +62,11 @@ public record TerrainDensity(Output output, TerrainSettings settings, Holder<Nor
     ).apply(i, TerrainDensity::new));
 
     /** Seed derived from the seeded noise (deterministic for a world seed). */
-    static long deriveSeed(final Noise noise) {
+    static long deriveSeed(final LegacySeedNoise noise) {
         long h = 0x9E3779B97F4A7C15L;
         final double[][] pts = {{0.5, 0.25, 0.125}, {-1234.5, 77.25, 9876.125}, {31.0, -5.5, -444.75}};
         for (final double[] p : pts) {
-            h ^= Double.doubleToLongBits(noise.get(p[0], p[1], p[2]));
+            h ^= Double.doubleToLongBits(noise.getValue(p[0], p[1], p[2]));
             h *= 0xBF58476D1CE4E5B9L;
             h ^= h >>> 31;
         }
@@ -75,7 +75,7 @@ public record TerrainDensity(Output output, TerrainSettings settings, Holder<Nor
 
     @Override
     public DensitySampler compileSampler(final CompileContext context) {
-        return new Sampler(this, TerrainModel.get(deriveSeed(context.createNoiseSampler(seedNoise)), settings));
+        return new Sampler(this, TerrainModel.get(deriveSeed(new LegacySeedNoise(context.createRandom(seedNoise.unwrapKey().orElseThrow().identifier()))), settings));
     }
 
     @Override

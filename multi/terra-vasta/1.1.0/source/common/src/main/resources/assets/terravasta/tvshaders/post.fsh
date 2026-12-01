@@ -17,12 +17,12 @@ uniform float uHazeVanilla;      // 1 = haze vanilla geometry
 uniform float uUnderFluid;       // camera in water/lava: skip sky effects
 
 vec3 viewPosAt(vec2 uv, float d) {
-    vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, tv_vanillaNdcZ(d), 1.0);
     return v.xyz / v.w;
 }
 
 bool isSky(vec2 uv) {
-    return texture(uSceneDepth, uv).r >= 1.0 && texture(uLodDepthTex, uv).r >= 1.0 && texture(uCloudDist, uv).r <= 0.0;
+    return tv_vanillaSky(texture(uSceneDepth, uv).r) && texture(uLodDepthTex, uv).r >= 1.0 && texture(uCloudDist, uv).r <= 0.0;
 }
 
 void main() {
@@ -31,7 +31,7 @@ void main() {
     vec4 vdir4 = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     vec3 viewDir = normalize((uInvView * vec4(normalize(vdir4.xyz / vdir4.w), 0.0)).xyz);
 
-    if (d < 1.0 && uUnderFluid < 0.5) {
+    if (!tv_vanillaSky(d) && uUnderFluid < 0.5) {
         vec3 vpos = viewPosAt(vUv, d);
         vec3 rel = (uInvView * vec4(vpos, 1.0)).xyz;
         if (uShadows > 0.0 && uDay > 0.0) {

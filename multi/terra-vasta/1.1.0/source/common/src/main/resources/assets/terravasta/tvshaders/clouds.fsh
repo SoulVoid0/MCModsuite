@@ -56,8 +56,8 @@ void main() {
     // scene distance along this pixel (vanilla terrain, or far terrain)
     float sceneDist = 1e30;
     float vd = texture(uSceneDepth, vUv).r;
-    if (vd < 1.0) {
-        vec4 vp = uVanillaInvProj * vec4(vUv * 2.0 - 1.0, vd * 2.0 - 1.0, 1.0);
+    if (!tv_vanillaSky(vd)) {
+        vec4 vp = uVanillaInvProj * vec4(vUv * 2.0 - 1.0, tv_vanillaNdcZ(vd), 1.0);
         sceneDist = length(vp.xyz / vp.w);
     }
     float ld = texture(uLodDepthTex, vUv).r;

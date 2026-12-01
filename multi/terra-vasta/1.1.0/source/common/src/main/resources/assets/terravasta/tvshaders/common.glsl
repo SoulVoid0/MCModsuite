@@ -12,6 +12,15 @@ uniform float uHaze;               // haze density per block at sea level
 uniform float uFar;                // far plane of the log depth
 uniform float uDay;                // 0 night .. 1 day
 uniform float uSpooky;             // 0..1
+uniform vec2 uDepthMode;           // x: vanilla depth reversed (1 = near), y: clip space z runs 0..1
+
+bool tv_vanillaSky(float d) {
+    return uDepthMode.x > 0.5 ? d <= 0.0 : d >= 1.0;
+}
+
+float tv_vanillaNdcZ(float d) {
+    return uDepthMode.y > 0.5 ? d : d * 2.0 - 1.0;
+}
 
 float tv_heightAt(vec2 rel) {
     for (int L = 0; L < 8; L++) {

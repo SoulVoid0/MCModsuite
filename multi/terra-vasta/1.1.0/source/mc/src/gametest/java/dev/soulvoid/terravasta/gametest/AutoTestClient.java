@@ -16,7 +16,9 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
+//#if MC < 260300
+//$$import net.minecraft.world.level.GameRules;
+//#endif
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -54,18 +56,32 @@ public final class AutoTestClient {
         created = true;
         final Minecraft mc = Minecraft.getInstance();
         mc.options.renderDistance().set(12);
-        mc.options.hideGui = true;
+//#if MC >= 260300
+        if (!mc.gui.hud.isHidden())
+            mc.gui.hud.toggle();
+//#else
+//$$        mc.options.hideGui = true;
+//#endif
         mc.options.simulationDistance().set(5);
         final String name = "tv-" + System.currentTimeMillis();
         LOG.info("[TV auto] creating world {}", name);
-        final GameRules rules = new GameRules();
-        rules.getRule(GameRules.RULE_DAYLIGHT).set(false, null);
-        rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
-        rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
+//#if MC >= 260300
+        // game rules are set by command once the world runs
+//#else
+//$$        final GameRules rules = new GameRules();
+//$$        rules.getRule(GameRules.RULE_DAYLIGHT).set(false, null);
+//$$        rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
+//$$        rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
+//#endif
         final ResourceKey<net.minecraft.world.level.levelgen.presets.WorldPreset> preset =
             ResourceKey.create(Registries.WORLD_PRESET, dev.soulvoid.terravasta.TerraVasta.id("terravasta", "vast"));
         mc.createWorldOpenFlows().createFreshLevel(name,
-            new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT),
+//#if MC >= 260300
+            new LevelSettings(name, GameType.CREATIVE, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true,
+                WorldDataConfiguration.DEFAULT),
+//#else
+//$$            new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT),
+//#endif
             new WorldOptions(20261130L, true, false),
 //#if MC >= 12002
             ra -> ra.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(preset).value().createWorldDimensions(),
@@ -77,7 +93,12 @@ public final class AutoTestClient {
 
     private static void cmd(final String c) {
         final MinecraftServer s = Minecraft.getInstance().getSingleplayerServer();
-        s.execute(() -> s.getCommands().performPrefixedCommand(s.createCommandSourceStack().withPermission(4), c));
+//#if MC >= 260300
+        s.execute(() -> s.getCommands().performPrefixedCommand(
+            s.createCommandSourceStack().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER), c));
+//#else
+//$$        s.execute(() -> s.getCommands().performPrefixedCommand(s.createCommandSourceStack().withPermission(4), c));
+//#endif
     }
 
     public static void onFrame() {
@@ -89,11 +110,6 @@ public final class AutoTestClient {
             frameNanos += now - lastFrame;
         }
         lastFrame = now;
-        if (!PENDING.isEmpty()) {
-            final List<Runnable> r = new ArrayList<>(PENDING);
-            PENDING.clear();
-            r.forEach(Runnable::run);
-        }
     }
 
     public static void onTick() {
@@ -102,6 +118,11 @@ public final class AutoTestClient {
         final Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null)
             return;
+        if (!PENDING.isEmpty()) {
+            final List<Runnable> r = new ArrayList<>(PENDING);
+            PENDING.clear();
+            r.forEach(Runnable::run);
+        }
         ticks++;
         final TerrainModel m = TvClientState.model(mc.level.dimension().location());
         if (scene < 0) {
@@ -112,6 +133,11 @@ public final class AutoTestClient {
                 mc.stop();
                 return;
             }
+//#if MC >= 260300
+            cmd("gamerule advance_time false");
+            cmd("gamerule advance_weather false");
+            cmd("gamerule spawn_mobs false");
+//#endif
             planScenes(m);
             scene = 0;
             sceneTick = 0;
@@ -203,7 +229,11 @@ public final class AutoTestClient {
 
     private static void shot(final String name) {
         final Minecraft mc = Minecraft.getInstance();
-        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), c -> LOG.info("[TV auto] screenshot {}", name));
+//#if MC >= 260300
+        Screenshot.grab(mc.gameDirectory, name + ".png", dev.soulvoid.terravasta.client.ClientMc.mainTarget(), 1, c -> LOG.info("[TV auto] screenshot {}", name));
+//#else
+//$$        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), c -> LOG.info("[TV auto] screenshot {}", name));
+//#endif
     }
 
     /** Ring 0 heights from the GPU against the CPU model at the same cells. */

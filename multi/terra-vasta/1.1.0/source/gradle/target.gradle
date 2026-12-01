@@ -23,7 +23,7 @@ def pp = tasks.register('preprocessMc') {
         project.delete(out)
         // version overlays: mc/src/main@12102/... replaces (or, as Name.java.remove, deletes) the file of the same path
         // in main for targets with MC >= 12102; overlays apply in ascending order so the newest applicable wins
-        def overlays = (mcDir.listFiles() ?: []).findAll { it.isDirectory() && it.name ==~ /(main|gametest|${shim})@\d+/ }
+        def overlays = (mcDir.listFiles() ?: []).findAll { it.isDirectory() && it.name ==~ /(main|gametest|${shim}|gametest-${shim})@\d+/ }
             .collect { [it, it.name.split('@')[1] as int] }.findAll { it[1] <= (vars.MC as int) }.sort { it[1] }
         def sets = ['main', shim, 'gametest', "gametest-${shim}"] + overlays.collect { it[0].name }
         sets.each { set ->

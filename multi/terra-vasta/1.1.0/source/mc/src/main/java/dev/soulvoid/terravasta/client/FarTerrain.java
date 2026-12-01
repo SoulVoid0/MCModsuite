@@ -6,7 +6,7 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import dev.soulvoid.terravasta.client.gl.GlState;
 
 import dev.soulvoid.terravasta.client.gl.Gl;
 import dev.soulvoid.terravasta.client.gl.Program;
@@ -49,7 +49,7 @@ public final class FarTerrain {
             tex = n + 2;
             heightArray = array(GL30.GL_R32F, GL30.GL_RED, GL11.GL_FLOAT);
             colorArray = array(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE);
-            genFbo = GlStateManager.glGenFramebuffers();
+            genFbo = GlState.genFramebuffer();
             java.util.Arrays.fill(valid, false);
         }
         if (model != this.model) {
@@ -107,13 +107,13 @@ public final class FarTerrain {
     }
 
     private void generate(final int L) {
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, genFbo);
+        GlState.bindFramebuffer(GL30.GL_FRAMEBUFFER, genFbo);
         GL30.glFramebufferTextureLayer(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, heightArray, 0, L);
         GL30.glFramebufferTextureLayer(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT1, colorArray, 0, L);
         GL20.glDrawBuffers(new int[] {GL30.GL_COLOR_ATTACHMENT0, GL30.GL_COLOR_ATTACHMENT1});
-        GlStateManager._viewport(0, 0, tex, tex);
-        GlStateManager._disableDepthTest();
-        GlStateManager._disableBlend();
+        GlState.viewport(0, 0, tex, tex);
+        GlState.depthTest(false);
+        GlState.blend(false);
         gen.use();
         terrainUniforms(gen, model);
         gen.i2("uOrigin", originX[L], originZ[L]).i("uCell", cell[L]);
@@ -161,11 +161,13 @@ public final class FarTerrain {
 
     /** Reads back ring 0 heights (for the GPU/CPU self check). */
     public float[] readRing(final int L) {
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, genFbo);
+        GlState.bindFramebuffer(GL30.GL_FRAMEBUFFER, genFbo);
         GL30.glFramebufferTextureLayer(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, heightArray, 0, L);
         GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
         final float[] out = new float[tex * tex];
+        final int[] pb = GlState.noPixelBuffers();
         GL11.glReadPixels(0, 0, tex, tex, GL30.GL_RED, GL11.GL_FLOAT, out);
+        GlState.restorePixelBuffers(pb);
         return out;
     }
 
@@ -174,7 +176,7 @@ public final class FarTerrain {
             return;
         GL11.glDeleteTextures(heightArray);
         GL11.glDeleteTextures(colorArray);
-        GlStateManager._glDeleteFramebuffers(genFbo);
+        GlState.deleteFramebuffer(genFbo);
         n = -1;
     }
 }

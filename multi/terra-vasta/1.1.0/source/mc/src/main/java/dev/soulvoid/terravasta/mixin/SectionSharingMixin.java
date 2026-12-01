@@ -58,7 +58,11 @@ public abstract class SectionSharingMixin {
         terravasta$share();
     }
 
-    @Inject(method = "<init>(Lnet/minecraft/core/Registry;)V", at = @At("TAIL"))
+//#if MC >= 260300
+    @Inject(method = "<init>(Lnet/minecraft/world/level/chunk/PalettedContainerFactory;)V", at = @At("TAIL"))
+//#else
+//$$    @Inject(method = "<init>(Lnet/minecraft/core/Registry;)V", at = @At("TAIL"))
+//#endif
     private void terravasta$initEmpty(final CallbackInfo ci) {
         terravasta$share();
     }

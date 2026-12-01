@@ -22,7 +22,7 @@ public final class ClientWeather {
         LocalWeather.clientOverride = active;
         if (!active)
             return;
-        final Vec3 p = mc.gameRenderer.getMainCamera().getPosition();
+        final Vec3 p = ClientMc.cameraPos();
         final float target = f.rain((int) Math.floor(p.x), (int) Math.floor(p.z), level.getGameTime(), dev.soulvoid.terravasta.weather.LocalWeather.globalRain(level),
             dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(level), Config.showers());
         prev = cur;

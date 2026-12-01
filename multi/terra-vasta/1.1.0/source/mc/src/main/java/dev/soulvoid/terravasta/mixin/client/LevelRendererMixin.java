@@ -33,7 +33,7 @@ public abstract class LevelRendererMixin {
     private void terravasta$afterSky(final net.minecraft.client.DeltaTracker delta, final boolean outline, final net.minecraft.client.Camera camera,
                                      final net.minecraft.client.renderer.GameRenderer gr, final net.minecraft.client.renderer.LightTexture lt,
                                      final Matrix4f frustum, final Matrix4f projection, final CallbackInfo ci) {
-        terravasta$frame = new TvRenderer.Frame(camera, frustum, projection, delta.getGameTimeDeltaPartialTick(false));
+        terravasta$frame = new TvRenderer.Frame(camera.getPosition(), camera.getFluidInCamera() != net.minecraft.world.level.material.FogType.NONE, frustum, projection, delta.getGameTimeDeltaPartialTick(false));
         TvRenderer.INSTANCE.onStage(TvRenderer.AFTER_SKY, terravasta$frame);
     }
 
@@ -44,7 +44,7 @@ public abstract class LevelRendererMixin {
 //$$    private void terravasta$afterSky(final PoseStack pose, final float pt, final long nanos, final boolean outline, final net.minecraft.client.Camera camera,
 //$$                                     final net.minecraft.client.renderer.GameRenderer gr, final net.minecraft.client.renderer.LightTexture lt,
 //$$                                     final Matrix4f projection, final CallbackInfo ci) {
-//$$        terravasta$frame = new TvRenderer.Frame(camera, new Matrix4f(pose.last().pose()), projection, pt);
+//$$        terravasta$frame = new TvRenderer.Frame(camera.getPosition(), camera.getFluidInCamera() != net.minecraft.world.level.material.FogType.NONE, new Matrix4f(pose.last().pose()), projection, pt);
 //$$        TvRenderer.INSTANCE.onStage(TvRenderer.AFTER_SKY, terravasta$frame);
 //$$    }
 //$$
