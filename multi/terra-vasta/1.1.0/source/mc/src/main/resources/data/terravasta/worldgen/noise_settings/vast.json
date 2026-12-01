@@ -68,13 +68,13 @@
     },
     "fluid_level_floodedness": 0.0,
     "fluid_level_spread": 0.0,
-//#if MC >= 12111
+//#if MC >= 12109
     "preliminary_surface_level": {
 //#else
 //$$    "initial_density_without_jaggedness": {
 //#endif
       "type": "terravasta:terrain",
-//#if MC >= 12111
+//#if MC >= 12109
       "output": "surface",
 //#else
 //$$      "output": "initial",

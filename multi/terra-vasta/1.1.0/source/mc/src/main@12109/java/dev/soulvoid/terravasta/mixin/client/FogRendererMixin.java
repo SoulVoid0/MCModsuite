@@ -44,9 +44,8 @@ public abstract class FogRendererMixin {
 //$$    @org.spongepowered.asm.mixin.Unique private boolean terravasta$pushing;
 //$$
 //$$    @Inject(method = "setupFog", at = @At("HEAD"))
-//$$    private void terravasta$decide(final Camera camera, final int renderDistance, final DeltaTracker delta, final float darken,
-//$$                                   final ClientLevel level, final CallbackInfoReturnable<org.joml.Vector4f> cir) {
-//$$        terravasta$pushing = terravasta$push(camera);
+//$$    private void terravasta$decide(final CallbackInfoReturnable<org.joml.Vector4f> cir) {
+//$$        terravasta$pushing = terravasta$push(Minecraft.getInstance().gameRenderer.getMainCamera());
 //$$    }
 //$$
 //$$    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "setupFog", index = 5, at = @At(value = "INVOKE",

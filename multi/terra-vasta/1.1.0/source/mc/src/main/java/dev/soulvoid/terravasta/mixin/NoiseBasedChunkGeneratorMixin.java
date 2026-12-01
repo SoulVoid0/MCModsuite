@@ -43,7 +43,7 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
  */
 @Mixin(NoiseBasedChunkGenerator.class)
 public abstract class NoiseBasedChunkGeneratorMixin {
-//#if MC >= 12111
+//#if MC >= 12109
     private static final net.minecraft.world.level.chunk.Strategy<net.minecraft.world.level.block.state.BlockState> TERRAVASTA_STATES =
         net.minecraft.world.level.chunk.Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
 //#endif
@@ -93,7 +93,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         final TerrainModel model = TerraWorlds.model(random);
         if (model == null)
             return;
-//#if MC >= 12111
+//#if MC >= 12109
         cir.setReturnValue(CompletableFuture.supplyAsync(() -> terravasta$fill(model, blender, random, structures, chunk),
             Util.backgroundExecutor().forName("wgen_fill_noise")));
 //#else
@@ -193,7 +193,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             else
                 continue; // air
             final LevelChunkSection old = sections[i];
-//#if MC >= 12111
+//#if MC >= 12109
             sections[i] = new LevelChunkSection(new PalettedContainer<>(fill, TERRAVASTA_STATES),
 //#else
 //$$            sections[i] = new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES),

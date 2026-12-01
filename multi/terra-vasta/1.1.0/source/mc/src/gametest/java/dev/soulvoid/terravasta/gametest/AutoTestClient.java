@@ -68,7 +68,11 @@ public final class AutoTestClient {
 //#if MC >= 12111
         // game rules are set by command once the world runs
 //#else
+//#if MC >= 12102
+//$$        final GameRules rules = new GameRules(net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS);
+//#else
 //$$        final GameRules rules = new GameRules();
+//#endif
 //$$        rules.getRule(GameRules.RULE_DAYLIGHT).set(false, null);
 //$$        rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
 //$$        rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
@@ -232,7 +236,7 @@ public final class AutoTestClient {
 
     private static void shot(final String name) {
         final Minecraft mc = Minecraft.getInstance();
-//#if MC >= 12111
+//#if MC >= 12109
         Screenshot.grab(mc.gameDirectory, name + ".png", dev.soulvoid.terravasta.client.ClientMc.mainTarget(), 1, c -> LOG.info("[TV auto] screenshot {}", name));
 //#else
 //$$        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), c -> LOG.info("[TV auto] screenshot {}", name));

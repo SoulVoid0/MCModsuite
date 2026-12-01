@@ -14,13 +14,13 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
 public final class TvNetwork {
 
     public static void send(final ServerPlayer player) {
-//#if MC >= 12111
+//#if MC >= 12109
         final ServerLevel level = player.level();
 //#else
 //$$        final ServerLevel level = player.serverLevel();
 //#endif
         final TerrainModel model = TerraWorlds.model(level);
-//#if MC >= 12111
+//#if MC >= 12109
         final boolean share = model != null && (Config.shareSeed() || level.getServer().isSingleplayerOwner(player.nameAndId()));
 //#else
 //$$        final boolean share = model != null && (Config.shareSeed() || level.getServer().isSingleplayerOwner(player.getGameProfile()));
