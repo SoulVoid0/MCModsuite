@@ -21,6 +21,8 @@ public final class ClientMc {
     public static Vec3 cameraPos() {
 //#if MC >= 260200
         return Minecraft.getInstance().gameRenderer.mainCamera().position();
+//#elseif MC >= 260100
+//$$        return Minecraft.getInstance().gameRenderer.getMainCamera().position();
 //#else
 //$$        return Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
 //#endif
@@ -28,7 +30,7 @@ public final class ClientMc {
 
     /** The level has the normal overworld sky (sun, moon, stars). */
     public static boolean overworldSky(final ClientLevel level) {
-//#if MC >= 260200
+//#if MC >= 260100
         return level.dimensionType().skybox() == net.minecraft.world.level.dimension.DimensionType.Skybox.OVERWORLD;
 //#else
 //$$        return level.effects().skyType() == net.minecraft.client.renderer.DimensionSpecialEffects.SkyType.NORMAL;
@@ -37,8 +39,14 @@ public final class ClientMc {
 
     /** Sun angle in radians (0 = noon), as the vanilla sky uses it. */
     public static float sunAngle(final ClientLevel level, final float pt) {
+//#if MC >= 260100
+        return Minecraft.getInstance().gameRenderer
 //#if MC >= 260200
-        return Minecraft.getInstance().gameRenderer.mainCamera().attributeProbe()
+            .mainCamera()
+//#else
+//$$            .getMainCamera()
+//#endif
+            .attributeProbe()
             .getValue(net.minecraft.world.attribute.EnvironmentAttributes.SUN_ANGLE, pt) * (float) (Math.PI / 180.0);
 //#else
 //$$        return level.getSunAngle(pt);
@@ -47,8 +55,14 @@ public final class ClientMc {
 
     /** Moon phase 0..7. */
     public static int moonPhase(final ClientLevel level, final float pt) {
+//#if MC >= 260100
+        return Minecraft.getInstance().gameRenderer
 //#if MC >= 260200
-        return Minecraft.getInstance().gameRenderer.mainCamera().attributeProbe()
+            .mainCamera()
+//#else
+//$$            .getMainCamera()
+//#endif
+            .attributeProbe()
             .getValue(net.minecraft.world.attribute.EnvironmentAttributes.MOON_PHASE, pt).index();
 //#else
 //$$        return level.getMoonPhase();
@@ -60,7 +74,7 @@ public final class ClientMc {
         final Minecraft mc = Minecraft.getInstance();
         if (mc.player == null)
             return;
-//#if MC >= 260200
+//#if MC >= 260100
         mc.player.sendOverlayMessage(msg);
 //#else
 //$$        mc.player.displayClientMessage(msg, true);

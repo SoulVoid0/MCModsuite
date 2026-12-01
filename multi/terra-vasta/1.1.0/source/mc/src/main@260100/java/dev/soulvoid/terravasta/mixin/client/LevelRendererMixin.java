@@ -34,7 +34,12 @@ public abstract class LevelRendererMixin {
     @Unique private FrameGraphBuilder terravasta$graph;
     @Unique private TvRenderer.Frame terravasta$frame;
 
-    @ModifyArg(method = "render", at = @At(value = "INVOKE",
+//#if MC >= 260200
+    @ModifyArg(method = "render",
+//#else
+//$$    @ModifyArg(method = "renderLevel",
+//#endif
+        at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/LevelRenderer;addMainPass"),
         index = 0)
     private FrameGraphBuilder terravasta$beforeMain(final FrameGraphBuilder graph) {
@@ -52,7 +57,12 @@ public abstract class LevelRendererMixin {
         return graph;
     }
 
-    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder;execute(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder$Inspector;)V"))
+//#if MC >= 260200
+    @Inject(method = "render",
+//#else
+//$$    @Inject(method = "renderLevel",
+//#endif
+        at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder;execute(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder$Inspector;)V"))
     private void terravasta$beforeExecute(final CallbackInfo ci) {
         if (terravasta$graph == null)
             return;

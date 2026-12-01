@@ -13,12 +13,12 @@ import dev.soulvoid.terravasta.delta.DeltaChunk;
 public abstract class ChunkStatusTasksMixin {
 
     /** A chunk restored from a delta save is not a new chunk: mods must not run their "new chunk" logic again. */
-//#if MC >= 260200
+//#if MC >= 260100
     @ModifyArg(method = "lambda$full$0",
 //#else
 //$$    @ModifyArg(method = "lambda$full$2",
 //#endif
-//#if MC >= 260200
+//#if MC >= 260100
         at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/event/level/ChunkEvent$Load;<init>(Lnet/minecraft/world/level/chunk/LevelChunk;Z)V"),
         index = 1)
     private static boolean terravasta$notNew(final net.minecraft.world.level.chunk.LevelChunk chunk, final boolean newChunk) {
