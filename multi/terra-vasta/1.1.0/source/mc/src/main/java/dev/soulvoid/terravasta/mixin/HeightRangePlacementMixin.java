@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.heightproviders.HeightProvider;
 import net.minecraft.world.level.levelgen.placement.HeightRangePlacement;
 import net.minecraft.world.level.levelgen.placement.PlacementContext;
@@ -35,7 +34,8 @@ public abstract class HeightRangePlacementMixin {
     private void terravasta$relative(final PlacementContext ctx, final RandomSource random, final BlockPos pos,
         final CallbackInfoReturnable<Stream<BlockPos>> cir) {
         final net.minecraft.server.level.ServerLevel lvl = ctx.getLevel().getLevel();
-        if (lvl == null || TerraWorlds.model(lvl) == null)
+        final dev.soulvoid.terravasta.core.terrain.TerrainModel model = lvl == null ? null : TerraWorlds.model(lvl);
+        if (model == null)
             return;
         final int minY = ctx.getMinBuildHeight();
         int y = height.sample(random, ctx);
@@ -43,7 +43,9 @@ public abstract class HeightRangePlacementMixin {
         if (y < VANILLA_MIN && minY < VANILLA_MIN)
             y = VANILLA_MIN + (y - minY);
         final int depth = VANILLA_SURFACE - y; // below the surface of a vanilla world
-        final int surface = ctx.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, pos.getX(), pos.getZ());
+        // the terrain model, not the heightmap: neighbours' features change heightmaps, and a chunk regenerated for a
+        // delta save must place every feature exactly where it was the first time
+        final int surface = (int) Math.floor(model.height(pos.getX(), pos.getZ()));
         final int x = pos.getX(), z = pos.getZ(), floor = minY + 4;
         final Stream.Builder<BlockPos> out = Stream.builder();
         for (int yy = surface - depth; yy > floor; yy -= PERIOD)

@@ -33,13 +33,18 @@ public abstract class ChunkSerializerMixin {
 
     @Inject(method = "write", at = @At("RETURN"))
     private static void terravasta$writeDelta(final ServerLevel level, final ChunkAccess chunk, final CallbackInfoReturnable<CompoundTag> cir) {
+        final boolean skipped = DeltaStorage.SKIP_SECTIONS.get();
         DeltaStorage.SKIP_SECTIONS.set(false);
         LevelChunk lc = null;
         if (chunk instanceof LevelChunk l)
             lc = l;
         else if (chunk instanceof ImposterProtoChunk ip)
             lc = ip.getWrapped();
-        if (lc != null)
-            DeltaStorage.toDelta(level, lc, cir.getReturnValue());
+        final boolean delta = lc != null && DeltaStorage.toDelta(level, lc, cir.getReturnValue());
+        if (skipped && !delta) {
+            // never write the placeholder sections: encode the chunk again in full
+            org.slf4j.LoggerFactory.getLogger("Terra Vasta").warn("[Terra Vasta] chunk {} could not be saved as a delta, saving it in full", chunk.getPos());
+            cir.setReturnValue(ChunkSerializer.write(level, chunk));
+        }
     }
 }

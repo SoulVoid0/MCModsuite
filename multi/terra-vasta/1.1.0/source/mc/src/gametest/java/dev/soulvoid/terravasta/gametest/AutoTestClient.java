@@ -220,6 +220,17 @@ public final class AutoTestClient {
             if (scene == 0 || scene == 6)
                 PENDING.add(() -> gpuCheck(m));
             final int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+            {
+                // what the client has: solid blocks in the player's column and loaded client chunks
+                int solid = 0, loaded = 0;
+                for (int y = mc.level.getMinBuildHeight(); y < mc.level.getMaxBuildHeight(); y += 4)
+                    if (!mc.level.getBlockState(new net.minecraft.core.BlockPos(px, y, pz)).isAir()) solid++;
+                for (int dx = -4; dx <= 4; dx++)
+                    for (int dz = -4; dz <= 4; dz++)
+                        if (mc.level.getChunkSource().getChunk((px >> 4) + dx, (pz >> 4) + dz, false) != null) loaded++;
+                LOG.info("[TV auto] client {}: {} solid samples in player column, {}/81 chunks loaded, onGround {} y {}",
+                    s.name, solid, loaded, mc.player.onGround(), (int) mc.player.getY());
+            }
             final var dim = mc.level.dimension();
             mc.getSingleplayerServer().execute(() -> oreCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, pz));
         }
@@ -339,6 +350,29 @@ public final class AutoTestClient {
                     }
             }
         LOG.info("[TV auto] ores under {}: {} in {} stone", name, ores, stone);
+        // deep terrain against the terrain model: caverns must be carved, solid rock must be solid
+        final TerrainModel tm = dev.soulvoid.terravasta.worldgen.TerraWorlds.model(lvl);
+        int expectAir = 0, gotAir = 0, wrongSolid = 0, wrongAir = 0;
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++) {
+                final net.minecraft.world.level.chunk.LevelChunk c = lvl.getChunkSource().getChunkNow(cx + dx, cz + dz);
+                if (c == null || tm == null)
+                    continue;
+                for (int x = 0; x < 16; x += 3)
+                    for (int z = 0; z < 16; z += 3) {
+                        final int wx = ((cx + dx) << 4) + x, wz = ((cz + dz) << 4) + z;
+                        final int top = (int) tm.height(wx, wz);
+                        for (int y = top - 300; y > Math.max(lvl.getMinBuildHeight() + 60, top - 3000); y -= 7) {
+                            final double d = tm.density(wx, y, wz);
+                            if (Math.abs(d) < 0.5)
+                                continue; // near the cavern wall: interpolation may differ
+                            final boolean air = c.getBlockState(new net.minecraft.core.BlockPos(wx, y, wz)).isAir();
+                            if (d < 0) { expectAir++; if (air) gotAir++; else wrongSolid++; }
+                            else if (air) wrongAir++;
+                        }
+                    }
+            }
+        LOG.info("[TV auto] deep check {}: model air {} (carved {}, solid {}), unexpected air {}", name, expectAir, gotAir, wrongSolid, wrongAir);
     }
 
     private static void gpuCheck(final TerrainModel m) {

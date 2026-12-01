@@ -227,8 +227,8 @@ public final class TerrainModel {
     /** Huge caverns, hundreds of blocks wide and tall, with stone pillars holding up the roof. Set by the server config. */
     public static volatile boolean massiveCaves = true;
 
-    private double caverns(final int x, final int y, final int z, final double depthBelow, final Column col) {
-        // per column (cached): where cavern regions are, how high they reach and at what depth they sit
+    /** Per column (cached on the column): where cavern regions are, how high they reach and at what depth they sit. */
+    private void cavernColumn(final int x, final int z, final Column col) {
         if (Float.isNaN(col.cavStrength)) {
             final float st = fbm(sub(s, 80), x, 0f, z, 0f, 1400, 2, 0.5f);
             final float lo = settings.minY() + 120f, hi = Math.max(lo, col.height - 160f);
@@ -236,6 +236,27 @@ public final class TerrainModel {
             col.cavHalf = 40f + 380f * smoothstep(0.08f, 0.45f, st);
             col.cavStrength = st;
         }
+    }
+
+    /**
+     * Y range a massive cavern can carve under a column: out[0] (low) .. out[1] (high), or low > high when none. The
+     * fast chunk fill must run the full noise over this range, or caverns get cut off at chunk edges.
+     */
+    public void cavernRange(final int x, final int z, final float[] out) {
+        out[0] = 1f;
+        out[1] = 0f;
+        if (!massiveCaves || !settings.caves())
+            return;
+        final Column col = column(x, z);
+        cavernColumn(x, z, col);
+        if (col.cavStrength < 0.02f)
+            return;
+        out[0] = Math.max(settings.minY() + 48f, col.cavY - 1.25f * col.cavHalf - 8f);
+        out[1] = Math.min(col.height - 40f, col.cavY + 1.25f * col.cavHalf + 8f);
+    }
+
+    private double caverns(final int x, final int y, final int z, final double depthBelow, final Column col) {
+        cavernColumn(x, z, col);
         if (col.cavStrength < 0.02f)
             return 64.0;
         final float v = Math.abs(y - col.cavY) / col.cavHalf;

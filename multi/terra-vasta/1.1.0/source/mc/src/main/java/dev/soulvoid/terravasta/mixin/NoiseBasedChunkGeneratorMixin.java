@@ -137,6 +137,22 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         lo = Math.max(minY, Math.floorDiv(lo - cellH, 16) * 16);
         hi = Math.min(maxY, Math.floorDiv(hi + cellH + 15, 16) * 16);
 
+        // massive caverns deep under the surface band
+        int cavLo = Integer.MAX_VALUE, cavHi = Integer.MIN_VALUE;
+        final float[] cr = new float[2];
+        for (int dz = 0; dz <= 16; dz += 4)
+            for (int dx = 0; dx <= 16; dx += 4) {
+                model.cavernRange(cp.getMinBlockX() + dx, cp.getMinBlockZ() + dz, cr);
+                if (cr[0] <= cr[1]) {
+                    cavLo = Math.min(cavLo, (int) Math.floor(cr[0]));
+                    cavHi = Math.max(cavHi, (int) Math.ceil(cr[1]));
+                }
+            }
+        if (cavLo <= cavHi) {
+            cavLo = Math.max(minY, Math.floorDiv(cavLo - cellH, 16) * 16);
+            cavHi = Math.min(maxY, Math.floorDiv(cavHi + cellH + 15, 16) * 16);
+        }
+
         final int n = chunk.getSectionsCount();
         final boolean[] vanilla = new boolean[n];
         for (int i = 0; i < n; i++) {
@@ -144,6 +160,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             if (y0 < minY || y1 > maxY)
                 continue;
             vanilla[i] = (y1 > lo && y0 < hi) // surface band
+                || (y1 > cavLo && y0 < cavHi) // massive caverns
                 || y0 == minY // bedrock floor
                 || (y1 > -64 && y0 < 64 && y0 < hi) // ore veins and the deepslate transition
                 || (wet && y0 <= sea - 1 && sea - 1 < y1); // sea surface
