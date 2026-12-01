@@ -33,6 +33,7 @@
     "NoiseBasedChunkGeneratorMixin",
     "SectionSharingMixin",
     "StepUpMixin",
+    "ChunkBiomeMixin",
     "HeightRangePlacementMixin",
 //#if MC < 12102
     "PalettedContainerPackMixin",

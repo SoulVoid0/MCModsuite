@@ -21,7 +21,7 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
  * Ores and other underground features (geodes, dungeons, dripstone, lava lakes...) are placed at absolute heights
  * made for a world whose surface is near Y 64. In Terra Vasta the surface can be thousands of blocks higher or lower,
  * so those heights are read as depths below the local surface instead, and the whole vanilla layering repeats every
- * 384 blocks further down: every depth of stone has the same ores a vanilla world has.
+ * 384 blocks further down (8 layers): every depth of stone has the same ores a vanilla world has.
  */
 @Mixin(HeightRangePlacement.class)
 public abstract class HeightRangePlacementMixin {
@@ -48,7 +48,9 @@ public abstract class HeightRangePlacementMixin {
         final int surface = (int) Math.floor(model.height(pos.getX(), pos.getZ()));
         final int x = pos.getX(), z = pos.getZ(), floor = minY + 4;
         final Stream.Builder<BlockPos> out = Stream.builder();
-        for (int yy = surface - depth; yy > floor; yy -= PERIOD)
+        // at most 8 layers (about 3000 blocks of rock): decorating every 384 blocks of a 30 000-block column is slow
+        int k = 0;
+        for (int yy = surface - depth; yy > floor && k < 8; yy -= PERIOD, k++)
             out.add(new BlockPos(x, yy, z));
         cir.setReturnValue(out.build());
     }

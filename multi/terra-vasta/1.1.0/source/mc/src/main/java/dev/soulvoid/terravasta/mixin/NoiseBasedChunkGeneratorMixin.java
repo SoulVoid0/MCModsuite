@@ -82,6 +82,33 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             Beardifier.forStructuresInChunk(structures, cp), gs, globalFluidPicker.get(), blender));
     }
 
+    /** Marks the surface band so {@link ChunkBiomeMixin} only samples biomes in full detail where they matter. */
+    @Inject(method = "doCreateBiomes", at = @At("HEAD"), require = 0)
+    private void terravasta$biomeBand(final Blender blender, final RandomState random, final StructureManager structures,
+        final ChunkAccess chunk, final org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        final TerrainModel model = TerraWorlds.model(random);
+        if (model == null) {
+            dev.soulvoid.terravasta.worldgen.BiomeBand.CURRENT.remove();
+            return;
+        }
+        final ChunkPos cp = chunk.getPos();
+        float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+        for (int dz = 0; dz <= 16; dz += 8)
+            for (int dx = 0; dx <= 16; dx += 8) {
+                final float h = model.height(cp.getMinBlockX() + dx, cp.getMinBlockZ() + dz);
+                lo = Math.min(lo, h);
+                hi = Math.max(hi, h);
+            }
+        dev.soulvoid.terravasta.worldgen.BiomeBand.CURRENT.set(new dev.soulvoid.terravasta.worldgen.BiomeBand(
+            Math.floorDiv((int) lo - 128, 16), Math.floorDiv((int) hi + 64, 16)));
+    }
+
+    @Inject(method = "doCreateBiomes", at = @At("RETURN"), require = 0)
+    private void terravasta$biomeBandEnd(final Blender blender, final RandomState random, final StructureManager structures,
+        final ChunkAccess chunk, final org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        dev.soulvoid.terravasta.worldgen.BiomeBand.CURRENT.remove();
+    }
+
     @Inject(method = "fillFromNoise", at = @At("HEAD"), cancellable = true)
 //#if MC >= 12100
     private void terravasta$fastFill(final Blender blender,
@@ -154,13 +181,14 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         }
 
         final int n = chunk.getSectionsCount();
-        final boolean[] vanilla = new boolean[n];
+        final boolean[] vanilla = new boolean[n], cavern = new boolean[n];
         for (int i = 0; i < n; i++) {
             final int y0 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i)), y1 = y0 + 16;
             if (y0 < minY || y1 > maxY)
                 continue;
+            // deep cavern sections are carved directly from the terrain model below (much cheaper than vanilla's fill)
+            cavern[i] = y1 > cavLo && y0 < cavHi && y1 <= lo;
             vanilla[i] = (y1 > lo && y0 < hi) // surface band
-                || (y1 > cavLo && y0 < cavHi) // massive caverns
                 || y0 == minY // bedrock floor
                 || (y1 > -64 && y0 < 64 && y0 < hi) // ore veins and the deepslate transition
                 || (wet && y0 <= sea - 1 && sea - 1 < y1); // sea surface
@@ -220,6 +248,49 @@ public abstract class NoiseBasedChunkGeneratorMixin {
 //#endif
                 old.getBiomes());
         }
+        // massive caverns in the rock below the surface band: terrain model density on vanilla's cell grid
+        // (4 x 8 x 4 blocks), interpolated like vanilla does, air where it is negative
+        final BlockState air = Blocks.AIR.defaultBlockState();
+        final int bx = cp.getMinBlockX(), bz = cp.getMinBlockZ();
+        final double[] d = new double[5 * 3 * 5];
+        for (int i = 0; i < n; i++) {
+            if (!cavern[i] || vanilla[i])
+                continue;
+            final int y0 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i));
+            boolean any = false;
+            for (int cx = 0; cx < 5; cx++)
+                for (int cz = 0; cz < 5; cz++)
+                    for (int cy = 0; cy < 3; cy++) {
+                        final double v = model.density(bx + cx * 4, y0 + cy * 8, bz + cz * 4);
+                        d[(cx * 5 + cz) * 3 + cy] = v;
+                        any |= v < 0;
+                    }
+            if (!any)
+                continue;
+            final LevelChunkSection sec = sections[i];
+            for (int x = 0; x < 16; x++) {
+                final int cx = x >> 2;
+                final double fx = (x & 3) / 4.0;
+                for (int z = 0; z < 16; z++) {
+                    final int cz = z >> 2;
+                    final double fz = (z & 3) / 4.0;
+                    for (int y = 0; y < 16; y++) {
+                        final int cy = y >> 3;
+                        final double fy = (y & 7) / 8.0;
+                        final double c00 = lerp(fy, d[(cx * 5 + cz) * 3 + cy], d[(cx * 5 + cz) * 3 + cy + 1]);
+                        final double c10 = lerp(fy, d[((cx + 1) * 5 + cz) * 3 + cy], d[((cx + 1) * 5 + cz) * 3 + cy + 1]);
+                        final double c01 = lerp(fy, d[(cx * 5 + cz + 1) * 3 + cy], d[(cx * 5 + cz + 1) * 3 + cy + 1]);
+                        final double c11 = lerp(fy, d[((cx + 1) * 5 + cz + 1) * 3 + cy], d[((cx + 1) * 5 + cz + 1) * 3 + cy + 1]);
+                        if (lerp(fz, lerp(fx, c00, c10), lerp(fx, c01, c11)) < 0)
+                            sec.setBlockState(x, y, z, air, false);
+                    }
+                }
+            }
+        }
         return chunk;
+    }
+
+    private static double lerp(final double t, final double a, final double b) {
+        return a + t * (b - a);
     }
 }
