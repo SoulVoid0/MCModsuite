@@ -1,16 +1,23 @@
+// 26.x ships unobfuscated: no mappings and no remapping (plugin net.fabricmc.fabric-loom instead of fabric-loom)
+def unobf = rootProject.mcInt(project.minecraft_version) >= 260000
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.layered {
-        officialMojangMappings()
-        if (project.hasProperty('parchment_version'))
-            parchment("org.parchmentmc.data:parchment-${project.parchment_minecraft}:${project.parchment_version}@zip")
+    if (unobf) {
+        implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+        implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    } else {
+        mappings loom.layered {
+            officialMojangMappings()
+            if (project.hasProperty('parchment_version'))
+                parchment("org.parchmentmc.data:parchment-${project.parchment_minecraft}:${project.parchment_version}@zip")
+        }
+        modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+        modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
     }
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 }
 repositories { maven { url = 'https://maven.parchmentmc.org' } }
 loom {
-    mixin { defaultRefmapName = 'terravasta.refmap.json' }
+    if (!unobf) mixin { defaultRefmapName = 'terravasta.refmap.json' }
     runs {
         selfTest {
             server()

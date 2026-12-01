@@ -9,7 +9,10 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = "terravasta", value = Dist.CLIENT)
 public final class AutoTestForge {
     @SubscribeEvent
-    public static void screen(final ScreenEvent.Init.Post e) { AutoTestClient.onScreen(e.getScreen()); }
+    public static void screen(final ScreenEvent.Init.Post e) {
+        org.slf4j.LoggerFactory.getLogger("AutoTestForge").info("[TV auto] screen {}", e.getScreen().getClass().getName());
+        AutoTestClient.onScreen(e.getScreen());
+    }
 
     @SubscribeEvent
     public static void frame(final TickEvent.RenderTickEvent e) { if (e.phase == TickEvent.Phase.END) AutoTestClient.onFrame(); }

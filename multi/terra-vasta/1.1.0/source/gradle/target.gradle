@@ -1,7 +1,9 @@
 // Applied by every target after its loader plugin. Wires common + preprocessed mc sources + loader shim.
 def loader = project.loader
+// NeoForge 1.20.1 is a Forge fork: it builds from the Forge shim (shim=forge) but ships under its own name
+def shim = project.findProperty('shim') ?: loader
 def mcv = project.minecraft_version
-def vars = [MC: rootProject.mcInt(mcv), FABRIC: loader == 'fabric', FORGE: loader == 'forge', NEOFORGE: loader == 'neoforge']
+def vars = [MC: rootProject.mcInt(mcv), FABRIC: shim == 'fabric', FORGE: shim == 'forge', NEOFORGE: shim == 'neoforge']
 
 group = 'dev.soulvoid'
 version = rootProject.mod_version
@@ -18,16 +20,16 @@ def pp = tasks.register('preprocessMc') {
     doLast {
         def out = outDir.get().asFile
         project.delete(out)
-        ['main', loader, 'gametest', "gametest-${loader}"].each { set ->
+        ['main', shim, 'gametest', "gametest-${shim}"].each { set ->
             ['java', 'resources'].each { kind ->
                 def src = new File(mcDir, "${set}/${kind}")
                 if (!src.exists()) return
-                def dst = new File(out, "${set == loader ? 'loader' : (set.startsWith('gametest') ? 'gametest' : set)}/${kind}")
+                def dst = new File(out, "${set == shim ? 'loader' : (set.startsWith('gametest') ? 'gametest' : set)}/${kind}")
                 src.eachFileRecurse(groovy.io.FileType.FILES) { f ->
                     def rel = src.toPath().relativize(f.toPath()).toString()
                     def target = new File(dst, rel)
                     target.parentFile.mkdirs()
-                    if (rel.endsWith('.java') || rel.endsWith('.json') || rel.endsWith('.toml')) {
+                    if (rel.endsWith('.java') || rel.endsWith('.json') || rel.endsWith('.toml') || rel.endsWith('.mcmeta')) {
                         target.text = rootProject.ppText(f.getText('UTF-8'), vars, rel)
                     } else {
                         java.nio.file.Files.copy(f.toPath(), target.toPath())
@@ -71,7 +73,7 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.register('copyJar', Copy) {
-    from(loader == 'fabric' ? tasks.named('remapJar') : tasks.named('jar'))
+    from(tasks.names.contains('remapJar') ? tasks.named('remapJar') : tasks.names.contains('reobfJar') ? tasks.named('reobfJar') : tasks.named('jar'))
     into rootProject.file("dist/${mcv}/${loader}")
     rename { "terra-vasta-${rootProject.mod_version}-${loader}-${mcv}.jar" }
 }

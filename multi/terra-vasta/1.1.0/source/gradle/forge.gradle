@@ -1,6 +1,9 @@
 // Forge (MinecraftForge) targets, built with ModDevGradle's legacyforge plugin (reobfuscates to SRG on jar).
 legacyForge {
-    version = project.loader_version
+    if (project.hasProperty('neoforge_legacy'))
+        enable { neoForgeVersion = project.loader_version }
+    else
+        version = project.loader_version
     if (project.hasProperty('parchment_version')) {
         parchment {
             minecraftVersion = project.parchment_minecraft
