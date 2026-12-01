@@ -22,7 +22,7 @@ import dev.soulvoid.terravasta.TallWorlds;
 @Mixin(BlockPos.class)
 public abstract class BlockPosMixin {
 
-//#if MC >= 12105
+//#if MC >= 12102
     @Shadow @Final @Mutable public static int PACKED_HORIZONTAL_LENGTH;
     @Shadow @Final @Mutable public static int MAX_HORIZONTAL_COORDINATE;
 //#else
@@ -38,7 +38,7 @@ public abstract class BlockPosMixin {
 
     @Inject(method = "<clinit>", at = @At("TAIL"))
     private static void terravasta$repack(final CallbackInfo ci) {
-//#if MC >= 12105
+//#if MC >= 12102
         final int PACKED_X_LENGTH = TallWorlds.XZ_BITS, PACKED_Z_LENGTH = TallWorlds.XZ_BITS;
         PACKED_HORIZONTAL_LENGTH = TallWorlds.XZ_BITS;
         MAX_HORIZONTAL_COORDINATE = (1 << TallWorlds.XZ_BITS) / 2 - 1;

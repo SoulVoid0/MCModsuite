@@ -123,15 +123,31 @@ public final class DeltaStorage {
     /** Turns a full chunk tag into a delta tag in place (IO thread, when the copied chunk is written). */
     public static void applyTo(final CompoundTag tag, final CompoundTag d) {
         // scheduled ticks far from any change were scheduled by world generation: regeneration schedules them again
+//#if MC >= 12105
         final int[] pos = d.getIntArray("pos").orElse(new int[0]);
+//#else
+//$$        final int[] pos = d.getIntArray("pos");
+//#endif
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet changed = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(pos.length);
+//#if MC >= 12105
         final int baseY = d.getIntOr("minSection", 0) << 4, bx = d.getIntOr("bx", 0), bz = d.getIntOr("bz", 0);
+//#else
+//$$        final int baseY = d.getInt("minSection") << 4, bx = d.getInt("bx"), bz = d.getInt("bz");
+//#endif
         for (final int p : pos) {
             final int idx = p & 0xfff;
             changed.add(BlockPos.asLong(bx + (idx & 15), baseY + ((p >>> 12) << 4) + (idx >> 8), bz + ((idx >> 4) & 15)));
         }
+//#if MC >= 12105
         filterTicks(tag.getListOrEmpty("block_ticks"), changed);
+//#else
+//$$        filterTicks(tag.getList("block_ticks", Tag.TAG_COMPOUND), changed);
+//#endif
+//#if MC >= 12105
         filterTicks(tag.getListOrEmpty("fluid_ticks"), changed);
+//#else
+//$$        filterTicks(tag.getList("fluid_ticks", Tag.TAG_COMPOUND), changed);
+//#endif
         tag.remove("sections");
         tag.remove("Heightmaps");
         tag.remove("CarvingMasks");
@@ -142,8 +158,16 @@ public final class DeltaStorage {
 
     private static void filterTicks(final ListTag ticks, final it.unimi.dsi.fastutil.longs.LongOpenHashSet changed) {
         for (int i = ticks.size() - 1; i >= 0; i--) {
+//#if MC >= 12105
             final CompoundTag t = ticks.getCompoundOrEmpty(i);
+//#else
+//$$            final CompoundTag t = ticks.getCompound(i);
+//#endif
+//#if MC >= 12105
             final int x = t.getIntOr("x", 0), y = t.getIntOr("y", 0), z = t.getIntOr("z", 0);
+//#else
+//$$            final int x = t.getInt("x"), y = t.getInt("y"), z = t.getInt("z");
+//#endif
             boolean near = false;
             for (int dy = -2; dy <= 2 && !near; dy++)
                 for (int dx = -2; dx <= 2 && !near; dx++)
@@ -158,18 +182,42 @@ public final class DeltaStorage {
 
     /** Puts saved changes back into a freshly regenerated chunk (called at the end of its LevelChunk constructor). */
     public static void apply(final ServerLevel level, final LevelChunk chunk, final CompoundTag tag, final ChunkAccessor acc) {
+//#if MC >= 12105
         final CompoundTag d = tag.getCompoundOrEmpty(KEY);
+//#else
+//$$        final CompoundTag d = tag.getCompound(KEY);
+//#endif
         final ChunkPos cp = chunk.getPos();
         final LevelChunkSection[] sections = chunk.getSections();
+//#if MC >= 12105
         final int savedMin = d.getIntOr("minSection", 0);
+//#else
+//$$        final int savedMin = d.getInt("minSection");
+//#endif
         final int shift = savedMin - chunk.getMinSectionY();
+//#if MC >= 12105
         final ListTag paletteTag = d.getListOrEmpty("palette");
+//#else
+//$$        final ListTag paletteTag = d.getList("palette", Tag.TAG_COMPOUND);
+//#endif
         final var blocks = level.holderLookup(Registries.BLOCK);
         final BlockState[] palette = new BlockState[paletteTag.size()];
         for (int i = 0; i < palette.length; i++)
+//#if MC >= 12105
             palette[i] = NbtUtils.readBlockState(blocks, paletteTag.getCompoundOrEmpty(i));
+//#else
+//$$            palette[i] = NbtUtils.readBlockState(blocks, paletteTag.getCompound(i));
+//#endif
+//#if MC >= 12105
         final int[] pos = d.getIntArray("pos").orElse(new int[0]);
+//#else
+//$$        final int[] pos = d.getIntArray("pos");
+//#endif
+//#if MC >= 12105
         final int[] st = d.getIntArray("st").orElse(new int[0]);
+//#else
+//$$        final int[] st = d.getIntArray("st");
+//#endif
         int skipped = 0;
         for (int i = 0; i < pos.length; i++) {
             final int s = (pos[i] >>> 12) + shift;
@@ -187,15 +235,35 @@ public final class DeltaStorage {
         // block entities: the saved set is complete, replace the regenerated ones
         acc.blockEntities().clear();
         acc.pendingBlockEntities().clear();
+//#if MC >= 12105
         final ListTag bes = tag.getListOrEmpty("block_entities");
+//#else
+//$$        final ListTag bes = tag.getList("block_entities", Tag.TAG_COMPOUND);
+//#endif
         for (int i = 0; i < bes.size(); i++) {
+//#if MC >= 12105
             final CompoundTag be = bes.getCompoundOrEmpty(i);
+//#else
+//$$            final CompoundTag be = bes.getCompound(i);
+//#endif
+//#if MC >= 12105
             if (be.getBooleanOr("keepPacked", false)) {
+//#else
+//$$            if (be.getBoolean("keepPacked")) {
+//#endif
                 // pending data of a block that is no longer there (generation changed under it): drop it quietly
+//#if MC >= 12105
                 if (chunk.getBlockState(BlockEntity.getPosFromTag(cp, be)).hasBlockEntity())
+//#else
+//$$                if (chunk.getBlockState(BlockEntity.getPosFromTag(be)).hasBlockEntity())
+//#endif
                     chunk.setBlockEntityNbt(be);
             } else {
+//#if MC >= 12105
                 final BlockPos bp = BlockEntity.getPosFromTag(cp, be);
+//#else
+//$$                final BlockPos bp = BlockEntity.getPosFromTag(be);
+//#endif
                 final net.minecraft.world.level.block.state.BlockState bs = chunk.getBlockState(bp);
                 if (!bs.hasBlockEntity())
                     continue; // the block is gone (generation changed under it): drop its data quietly
@@ -208,12 +276,24 @@ public final class DeltaStorage {
         // scheduled ticks
         // the regenerated chunk's own generation ticks plus the saved ones (same position and type merge)
         final long now = level.getGameTime();
+//#if MC >= 12105
         final java.util.List<net.minecraft.world.ticks.SavedTick<Block>> blockTicks = new java.util.ArrayList<>(acc.blockTicks().pack(now));
         BLOCK_TICKS.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag.getListOrEmpty("block_ticks")).result().ifPresent(blockTicks::addAll);
         final java.util.List<net.minecraft.world.ticks.SavedTick<net.minecraft.world.level.material.Fluid>> fluidTicks =
             new java.util.ArrayList<>(acc.fluidTicks().pack(now));
         FLUID_TICKS.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag.getListOrEmpty("fluid_ticks")).result().ifPresent(fluidTicks::addAll);
         acc.setTicks(new net.minecraft.world.ticks.LevelChunkTicks<>(blockTicks), new net.minecraft.world.ticks.LevelChunkTicks<>(fluidTicks));
+//#else
+//$$        final net.minecraft.nbt.ListTag blockTicks = acc.blockTicks().save(now, b -> BuiltInRegistries.BLOCK.getKey(b).toString());
+//$$        blockTicks.addAll(tag.getList("block_ticks", Tag.TAG_COMPOUND));
+//$$        final net.minecraft.nbt.ListTag fluidTicks = acc.fluidTicks().save(now, f -> BuiltInRegistries.FLUID.getKey(f).toString());
+//$$        fluidTicks.addAll(tag.getList("fluid_ticks", Tag.TAG_COMPOUND));
+//$$        acc.setTicks(
+//$$            net.minecraft.world.ticks.LevelChunkTicks.load(blockTicks,
+//$$                id -> BuiltInRegistries.BLOCK.getOptional(net.minecraft.resources.ResourceLocation.tryParse(id)), cp),
+//$$            net.minecraft.world.ticks.LevelChunkTicks.load(fluidTicks,
+//$$                id -> BuiltInRegistries.FLUID.getOptional(net.minecraft.resources.ResourceLocation.tryParse(id)), cp));
+//#endif
 
         if (pos.length > 0) {
             net.minecraft.world.level.levelgen.Heightmap.primeHeightmaps(chunk,
@@ -232,7 +312,11 @@ public final class DeltaStorage {
             }
         }
 
+//#if MC >= 12105
         chunk.setInhabitedTime(tag.getLongOr("InhabitedTime", 0L));
+//#else
+//$$        chunk.setInhabitedTime(tag.getLong("InhabitedTime"));
+//#endif
         dev.soulvoid.terravasta.TerraVasta.platform().deltaChunkLoaded(level, chunk, tag);
     }
 
@@ -264,10 +348,12 @@ public final class DeltaStorage {
         return tag;
     }
 
+//#if MC >= 12105
     private static final com.mojang.serialization.Codec<java.util.List<net.minecraft.world.ticks.SavedTick<Block>>> BLOCK_TICKS =
         net.minecraft.world.ticks.SavedTick.codec(BuiltInRegistries.BLOCK.byNameCodec()).listOf();
     private static final com.mojang.serialization.Codec<java.util.List<net.minecraft.world.ticks.SavedTick<net.minecraft.world.level.material.Fluid>>> FLUID_TICKS =
         net.minecraft.world.ticks.SavedTick.codec(BuiltInRegistries.FLUID.byNameCodec()).listOf();
+//#endif
 
     private DeltaStorage() {}
 }

@@ -87,6 +87,11 @@ public final class TerraVastaNeoForge implements Platform {
     public void deltaChunkLoaded(final ServerLevel level, final LevelChunk chunk, final CompoundTag tag) {
 //#if MC >= 12105
         tag.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY).ifPresent(a -> chunk.readAttachmentsFromNBT(level.registryAccess(), a));
+//#else
+//$$        if (tag.contains(AttachmentHolder.ATTACHMENTS_NBT_KEY, Tag.TAG_COMPOUND))
+//$$            chunk.readAttachmentsFromNBT(level.registryAccess(), tag.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY));
+//#endif
+//#if MC >= 12102
         NeoForge.EVENT_BUS.post(new ChunkDataEvent.Load(chunk,
 //#if MC >= 12109
             net.minecraft.world.level.chunk.storage.SerializableChunkData.parse(level, level.palettedContainerFactory(), tag)));
@@ -94,8 +99,6 @@ public final class TerraVastaNeoForge implements Platform {
 //$$            net.minecraft.world.level.chunk.storage.SerializableChunkData.parse(level, level.registryAccess(), tag)));
 //#endif
 //#else
-//$$        if (tag.contains(AttachmentHolder.ATTACHMENTS_NBT_KEY, Tag.TAG_COMPOUND))
-//$$            chunk.readAttachmentsFromNBT(level.registryAccess(), tag.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY));
 //$$        NeoForge.EVENT_BUS.post(new ChunkDataEvent.Load(chunk, tag, ChunkType.LEVELCHUNK));
 //#endif
     }

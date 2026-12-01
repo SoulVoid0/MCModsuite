@@ -63,7 +63,7 @@ public final class Mc {
 
     public static net.minecraft.world.level.biome.Biome.Precipitation precipitation(final net.minecraft.world.level.biome.Biome b, final BlockPos pos,
                                                                                  final net.minecraft.world.level.Level level) {
-//#if MC >= 12105
+//#if MC >= 12102
         return b.getPrecipitationAt(pos, level.getSeaLevel());
 //#else
 //$$        return b.getPrecipitationAt(pos);

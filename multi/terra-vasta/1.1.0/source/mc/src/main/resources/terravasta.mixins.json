@@ -37,12 +37,15 @@
   "client": [
     "client.LevelRendererMixin",
     "client.FogRendererMixin",
-//#if MC >= 12105
+//#if MC >= 12102
     "client.GameRendererMixin",
     "client.ClientLevelMixin",
     "client.CloudRendererMixin",
-//#else
+//#endif
+//#if MC < 12102
     "client.ShaderInstanceAccessor",
+//#endif
+//#if MC < 12105
     "client.ViewAreaMixin",
 //#endif
     "client.WorldCreationUiStateMixin"

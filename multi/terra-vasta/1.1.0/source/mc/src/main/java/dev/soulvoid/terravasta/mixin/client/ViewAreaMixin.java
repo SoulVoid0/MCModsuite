@@ -84,7 +84,11 @@ public abstract class ViewAreaMixin {
 
     @Inject(method = "setViewDistance", at = @At("TAIL"))
     private void terravasta$window(final int distance, final CallbackInfo ci) {
-        final int win = 2 * (distance + 1) + 1;
+//#if MC >= 12102
+        final int win = Math.max(2 * (distance + 1) + 1, Mth.smallestEncompassingPowerOfTwo(2 * distance + 1) + 1);
+//#else
+//$$        final int win = 2 * (distance + 1) + 1;
+//#endif
         terravasta$window = level.getSectionsCount() > win;
         if (terravasta$window) {
 //#if MC >= 12002
@@ -97,6 +101,47 @@ public abstract class ViewAreaMixin {
         terravasta$base = level.getMinSection();
     }
 
+//#if MC >= 12102
+    @Shadow private net.minecraft.core.SectionPos cameraSectionPos;
+    @Shadow private int viewDistance;
+    @Shadow @Final protected net.minecraft.client.renderer.LevelRenderer levelRenderer;
+
+    @Inject(method = "repositionCamera", at = @At("HEAD"), cancellable = true)
+    private void terravasta$reposition(final net.minecraft.core.SectionPos cam, final CallbackInfo ci) {
+        if (!terravasta$window)
+            return;
+        ci.cancel();
+        terravasta$base = Mth.clamp(cam.y() - sectionGridSizeY / 2, level.getMinSection(), level.getMaxSection() - sectionGridSizeY);
+        for (int i = 0; i < sectionGridSizeX; i++) {
+            final int x0 = cam.x() - viewDistance, x = x0 + Math.floorMod(i - x0, sectionGridSizeX);
+            for (int l = 0; l < sectionGridSizeZ; l++) {
+                final int z0 = cam.z() - viewDistance, z = z0 + Math.floorMod(l - z0, sectionGridSizeZ);
+                for (int o = 0; o < sectionGridSizeY; o++) {
+                    final int y = terravasta$base + Math.floorMod(o - terravasta$base, sectionGridSizeY);
+                    final SectionRenderDispatcher.RenderSection s = sections[getSectionIndex(i, o, l)];
+                    final long node = net.minecraft.core.SectionPos.asLong(x, y, z);
+                    if (s.getSectionNode() != node)
+                        s.setSectionNode(node);
+                }
+            }
+        }
+        cameraSectionPos = cam;
+        levelRenderer.getSectionOcclusionGraph().invalidate();
+    }
+
+    /** Every lookup (setDirty, getRenderSectionAt, the occlusion graph) goes through here. */
+    @Inject(method = "getRenderSection(III)Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;", at = @At("HEAD"), cancellable = true)
+    private void terravasta$section(final int x, final int y, final int z, final CallbackInfoReturnable<SectionRenderDispatcher.RenderSection> cir) {
+        if (!terravasta$window)
+            return;
+        if (y < terravasta$base || y >= terravasta$base + sectionGridSizeY
+            || Math.abs(x - cameraSectionPos.x()) > viewDistance || Math.abs(z - cameraSectionPos.z()) > viewDistance) {
+            cir.setReturnValue(null);
+            return;
+        }
+        cir.setReturnValue(sections[getSectionIndex(Math.floorMod(x, sectionGridSizeX), Math.floorMod(y, sectionGridSizeY), Math.floorMod(z, sectionGridSizeZ))]);
+    }
+//#else
     @Inject(method = "repositionCamera", at = @At("HEAD"), cancellable = true)
     private void terravasta$reposition(final double camX, final double camZ, final CallbackInfo ci) {
         if (!terravasta$window)
@@ -157,4 +202,5 @@ public abstract class ViewAreaMixin {
         cir.setReturnValue(sections[getSectionIndex(Mth.positiveModulo(Mth.floorDiv(pos.getX(), 16), sectionGridSizeX),
             Math.floorMod(sy, sectionGridSizeY), Mth.positiveModulo(Mth.floorDiv(pos.getZ(), 16), sectionGridSizeZ))]);
     }
+//#endif
 }
