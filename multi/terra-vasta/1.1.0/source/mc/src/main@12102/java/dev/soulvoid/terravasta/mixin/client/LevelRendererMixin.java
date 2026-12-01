@@ -50,6 +50,9 @@ public abstract class LevelRendererMixin {
 //$$                                    final boolean sky, final CallbackInfo ci) {
 //#else
 //$$                                    final boolean outline, final net.minecraft.client.Camera camera, final net.minecraft.client.renderer.GameRenderer gr,
+//#if MC < 12104
+//$$                                    final net.minecraft.client.renderer.LightTexture light,
+//#endif
 //$$                                    final Matrix4f view, final Matrix4f proj, final CallbackInfo ci) {
 //#endif
 //$$        terravasta$camera = camera;
