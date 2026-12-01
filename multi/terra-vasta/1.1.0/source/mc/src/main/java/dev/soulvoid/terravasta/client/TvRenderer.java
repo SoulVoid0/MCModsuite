@@ -203,7 +203,7 @@ public final class TvRenderer {
             Gl.bind2D(8, biomes.paletteTex);
             lod.i("uTreeRings", biomes.active() && Config.get(Config.LOD_TREES, true) ? FarBiomes.TREE_RINGS : 0);
             far.draw(lod, biomes, camX, camY, camZ, 0);
-            if (biomes.active() && Config.get(Config.LOD_TREES, true)) {
+            if (biomes.active() && (Config.get(Config.LOD_TREES, true) || Config.get(Config.LOD_STRUCTURES, true))) {
                 tree.use();
                 commonUniforms(tree);
                 far.ringUniforms(tree, camX, camZ, 4);

@@ -146,17 +146,22 @@ public final class FarTerrain {
         lod.i("uPass", pass).i("uTexN", tex);
         for (int L = rings - 1; L >= 0; L--) {
             final int c = cell[L];
+            int hole = 0;
             biomes.ringUniforms(lod, L, camX, camZ, 7, 8);
             lod.i("uRing", L).i("uN", n).f("uCellF", c).i2("uOriginW", originX[L], originZ[L])
                 .f3("uOriginRel", (float) (originX[L] - camX), (float) -camY, (float) (originZ[L] - camZ));
             if (L > 0) {
                 final int fx = originX[L - 1] + cell[L - 1], fz = originZ[L - 1] + cell[L - 1]; // finer ring cell-0 corner
                 final int minI = (fx - (originX[L] + c)) / c, minJ = (fz - (originZ[L] + c)) / c;
-                lod.i4("uHole", minI, minJ, minI + n / 2, minJ + n / 2);
+                // clamp to the grid so the vertex shader's instance remap (which skips the hole) stays exact
+                final int hx0 = Math.max(0, Math.min(n, minI)), hz0 = Math.max(0, Math.min(n, minJ));
+                final int hx1 = Math.max(hx0, Math.min(n, minI + n / 2)), hz1 = Math.max(hz0, Math.min(n, minJ + n / 2));
+                lod.i4("uHole", hx0, hz0, hx1, hz1);
+                hole = (hx1 - hx0) * (hz1 - hz0);
             } else {
                 lod.i4("uHole", 1, 1, 0, 0);
             }
-            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, pass == 0 ? 30 : 6, n * n);
+            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, pass == 0 ? 30 : 6, n * n - hole);
         }
     }
 

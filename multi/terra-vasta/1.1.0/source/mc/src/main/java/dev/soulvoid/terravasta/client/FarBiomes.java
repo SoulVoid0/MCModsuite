@@ -42,6 +42,7 @@ public final class FarBiomes {
     public static final int MAX_BIOMES = 1024, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 128;
     public static final int TREE_CAP = TREE_W * TREE_H / 2;
     private static final int[] CAP_PER_CELL = {3, 2, 1, 1};
+    private static final int STRUCTURE_CAP = 4096;
     public static final int UNKNOWN = 0xFFFF;
 
     /** Biome at a block, from the world's biome source. */
@@ -58,9 +59,13 @@ public final class FarBiomes {
     private final AtomicInteger stamp = new AtomicInteger();
     private final Request[] pending = new Request[FarTerrain.MAX_RINGS];
     private final ConcurrentLinkedQueue<Result> done = new ConcurrentLinkedQueue<>();
+    /** Worker only: the last grid computed per ring, so a ring that moved a few cells only samples the new strip. */
+    private record Grid(int ox, int oz, int cell, int tex, int stamp, short[] ids, float[] h) {}
+    private final Grid[] last = new Grid[FarTerrain.MAX_RINGS];
     private volatile Thread worker;
     private volatile boolean stop;
     private volatile Sampler sampler;
+    private volatile FarStructures.Scanner scanner;
     private volatile TerrainModel model;
     private ResourceKey<Level> dimension;
 
@@ -87,6 +92,7 @@ public final class FarBiomes {
                 model = m;
                 dimension = dim;
                 sampler = s;
+                scanner = s == null || m == null ? null : scannerFor(dim, s, m);
             }
         }
         if (sampler == null)
@@ -118,7 +124,7 @@ public final class FarBiomes {
         }
     }
 
-    private static Sampler samplerFor(final ResourceKey<Level> dim) {
+    public static Sampler samplerFor(final ResourceKey<Level> dim) {
         try {
             final Minecraft mc = Minecraft.getInstance();
             final net.minecraft.server.MinecraftServer srv = mc.getSingleplayerServer();
@@ -135,6 +141,17 @@ public final class FarBiomes {
 //$$            return null;
 //#endif
         } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static FarStructures.Scanner scannerFor(final ResourceKey<Level> dim, final Sampler s, final TerrainModel m) {
+        try {
+            final net.minecraft.server.MinecraftServer srv = Minecraft.getInstance().getSingleplayerServer();
+            final Object lvl = srv == null ? null : srv.getLevel(dim);
+            return lvl == null ? null : FarStructures.scanner(lvl, s, m);
+        } catch (final RuntimeException | LinkageError e) {
+            TerraVasta.LOGGER.warn("[Terra Vasta] far structures unavailable: {}", e.toString());
             return null;
         }
     }
@@ -172,6 +189,7 @@ public final class FarBiomes {
         worker = null;
         reset();
         sampler = null;
+        scanner = null;
         model = null;
         dimension = null;
     }
@@ -248,10 +266,22 @@ public final class FarBiomes {
         final short[] out = new short[tex * tex];
         final float[] h = new float[tex * tex];
         final int sea = m.settings.seaLevel();
+        final Grid prev = last[q.ring];
+        final boolean reuse = prev != null && prev.cell == cell && prev.tex == tex && prev.stamp == q.stamp
+            && (q.ox - prev.ox) % cell == 0 && (q.oz - prev.oz) % cell == 0;
+        final int di = reuse ? (q.ox - prev.ox) / cell : 0, dj = reuse ? (q.oz - prev.oz) / cell : 0;
         for (int j = 0; j < tex; j++) {
             if (stop || q.stamp != stamp.get())
                 return null;
             for (int i = 0; i < tex; i++) {
+                if (reuse) {
+                    final int pi = i + di, pj = j + dj;
+                    if (pi >= 0 && pj >= 0 && pi < tex && pj < tex) {
+                        out[j * tex + i] = prev.ids[pj * tex + pi];
+                        h[j * tex + i] = prev.h[pj * tex + pi];
+                        continue;
+                    }
+                }
                 final int x = q.ox + i * cell + cell / 2, z = q.oz + j * cell + cell / 2;
                 final Column c = m.column(x, z);
                 h[j * tex + i] = c.height;
@@ -259,12 +289,39 @@ public final class FarBiomes {
                 out[j * tex + i] = (short) idOf(s.at(x, y, z));
             }
         }
+        last[q.ring] = new Grid(q.ox, q.oz, cell, tex, q.stamp, out, h);
         float[] trees = null;
         int count = 0;
         if (q.ring < TREE_RINGS) {
             final int cap = CAP_PER_CELL[q.ring];
-            trees = new float[Math.min(TREE_CAP, (tex - 2) * (tex - 2) * cap) * 8];
+            final boolean wantTrees = dev.soulvoid.terravasta.Config.LOD_TREES.get();
+            trees = new float[Math.min(TREE_CAP, (wantTrees ? (tex - 2) * (tex - 2) * cap : 0) + STRUCTURE_CAP) * 8];
             final int maxTrees = trees.length / 8;
+            final FarStructures.Scanner sc = scanner;
+            if (sc != null && dev.soulvoid.terravasta.Config.LOD_STRUCTURES.get()) {
+                final float[] tr = trees;
+                final int[] n = {0};
+                final int limit = Math.min(maxTrees, STRUCTURE_CAP);
+                sc.scan(q.ox + cell, q.oz + cell, q.ox + (tex - 1) * cell, q.oz + (tex - 1) * cell, (x, z, hw, hh, wall, roof, shape) -> {
+                    if (n[0] >= limit || stop)
+                        return false;
+                    final float ht = m.column(x, z).height;
+                    if (ht < sea + 0.5f)
+                        return true;
+                    final int o = n[0]++ * 8;
+                    tr[o] = x - q.ox + 0.5f;
+                    tr[o + 1] = (float) Math.floor(ht + 0.5) + 1f;
+                    tr[o + 2] = z - q.oz + 0.5f;
+                    tr[o + 3] = hw;
+                    tr[o + 4] = wall;
+                    tr[o + 5] = -1 - shape;
+                    tr[o + 6] = hh;
+                    tr[o + 7] = roof;
+                    return true;
+                });
+                count = n[0];
+            }
+            if (wantTrees)
             outer:
             for (int j = 1; j < tex - 1; j++)
                 for (int i = 1; i < tex - 1; i++) {

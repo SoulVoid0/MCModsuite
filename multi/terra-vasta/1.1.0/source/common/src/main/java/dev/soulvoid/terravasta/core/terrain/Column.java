@@ -20,4 +20,7 @@ public final class Column {
 
     // Vanilla multi-noise climate parameters (same ranges as vanilla), so any mod's biomes keep working.
     public float temperature, humidity, continentalness, erosion, weirdness;
+
+    /** Massive cavern layer under this column (filled lazily by the 3D density; NaN = not computed yet). */
+    public float cavStrength = Float.NaN, cavY, cavHalf;
 }

@@ -39,6 +39,28 @@ public final class Config {
             value = v;
         }
 
+        public String key() {
+            return key;
+        }
+
+        public String comment() {
+            return String.join(" ", comment) + range();
+        }
+
+        public boolean client() {
+            return file == CLIENT;
+        }
+
+        /** Sets the value from text (clamped to its range); false when the text is not a valid value. */
+        public boolean setText(final String s) {
+            try {
+                value = parse(s.trim());
+                return true;
+            } catch (final RuntimeException e) {
+                return false;
+            }
+        }
+
         abstract T parse(String s);
 
         String range() {
@@ -116,6 +138,10 @@ public final class Config {
         "instead of everywhere at once. Turned off automatically when PMWeather is installed.");
     private static final Bool SHOWERS = new Bool(COMMON, "weather.showersInClearWeather", true,
         "Occasional local showers even while the global weather is clear.");
+    private static final Bool MASSIVE_CAVES = new Bool(COMMON, "worldgen.massiveCaves", true,
+        "Huge caverns hundreds of blocks wide and tall deep under Terra Vasta terrain (affects newly generated chunks).");
+    private static final Bool STEP_UP = new Bool(COMMON, "player.stepUpFullBlocks", true,
+        "Players walk up full blocks without jumping (not while sneaking). Needs the mod on the server too.");
     private static final Bool SHARE_SEED = new Bool(COMMON, "network.shareSeedWithClients", true,
         "Send the terrain seed to clients so they can draw the far terrain (seed-based LOD) and the",
         "local clouds. Players with the seed can find ores/structures with external tools; turn off on servers",
@@ -130,6 +156,8 @@ public final class Config {
         "How far the far terrain reaches (blocks from you). Up to 30000000 shows the whole world.");
     public static final Bool LOD_TREES = new Bool(CLIENT, "farTerrain.trees", true,
         "Trees and biome colours in the far terrain, read from the world's real biomes (singleplayer / LAN host).");
+    public static final Bool LOD_STRUCTURES = new Bool(CLIENT, "farTerrain.structures", true,
+        "Villages and other surface structures in the far terrain (singleplayer / LAN host).");
     public static final Int LOD_DETAIL = new Int(CLIENT, "farTerrain.ringResolution", 128, 64, 256,
         "Cells per side of each detail ring (more = finer far terrain, more GPU work).");
     public static final Bool LOD_WITH_SHADERPACK = new Bool(CLIENT, "farTerrain.drawWithShaderpack", false,
@@ -158,6 +186,7 @@ public final class Config {
     public static boolean localWeather() { return LOCAL_WEATHER.get(); }
     public static boolean showers() { return SHOWERS.get(); }
     public static boolean shareSeed() { return SHARE_SEED.get(); }
+    public static boolean stepUp() { return STEP_UP.get(); }
 
     public static <T> T get(final Value<T> v, final T fallback) {
         final T t = v.get();
@@ -169,6 +198,27 @@ public final class Config {
         dir = configDir;
         load(COMMON, COMMON_VALUES);
         load(CLIENT, CLIENT_VALUES);
+        apply();
+    }
+
+    /** Pushes options read by code outside this class. */
+    private static void apply() {
+        dev.soulvoid.terravasta.core.terrain.TerrainModel.massiveCaves = MASSIVE_CAVES.get();
+    }
+
+    /** Every option, common ones first (for the config screen). */
+    public static List<Value<?>> all() {
+        final List<Value<?>> l = new ArrayList<>(COMMON_VALUES);
+        l.addAll(CLIENT_VALUES);
+        return l;
+    }
+
+    public static synchronized void saveAll() {
+        if (dir != null) {
+            save(COMMON, COMMON_VALUES);
+            save(CLIENT, CLIENT_VALUES);
+        }
+        apply();
     }
 
     public static synchronized void saveClient() {

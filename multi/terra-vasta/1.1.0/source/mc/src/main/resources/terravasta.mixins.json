@@ -32,6 +32,7 @@
 //#endif
     "NoiseBasedChunkGeneratorMixin",
     "SectionSharingMixin",
+    "StepUpMixin",
 //#if MC < 12000
     "ThreadedLevelLightEngineMixin",
     "LevelLightEngineMixin",

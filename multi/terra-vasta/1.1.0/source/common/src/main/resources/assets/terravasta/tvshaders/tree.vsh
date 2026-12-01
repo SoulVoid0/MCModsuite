@@ -30,6 +30,10 @@ bool vanillaAt(vec2 rel) {
 vec4 tex(int idx) {
     return texelFetch(uTrees, ivec3(idx % 1024, idx / 1024, uRing), 0);
 }
+vec3 unpackRgb(float v) {
+    int p = int(v + 0.5);
+    return vec3(float((p >> 16) & 255), float((p >> 8) & 255), float(p & 255)) / 255.0;
+}
 void cullV() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
@@ -46,35 +50,53 @@ void main() {
         cullV();
         return;
     }
-    int b = int(d.x + 0.5), kind = int(d.y + 0.5);
-    vec4 leaves = texelFetch(uPalette, ivec2(b, 3 + kind * 2), 0);
-    vec4 trunk = texelFetch(uPalette, ivec2(b, 4 + kind * 2), 0);
-    float scale = a.w;
-    float h = leaves.a * d.z * min(1.6, pow(scale, 0.18));
-    int shape = int(trunk.a / 100.0);
-    float r = mod(trunk.a, 100.0) + 0.5;
-    r = min(r * sqrt(scale), uCellF * 0.55);
-
     int vid = gl_VertexID;
     int box = vid / 30 + (3 - uBoxes);
     int f = (vid % 30) / 6, k = vid % 6;
     float y0, y1, w;
     vec3 col;
     float base = a.y;
-    if (box == 0) {
-        w = max(0.5, r * 0.22);
-        y0 = base; y1 = base + h * 0.75;
-        col = trunk.rgb;
-    } else if (box == 1) {
-        if (shape == 1) { w = r; y0 = base + h * 0.25; y1 = base + h * 0.68; }
-        else if (shape == 2) { w = r * 1.15; y0 = base + h * 0.72; y1 = base + h * 0.92; }
-        else { w = r; y0 = base + h * 0.38; y1 = base + h * 0.88; }
-        col = leaves.rgb;
+    if (d.y < -0.5) {
+        // structure building (FarStructures): body box + roof box; colours packed as 0xRRGGBB
+        int st = int(-d.y + 0.5) - 1;
+        if (box == 0) { cullV(); return; }
+        float w0 = a.w, hb = d.z;
+        if (box == 1) {
+            w = w0; y0 = base - 3.0; y1 = base + hb;
+            col = unpackRgb(d.x);
+        } else {
+            col = unpackRgb(d.w);
+            y0 = base + hb;
+            if (st == 0) { w = max(1.5, w0 * 0.7); y1 = y0 + max(2.0, w0 * 0.6); }
+            else if (st == 1) { w = w0 + 0.5; y1 = y0 + 1.0; }
+            else if (st == 2) { w = w0 + 1.0; y1 = y0 + 2.0; }
+            else { w = max(1.5, w0 * 0.55); y1 = y0 + max(2.0, hb * 0.9); }
+        }
     } else {
-        if (shape == 1) { w = r * 0.55; y0 = base + h * 0.68; y1 = base + h * 1.05; }
-        else if (shape == 2) { cullV(); return; }
-        else { w = r * 0.6; y0 = base + h * 0.88; y1 = base + h * 1.02; }
-        col = leaves.rgb * 1.05;
+        int b = int(d.x + 0.5), kind = int(d.y + 0.5);
+        vec4 leaves = texelFetch(uPalette, ivec2(b, 3 + kind * 2), 0);
+        vec4 trunk = texelFetch(uPalette, ivec2(b, 4 + kind * 2), 0);
+        float scale = a.w;
+        float h = leaves.a * d.z * min(1.6, pow(scale, 0.18));
+        int shape = int(trunk.a / 100.0);
+        float r = mod(trunk.a, 100.0) + 0.5;
+        r = min(r * sqrt(scale), uCellF * 0.55);
+
+        if (box == 0) {
+            w = max(0.5, r * 0.22);
+            y0 = base; y1 = base + h * 0.75;
+            col = trunk.rgb;
+        } else if (box == 1) {
+            if (shape == 1) { w = r; y0 = base + h * 0.25; y1 = base + h * 0.68; }
+            else if (shape == 2) { w = r * 1.15; y0 = base + h * 0.72; y1 = base + h * 0.92; }
+            else { w = r; y0 = base + h * 0.38; y1 = base + h * 0.88; }
+            col = leaves.rgb;
+        } else {
+            if (shape == 1) { w = r * 0.55; y0 = base + h * 0.68; y1 = base + h * 1.05; }
+            else if (shape == 2) { cullV(); return; }
+            else { w = r * 0.6; y0 = base + h * 0.88; y1 = base + h * 1.02; }
+            col = leaves.rgb * 1.05;
+        }
     }
     // blocky: whole blocks
     w = floor(w) + 0.5;

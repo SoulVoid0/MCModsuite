@@ -19,6 +19,9 @@ public final class TerraVastaNeoForgeClient {
 //#if MC >= 12005
     public TerraVastaNeoForgeClient(final IEventBus modBus, final ModContainer container) {
         init(modBus);
+        // the mod list's "Config" button
+        container.registerExtensionPoint(net.neoforged.neoforge.client.gui.IConfigScreenFactory.class,
+            (net.neoforged.neoforge.client.gui.IConfigScreenFactory) (owner, parent) -> new TvConfigScreen(parent));
     }
 
 //#endif

@@ -249,7 +249,37 @@ public final class AutoTestClient {
         SCENES.add(new Scene("05_storm_clouds", "weather thunder", new int[] {peak[0] + 3000, peak[1] + 3000}, 0f, -12f, 500, false));
         SCENES.add(new Scene("06_spooky", "weather clear", new int[] {peak[0] - 2500, peak[1] - 2500}, -45f, 8f, 250, true));
         // near the edge of the world (the border sits at +-8.38M): terrain, far terrain and GPU/CPU agreement still exact
+        // the nearest structure the far terrain shows (villages first), seen from beyond vanilla's render distance
+        final int[] st = findStructure(m);
+        if (st != null)
+            SCENES.add(new Scene("08_far_village", "time set 4500", new int[] {st[0] - 420, st[1]}, -90f, 9f, 70, false));
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {8_200_000, 8_200_000}, 45f, 12f, 220, false));
+    }
+
+    private static int[] findStructure(final TerrainModel m) {
+        final Minecraft mc = Minecraft.getInstance();
+        final dev.soulvoid.terravasta.client.FarBiomes.Sampler sampler = dev.soulvoid.terravasta.client.FarBiomes.samplerFor(mc.level.dimension());
+        final net.minecraft.server.MinecraftServer srv = mc.getSingleplayerServer();
+        if (sampler == null || srv == null)
+            return null;
+        final dev.soulvoid.terravasta.client.FarStructures.Scanner sc =
+            dev.soulvoid.terravasta.client.FarStructures.scanner(srv.getLevel(mc.level.dimension()), sampler, m);
+        if (sc == null) {
+            LOG.info("[TV auto] structures: no scanner on this version");
+            return null;
+        }
+        final int[] count = {0};
+        final int[] village = new int[3], any = new int[3];
+        final long t = System.nanoTime();
+        sc.scan(-12000, -12000, 12000, 12000, (x, z, hw, hh, wall, roof, shape) -> {
+            count[0]++;
+            if (any[2] == 0) { any[0] = x; any[1] = z; any[2] = 1; }
+            if (village[2] == 0 && shape == dev.soulvoid.terravasta.client.FarStructures.TOWER && hh < 10) { village[0] = x; village[1] = z; village[2] = 1; }
+            return true;
+        });
+        LOG.info("[TV auto] structures within 12k: {} buildings in {} ms, village at {}", count[0], (System.nanoTime() - t) / 1_000_000,
+            village[2] == 1 ? village[0] + "," + village[1] : "none");
+        return village[2] == 1 ? village : any[2] == 1 ? any : null;
     }
 
     private static void startScene(final Scene s) {

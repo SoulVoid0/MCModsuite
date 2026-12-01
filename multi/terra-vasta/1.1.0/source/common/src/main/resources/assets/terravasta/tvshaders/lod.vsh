@@ -66,7 +66,23 @@ float snowLine(float temperature) {
 }
 
 void main() {
-    int i = gl_InstanceID % uN, j = gl_InstanceID / uN;
+    // instances skip the hole (cells a finer ring draws): rows above it, the rows beside it, rows below it
+    int id = gl_InstanceID, i, j;
+    int hw = uHole.z - uHole.x, hh = uHole.w - uHole.y;
+    if (hw <= 0 || hh <= 0 || id < uHole.y * uN) {
+        i = id % uN; j = id / uN;
+    } else {
+        id -= uHole.y * uN;
+        int wrow = uN - hw;
+        if (id < hh * wrow) {
+            j = uHole.y + id / wrow;
+            int c = id % wrow;
+            i = c < uHole.x ? c : c + hw;
+        } else {
+            id -= hh * wrow;
+            j = uHole.w + id / uN; i = id % uN;
+        }
+    }
     int f = gl_VertexID / 6, k = gl_VertexID % 6;
     vec2 cc = uOriginRel.xz + (vec2(i, j) + 1.5) * uCellF;
     vAlpha = 1.0;

@@ -76,6 +76,7 @@ public final class TerrainModel {
         final TerrainSettings ts = settings;
         out.x = x;
         out.z = z;
+        out.cavStrength = Float.NaN;
 
         // --- domain warp (integer + fraction keeps CPU and GPU exact far from the origin)
         final float wx = fbm(sub(s, 1), x, 0f, z, 0f, 8192, 3, 0.5f) * 1100f
@@ -200,8 +201,11 @@ public final class TerrainModel {
                 + a * 0.4f * grad3(sub(s, 61), x / 17.0, y / 13.0, z / 17.0);
         }
         double dens = d / 8.0;
-        if (settings.caves() && d > 6 && d < 260 && y > settings.minY() + 10) {
-            dens = Math.min(dens, caves(x, y, z, d, col));
+        if (settings.caves() && d > 6 && y > settings.minY() + 10) {
+            if (d < 260)
+                dens = Math.min(dens, caves(x, y, z, d, col));
+            if (massiveCaves && d > 40 && y > settings.minY() + 48)
+                dens = Math.min(dens, caverns(x, y, z, d, col));
         }
         return Math.max(-64.0, Math.min(64.0, dens));
     }
@@ -218,6 +222,35 @@ public final class TerrainModel {
         final float ch = grad3(sub(s, 72), x / 140.0, y / 70.0, z / 140.0) + 0.3f * grad3(sub(s, 73), x / 40.0, y / 30.0, z / 40.0);
         final double cheese = (0.52 - ch) * 9.0;
         return Math.min(tunnels, cheese) + fade;
+    }
+
+    /** Huge caverns, hundreds of blocks wide and tall, with stone pillars holding up the roof. Set by the server config. */
+    public static volatile boolean massiveCaves = true;
+
+    private double caverns(final int x, final int y, final int z, final double depthBelow, final Column col) {
+        // per column (cached): where cavern regions are, how high they reach and at what depth they sit
+        if (Float.isNaN(col.cavStrength)) {
+            final float st = fbm(sub(s, 80), x, 0f, z, 0f, 1400, 2, 0.5f);
+            final float lo = settings.minY() + 120f, hi = Math.max(lo, col.height - 160f);
+            col.cavY = lerp(lo, hi, 0.5f + 0.5f * fbm(sub(s, 84), x, 0f, z, 0f, 3000, 2, 0.5f));
+            col.cavHalf = 40f + 380f * smoothstep(0.08f, 0.45f, st);
+            col.cavStrength = st;
+        }
+        if (col.cavStrength < 0.02f)
+            return 64.0;
+        final float v = Math.abs(y - col.cavY) / col.cavHalf;
+        if (v > 1.25f)
+            return 64.0;
+        final float n = 0.35f * grad3(sub(s, 81), x / 300.0, y / 120.0, z / 300.0)
+            + 0.12f * grad3(sub(s, 82), x / 60.0, y / 40.0, z / 60.0);
+        double cav = (v * v - 1.0 + (0.28 - col.cavStrength) * 3.0 - n) * 14.0;
+        if (cav > 4.0)
+            return 64.0;
+        // pillars and stalactite columns, so a cavern reads as a cave and not an empty void
+        final float pil = Math.abs(grad3(sub(s, 83), x / 45.0, y / 500.0, z / 45.0));
+        cav = Math.max(cav, (0.06 - pil) * 40.0);
+        // closed roof near the surface: only a few deep shafts break through
+        return cav + Math.max(0.0, 70.0 - depthBelow) * 0.3;
     }
 
     /** Height for initial_density / preliminary surface (no 3D noise). */
