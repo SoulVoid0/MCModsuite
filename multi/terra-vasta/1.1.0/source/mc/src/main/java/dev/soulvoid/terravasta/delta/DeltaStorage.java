@@ -180,7 +180,9 @@ public final class DeltaStorage {
         for (int i = 0; i < bes.size(); i++) {
             final CompoundTag be = bes.getCompound(i);
             if (be.getBoolean("keepPacked")) {
-                chunk.setBlockEntityNbt(be);
+                // pending data of a block that is no longer there (generation changed under it): drop it quietly
+                if (chunk.getBlockState(BlockEntity.getPosFromTag(be)).hasBlockEntity())
+                    chunk.setBlockEntityNbt(be);
             } else {
                 final BlockPos bp = BlockEntity.getPosFromTag(be);
                 final net.minecraft.world.level.block.state.BlockState bs = chunk.getBlockState(bp);
