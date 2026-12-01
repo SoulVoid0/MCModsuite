@@ -11,7 +11,7 @@
 12111 \.location\(\) .identifier()
 12102 \bregistryOrThrow\( lookupOrThrow(
 12102 \bgetHolderOrThrow\( getOrThrow(
-260100 \bnet\.minecraft\.Util\b net.minecraft.util.Util
+12111 \bnet\.minecraft\.Util\b net.minecraft.util.Util
 # 26.3 moved the GL backend and the GPU API out of blaze3d into renderpearl (code is written with the 26.3 names)
 -260300 com\.mojang\.renderpearl\.backend\.opengl\b com.mojang.blaze3d.opengl
 -260300 com/mojang/renderpearl/backend/opengl/ com/mojang/blaze3d/opengl/

@@ -62,7 +62,7 @@ public final class ChunkMask {
                 p.set(cx * 16 + 8, Math.max(level.getMinBuildHeight(), y), cz * 16 + 8);
 //#if MC >= 260300
                 if (mc.levelRenderer.isSectionCompiledAndVisible(p, 0L))
-//#elseif MC >= 260100
+//#elseif MC >= 12111
 //$$                if (mc.levelRenderer.isSectionCompiledAndVisible(p))
 //#elseif MC >= 12002
 //$$                if (mc.levelRenderer.isSectionCompiled(p))

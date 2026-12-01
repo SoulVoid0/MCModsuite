@@ -14,7 +14,11 @@ import dev.soulvoid.terravasta.client.TvRenderer;
 public abstract class GameRendererMixin {
 
     @ModifyArg(method = "renderLevel", at = @At(value = "INVOKE",
+//#if MC >= 260100
         target = "Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;"))
+//#else
+//$$        target = "Lnet/minecraft/client/renderer/PerspectiveProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;"))
+//#endif
     private Matrix4f terravasta$projection(final Matrix4f proj) {
         TvRenderer.levelProjection = new Matrix4f(proj);
         return proj;

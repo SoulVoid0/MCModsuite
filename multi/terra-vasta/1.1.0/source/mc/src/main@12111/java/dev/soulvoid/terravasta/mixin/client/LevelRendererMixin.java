@@ -15,8 +15,10 @@ import com.mojang.blaze3d.framegraph.FramePass;
 
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LevelTargetBundle;
+//#if MC >= 260100
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+//#endif
 import net.minecraft.world.level.material.FogType;
 
 import dev.soulvoid.terravasta.client.TvRenderer;
@@ -29,7 +31,25 @@ import dev.soulvoid.terravasta.client.TvRenderer;
 public abstract class LevelRendererMixin {
 
     @Shadow @Final private LevelTargetBundle targets;
+//#if MC >= 260100
     @Shadow @Final private LevelRenderState levelRenderState;
+//#else
+//$$    @Unique private net.minecraft.client.Camera terravasta$camera;
+//$$    @Unique private Matrix4f terravasta$view;
+//$$    @Unique private Matrix4f terravasta$proj;
+//$$    @Unique private float terravasta$pt;
+//$$
+//$$    @Inject(method = "renderLevel", at = @At("HEAD"))
+//$$    private void terravasta$capture(final com.mojang.blaze3d.resource.GraphicsResourceAllocator alloc, final net.minecraft.client.DeltaTracker dt,
+//$$                                    final boolean outline, final net.minecraft.client.Camera camera, final Matrix4f view, final Matrix4f proj,
+//$$                                    final Matrix4f cullProj, final com.mojang.blaze3d.buffers.GpuBufferSlice fog, final org.joml.Vector4f fogColor,
+//$$                                    final boolean sky, final CallbackInfo ci) {
+//$$        terravasta$camera = camera;
+//$$        terravasta$view = view;
+//$$        terravasta$proj = proj;
+//$$        terravasta$pt = dt.getGameTimeDeltaPartialTick(false);
+//$$    }
+//#endif
 
     @Unique private FrameGraphBuilder terravasta$graph;
     @Unique private TvRenderer.Frame terravasta$frame;
@@ -43,6 +63,7 @@ public abstract class LevelRendererMixin {
         target = "Lnet/minecraft/client/renderer/LevelRenderer;addMainPass"),
         index = 0)
     private FrameGraphBuilder terravasta$beforeMain(final FrameGraphBuilder graph) {
+//#if MC >= 260100
         final CameraRenderState c = levelRenderState.cameraRenderState;
         final Matrix4f proj = TvRenderer.levelProjection != null ? new Matrix4f(TvRenderer.levelProjection) : new Matrix4f(c.projectionMatrix);
         final TvRenderer.Frame f = new TvRenderer.Frame(c.pos, c.fogType != FogType.NONE, new Matrix4f(c.viewRotationMatrix), proj,
@@ -50,6 +71,11 @@ public abstract class LevelRendererMixin {
             levelRenderState.worldPartialTicks);
 //#else
 //$$            net.minecraft.client.Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false));
+//#endif
+//#else
+//$$        final Matrix4f proj = TvRenderer.levelProjection != null ? new Matrix4f(TvRenderer.levelProjection) : new Matrix4f(terravasta$proj);
+//$$        final TvRenderer.Frame f = new TvRenderer.Frame(terravasta$camera.position(), terravasta$camera.getFluidInCamera() != FogType.NONE,
+//$$            new Matrix4f(terravasta$view), proj, terravasta$pt);
 //#endif
         terravasta$graph = graph;
         terravasta$frame = f;

@@ -16,7 +16,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
-//#if MC < 260100
+//#if MC < 12111
 //$$import net.minecraft.world.level.GameRules;
 //#endif
 import net.minecraft.world.level.GameType;
@@ -65,7 +65,7 @@ public final class AutoTestClient {
         mc.options.simulationDistance().set(5);
         final String name = "tv-" + System.currentTimeMillis();
         LOG.info("[TV auto] creating world {}", name);
-//#if MC >= 260100
+//#if MC >= 12111
         // game rules are set by command once the world runs
 //#else
 //$$        final GameRules rules = new GameRules();
@@ -79,6 +79,9 @@ public final class AutoTestClient {
 //#if MC >= 260100
             new LevelSettings(name, GameType.CREATIVE, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true,
                 WorldDataConfiguration.DEFAULT),
+//#elseif MC >= 12111
+//$$            new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
+//$$                new net.minecraft.world.level.gamerules.GameRules(net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS), WorldDataConfiguration.DEFAULT),
 //#else
 //$$            new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT),
 //#endif
@@ -93,7 +96,7 @@ public final class AutoTestClient {
 
     private static void cmd(final String c) {
         final MinecraftServer s = Minecraft.getInstance().getSingleplayerServer();
-//#if MC >= 260100
+//#if MC >= 12111
         s.execute(() -> s.getCommands().performPrefixedCommand(
             s.createCommandSourceStack().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER), c));
 //#else
@@ -133,7 +136,7 @@ public final class AutoTestClient {
                 mc.stop();
                 return;
             }
-//#if MC >= 260100
+//#if MC >= 12111
             cmd("gamerule advance_time false");
             cmd("gamerule advance_weather false");
             cmd("gamerule spawn_mobs false");
@@ -229,7 +232,7 @@ public final class AutoTestClient {
 
     private static void shot(final String name) {
         final Minecraft mc = Minecraft.getInstance();
-//#if MC >= 260100
+//#if MC >= 12111
         Screenshot.grab(mc.gameDirectory, name + ".png", dev.soulvoid.terravasta.client.ClientMc.mainTarget(), 1, c -> LOG.info("[TV auto] screenshot {}", name));
 //#else
 //$$        Screenshot.grab(mc.gameDirectory, name + ".png", mc.getMainRenderTarget(), c -> LOG.info("[TV auto] screenshot {}", name));

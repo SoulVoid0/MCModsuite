@@ -3,7 +3,7 @@ package dev.soulvoid.terravasta.client.gl;
 import org.lwjgl.opengl.GL11;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-//#if MC >= 260100
+//#if MC >= 12111
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -20,24 +20,39 @@ public final class GlState {
 
     /** Minecraft is drawing with OpenGL (26.x can also run on Vulkan, where our raw GL passes switch off). */
     public static boolean available(final RenderTarget main) {
-//#if MC >= 260100
-        return main.getColorTexture() instanceof GlTexture;
+//#if MC >= 12111
+        return real(main.getColorTexture()) instanceof GlTexture;
 //#else
 //$$        return true;
 //#endif
     }
 
+//#if MC >= 12111
+    /** Loaders may wrap textures (NeoForge's GPU validation layer): the GL texture is inside. */
+    private static Object real(final Object tex) {
+        Object t = tex;
+        for (int i = 0; i < 4 && t != null && !(t instanceof GlTexture); i++) {
+            try {
+                t = t.getClass().getMethod("getRealTexture").invoke(t);
+            } catch (final ReflectiveOperationException e) {
+                return t;
+            }
+        }
+        return t;
+    }
+//#endif
+
     public static int colorId(final RenderTarget main) {
-//#if MC >= 260100
-        return ((GlTexture) main.getColorTexture()).glId();
+//#if MC >= 12111
+        return ((GlTexture) real(main.getColorTexture())).glId();
 //#else
 //$$        return main.getColorTextureId();
 //#endif
     }
 
     public static int depthId(final RenderTarget main) {
-//#if MC >= 260100
-        return ((GlTexture) main.getDepthTexture()).glId();
+//#if MC >= 12111
+        return ((GlTexture) real(main.getDepthTexture())).glId();
 //#else
 //$$        return main.getDepthTextureId();
 //#endif
@@ -130,7 +145,7 @@ public final class GlState {
     }
 
     public static void scissorOff() {
-//#if MC >= 260100
+//#if MC >= 12111
         GlStateManager._disableScissorTest();
 //#endif
     }
@@ -157,7 +172,7 @@ public final class GlState {
 
     /** Unbinds a sampler object from a texture unit, so the texture's own filtering applies. */
     public static void plainSampler(final int unit) {
-//#if MC >= 260100
+//#if MC >= 12111
         org.lwjgl.opengl.GL33C.glBindSampler(unit, 0);
 //#endif
     }
@@ -188,7 +203,7 @@ public final class GlState {
 
     /** Puts the default blend function and Minecraft's own framebuffer back after a pass. */
     public static void restoreMain(final RenderTarget main) {
-//#if MC >= 260100
+//#if MC >= 12111
         // every vanilla render pass binds its own framebuffer, program and pipeline state
         GlStateManager._glBindFramebuffer(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER, 0);
 //#else

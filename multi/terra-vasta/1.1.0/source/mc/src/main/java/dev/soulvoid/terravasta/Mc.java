@@ -38,7 +38,7 @@ public final class Mc {
 
     // nullable
     public static BlockPos spawnPosInChunk(final net.minecraft.server.level.ServerLevel level, final net.minecraft.world.level.ChunkPos pos) {
-//#if MC >= 260100
+//#if MC >= 12111
         return net.minecraft.server.level.PlayerSpawnFinder.getSpawnPosInChunk(level, pos);
 //#else
 //$$        return net.minecraft.server.level.PlayerRespawnLogic.getSpawnPosInChunk(level, pos);
@@ -63,7 +63,7 @@ public final class Mc {
 
     public static net.minecraft.world.level.biome.Biome.Precipitation precipitation(final net.minecraft.world.level.biome.Biome b, final BlockPos pos,
                                                                                  final net.minecraft.world.level.Level level) {
-//#if MC >= 260100
+//#if MC >= 12111
         return b.getPrecipitationAt(pos, level.getSeaLevel());
 //#else
 //$$        return b.getPrecipitationAt(pos);
