@@ -54,8 +54,17 @@ public final class DeltaStorage {
         return Config.deltaStorage() && isTerraVasta(level);
     }
 
+    private record Active(ServerLevel level, boolean active) {}
+    private static volatile Active last;
+
     public static boolean isTerraVasta(final ServerLevel level) {
-        return ACTIVE.computeIfAbsent(level, l -> TerraWorlds.model(l) != null);
+        // called for every block world generation writes: avoid the synchronized map's lock on the hot path
+        final Active l = last;
+        if (l != null && l.level == level)
+            return l.active;
+        final boolean a = ACTIVE.computeIfAbsent(level, x -> TerraWorlds.model(x) != null);
+        last = new Active(level, a);
+        return a;
     }
 
     public static Map<Long, CompoundTag> pending(final ServerLevel level) {

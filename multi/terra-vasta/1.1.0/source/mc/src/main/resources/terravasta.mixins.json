@@ -34,6 +34,8 @@
     "SectionSharingMixin",
     "StepUpMixin",
     "ChunkBiomeMixin",
+    "EntityChunkLoadMixin",
+    "LevelCollisionMixin",
     "HeightRangePlacementMixin",
 //#if MC < 12102
     "PalettedContainerPackMixin",
@@ -51,6 +53,9 @@
 //#endif
     "client.LevelRendererMixin",
     "client.FogRendererMixin",
+//#if MC >= 12100
+    "client.ClientLightQueueMixin",
+//#endif
 //#if MC >= 12102
     "client.GameRendererMixin",
     "client.ClientLevelMixin",

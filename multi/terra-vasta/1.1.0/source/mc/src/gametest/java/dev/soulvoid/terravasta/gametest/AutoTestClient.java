@@ -178,6 +178,9 @@ public final class AutoTestClient {
 //$$            cmd("difficulty peaceful");
 //#endif
             planScenes(m);
+            final String only = System.getenv("TV_SCENES");
+            if (only != null && !only.isEmpty())
+                SCENES.removeIf(x -> java.util.Arrays.stream(only.split(",")).noneMatch(x.name()::startsWith));
             scene = 0;
             sceneTick = 0;
             startScene(SCENES.get(0));
@@ -190,7 +193,12 @@ public final class AutoTestClient {
             return; // wait for the teleport to arrive
         if (sceneTick == 0) { frames = 0; frameNanos = 0; lastFrame = 0; }
         sceneTick++;
-        if (sceneTick == 370) {
+        final boolean fall = cur.name.startsWith("09") || cur.name.startsWith("10");
+        if (fall && sceneTick <= 200)
+            cmd(cur.name.startsWith("09") ? "execute as @p at @s run tp @s ~ ~-2 ~" : "execute as @p at @s run tp @s ~4 ~ ~");
+        if (fall && sceneTick % 20 == 0)
+            compiledCheck(cur.name + "@" + sceneTick);
+        if (sceneTick == 370 && !fall) {
             // the player may have dropped while chunks loaded: put the camera back before the screenshot
             final TerrainModel tm = TvClientState.model(mc.level.dimension().location());
             final double y = Math.min(net.minecraft.client.Minecraft.getInstance().level.getMaxBuildHeight() - 20, Math.max(tm.column(cur.where[0], cur.where[1]).height, 63) + cur.above);
@@ -272,6 +280,8 @@ public final class AutoTestClient {
         final net.minecraft.core.BlockPos probe = new net.minecraft.core.BlockPos(far, Minecraft.getInstance().level.getMaxBuildHeight() - 1, -far);
         LOG.info("[TV auto] packing {}: limit {}, {} -> {}", dev.soulvoid.terravasta.TallWorlds.tall() ? "tall" : "wide",
             dev.soulvoid.terravasta.TallWorlds.MAX_XZ, probe, net.minecraft.core.BlockPos.of(probe.asLong()));
+        SCENES.add(new Scene("09_fall", "time set 6000", new int[] {peak[0] - 2500, peak[1] - 2500}, 0f, 30f, -120, false));
+        SCENES.add(new Scene("10_flight", "time set 6000", new int[] {peak[0] - 6000, peak[1] - 2500}, -90f, 20f, 60, false));
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));
     }
 
@@ -314,6 +324,36 @@ public final class AutoTestClient {
         frameNanos = 0;
         lastFrame = 0;
         LOG.info("[TV auto] scene {} at {},{},{} (ground {})", s.name, s.where[0], (int) y, s.where[1], (int) h);
+    }
+
+    /** Render sections around the camera that vanilla has compiled, against the client chunks that exist. */
+    private static void compiledCheck(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        final net.minecraft.core.BlockPos c = mc.gameRenderer.getMainCamera().getBlockPosition();
+        int compiled = 0, total = 0, chunks = 0, lit = 0, near = 0;
+        for (int dx = -3; dx <= 3; dx++)
+            for (int dz = -3; dz <= 3; dz++) {
+                final int cx = (c.getX() >> 4) + dx, cz = (c.getZ() >> 4) + dz;
+                if (mc.level.getChunkSource().getChunk(cx, cz, false) != null) chunks++;
+                if (mc.level.getLightEngine().lightOnInSection(net.minecraft.core.SectionPos.of(cx, c.getY() >> 4, cz))) lit++;
+                for (int dy = -3; dy <= 3; dy++) {
+                    total++;
+                    if (mc.levelRenderer.isSectionCompiled(c.offset(dx * 16, dy * 16, dz * 16))) {
+                        compiled++;
+                        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && Math.abs(dz) <= 1) near++;
+                    }
+                }
+            }
+        final net.minecraft.server.level.ServerLevel sl = mc.getSingleplayerServer().getLevel(mc.level.dimension());
+        final int fc = compiled, fn = near, fch = chunks, fl = lit, ft = total;
+        mc.getSingleplayerServer().execute(() -> {
+            int server = 0;
+            for (int dx = -3; dx <= 3; dx++)
+                for (int dz = -3; dz <= 3; dz++)
+                    if (sl.getChunkSource().getChunkNow((c.getX() >> 4) + dx, (c.getZ() >> 4) + dz) != null) server++;
+            LOG.info("[TV auto] compiled {}: {}/{} sections around camera ({}/27 adjacent) at {},{},{}, {}/49 chunks, {}/49 lit, server {}/49 full",
+                name, fc, ft, fn, c.getX(), c.getY(), c.getZ(), fch, fl, server);
+        });
     }
 
     private static void shot(final String name) {

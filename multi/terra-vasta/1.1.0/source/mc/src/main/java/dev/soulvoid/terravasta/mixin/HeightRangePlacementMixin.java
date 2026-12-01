@@ -50,7 +50,7 @@ public abstract class HeightRangePlacementMixin {
         final Stream.Builder<BlockPos> out = Stream.builder();
         // at most 8 layers (about 3000 blocks of rock): decorating every 384 blocks of a 30 000-block column is slow
         int k = 0;
-        for (int yy = surface - depth; yy > floor && k < 8; yy -= PERIOD, k++)
+        for (int yy = surface - depth; yy > floor && k < 4; yy -= PERIOD, k++)
             out.add(new BlockPos(x, yy, z));
         cir.setReturnValue(out.build());
     }

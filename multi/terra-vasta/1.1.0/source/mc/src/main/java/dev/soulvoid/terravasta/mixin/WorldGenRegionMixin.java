@@ -51,11 +51,57 @@ public abstract class WorldGenRegionMixin {
                 .terravasta$mark(((pos.getY() & 15) << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15));
     }
 
+    // ---- chunk lookup cache: features look up the same few chunks millions of times per region
+    @org.spongepowered.asm.mixin.Unique private long terravasta$lastPos = Long.MIN_VALUE;
+    @org.spongepowered.asm.mixin.Unique private Object terravasta$lastStatus;
+    @org.spongepowered.asm.mixin.Unique private ChunkAccess terravasta$lastChunk;
+
+//#if MC >= 12005
+    @Inject(method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
+        at = @At("HEAD"), cancellable = true, require = 0)
+    private void terravasta$cachedChunk(final int x, final int z, final net.minecraft.world.level.chunk.status.ChunkStatus status,
+//#else
+//$$    @Inject(method = "getChunk(IILnet/minecraft/world/level/chunk/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
+//$$        at = @At("HEAD"), cancellable = true, require = 0)
+//$$    private void terravasta$cachedChunk(final int x, final int z, final net.minecraft.world.level.chunk.ChunkStatus status,
+//#endif
+        final boolean nonNull, final CallbackInfoReturnable<ChunkAccess> cir) {
+        final ChunkAccess c = terravasta$lastChunk;
+        if (c != null && terravasta$lastStatus == status && terravasta$lastPos == (((long) x << 32) | (z & 0xffffffffL)))
+            cir.setReturnValue(c);
+    }
+
+//#if MC >= 12005
+    @Inject(method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
+        at = @At("RETURN"), require = 0)
+    private void terravasta$rememberChunk(final int x, final int z, final net.minecraft.world.level.chunk.status.ChunkStatus status,
+//#else
+//$$    @Inject(method = "getChunk(IILnet/minecraft/world/level/chunk/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/ChunkAccess;",
+//$$        at = @At("RETURN"), require = 0)
+//$$    private void terravasta$rememberChunk(final int x, final int z, final net.minecraft.world.level.chunk.ChunkStatus status,
+//#endif
+        final boolean nonNull, final CallbackInfoReturnable<ChunkAccess> cir) {
+        final ChunkAccess c = cir.getReturnValue();
+        if (c == null)
+            return;
+        terravasta$lastChunk = null;
+        terravasta$lastPos = ((long) x << 32) | (z & 0xffffffffL);
+        terravasta$lastStatus = status;
+        terravasta$lastChunk = c;
+    }
+
+    @org.spongepowered.asm.mixin.Unique private long terravasta$fullPos = Long.MIN_VALUE;
+    @org.spongepowered.asm.mixin.Unique private boolean terravasta$fullResult;
+
     @Inject(method = "ensureCanWrite", at = @At("RETURN"), cancellable = true)
     private void terravasta$notIntoFullChunks(final BlockPos pos, final CallbackInfoReturnable<Boolean> cir) {
         if (cir.getReturnValueZ() && DeltaStorage.isTerraVasta(level)) {
-            final ChunkAccess c = getChunk(pos.getX() >> 4, pos.getZ() >> 4);
-            if (dev.soulvoid.terravasta.Mc.isLevelChunk(c))
+            final long key = ((long) (pos.getX() >> 4) << 32) | ((pos.getZ() >> 4) & 0xffffffffL);
+            if (key != terravasta$fullPos) {
+                terravasta$fullResult = dev.soulvoid.terravasta.Mc.isLevelChunk(getChunk(pos.getX() >> 4, pos.getZ() >> 4));
+                terravasta$fullPos = key;
+            }
+            if (terravasta$fullResult)
                 cir.setReturnValue(false);
         }
     }
