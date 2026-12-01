@@ -1,0 +1,39 @@
+// Forge (MinecraftForge) 26.x targets, built with ForgeGradle 7 (Minecraft is unobfuscated: no reobf, no refmap).
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+minecraft {
+    runs {
+        configureEach {
+            systemProperty 'eventbus.api.strictRuntimeChecks', 'true'
+            args '--mixin.config', 'terravasta.mixins.json'
+        }
+        // FG7 takes the launch setup from the run's name, so the autotest is the client run with -Pautotest
+        register('client') {
+            if (project.hasProperty('autotest')) {
+                workingDir = layout.projectDirectory.dir('run-autotest')
+                systemProperty 'terravasta.autotest', 'true'
+                jvmArgs '-Xmx6G'
+            } else {
+                workingDir = layout.projectDirectory.dir('run')
+            }
+        }
+    }
+}
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${project.loader_version}")
+    annotationProcessor 'net.minecraftforge:eventbus-validator:7.0.6'
+}
+jar {
+    manifest.attributes(['MixinConfigs': 'terravasta.mixins.json'])
+}
+configurations { gametestCompileOnly.extendsFrom compileOnly }
+// FG7 runs one mod source set: the autotest code is compiled into main and left out of the jar
+sourceSets.main.java.srcDir(layout.buildDirectory.dir('pp').map { it.dir('gametest/java') })
+sourceSets.main.resources.srcDir(layout.buildDirectory.dir('pp').map { it.dir('gametest/resources') })
+jar { exclude 'dev/soulvoid/terravasta/gametest/**' }
+// FML wants classes and resources of a mod in one folder
+sourceSets.main.output.resourcesDir = sourceSets.main.java.destinationDirectory

@@ -2,7 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "dev.soulvoid.terravasta.mixin",
-//#if FORGE
+//#if FORGE && MC < 260300
   "refmap": "terravasta.refmap.json",
 //#endif
   "compatibilityLevel": "JAVA_17",
