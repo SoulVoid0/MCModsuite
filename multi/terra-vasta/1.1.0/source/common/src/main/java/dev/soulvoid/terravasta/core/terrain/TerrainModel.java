@@ -77,6 +77,7 @@ public final class TerrainModel {
         out.x = x;
         out.z = z;
         out.cavStrength = Float.NaN;
+        out.cavLayer = Integer.MIN_VALUE;
 
         // --- domain warp (integer + fraction keeps CPU and GPU exact far from the origin)
         final float wx = fbm(sub(s, 1), x, 0f, z, 0f, 8192, 3, 0.5f) * 1100f
@@ -205,7 +206,7 @@ public final class TerrainModel {
             if (d < 260)
                 dens = Math.min(dens, caves(x, y, z, d, col));
             if (massiveCaves && d > 40 && y > settings.minY() + 48)
-                dens = Math.min(dens, caverns(x, y, z, d, col));
+                dens = Math.min(dens, caverns(x, y, z, col));
         }
         return Math.max(-64.0, Math.min(64.0, dens));
     }
@@ -224,54 +225,81 @@ public final class TerrainModel {
         return Math.min(tunnels, cheese) + fade;
     }
 
-    /** Huge caverns, hundreds of blocks wide and tall, with stone pillars holding up the roof. Set by the server config. */
+    /**
+     * Huge caverns with stone pillars and tunnel networks around them. They sit in layers every {@link #CAV_SPACING}
+     * blocks from the world bottom up to a few hundred blocks under the surface, so every depth of a tall world has
+     * caves; each layer only exists in some regions. Set by the server config.
+     */
     public static volatile boolean massiveCaves = true;
+    public static final int CAV_SPACING = 640;
+    /** Highest a layer's band reaches above its centre: cavern (1.25 x half height) plus the tunnels around it. */
+    private static final float CAV_MAX_HALF = 90f, CAV_TUNNELS = 60f, CAV_WOBBLE = 40f;
 
-    /** Per column (cached on the column): where cavern regions are, how high they reach and at what depth they sit. */
-    private void cavernColumn(final int x, final int z, final Column col) {
-        if (Float.isNaN(col.cavStrength)) {
-            final float st = fbm(sub(s, 80), x, 0f, z, 0f, 1400, 2, 0.5f);
-            final float lo = settings.minY() + 120f, hi = Math.max(lo, col.height - 160f);
-            col.cavY = lerp(lo, hi, 0.5f + 0.5f * fbm(sub(s, 84), x, 0f, z, 0f, 3000, 2, 0.5f));
-            col.cavHalf = 40f + 380f * smoothstep(0.08f, 0.45f, st);
+    private float cavBase() {
+        return settings.minY() + 200f;
+    }
+
+    /** Fills col.cav* for layer k under this column; false when that layer has no cavern here. */
+    private boolean cavernLayer(final int x, final int z, final int k, final Column col) {
+        if (col.cavLayer != k || Float.isNaN(col.cavStrength)) {
+            final float st = fbm(sub(s, 80 + (k % 13)), x + k * 10007, 0f, z - k * 7001, 0f, 900, 2, 0.5f);
+            col.cavY = cavBase() + k * CAV_SPACING + CAV_WOBBLE * fbm(sub(s, 84), x + k * 3307, 0f, z, 0f, 700, 2, 0.5f);
+            col.cavHalf = 20f + (CAV_MAX_HALF - 20f) * smoothstep(0.08f, 0.45f, st);
             col.cavStrength = st;
+            col.cavLayer = k;
         }
+        // never close to the surface: a cavern band must stay sealed under at least ~120 blocks of rock
+        return col.cavStrength >= 0.02f && col.cavY + 1.25f * col.cavHalf + CAV_TUNNELS < col.height - 120f;
     }
 
     /**
-     * Y range a massive cavern can carve under a column: out[0] (low) .. out[1] (high), or low > high when none. The
-     * fast chunk fill must run the full noise over this range, or caverns get cut off at chunk edges.
+     * Cavern layers under a column: for each, out[2i] = centre Y, out[2i + 1] = half height. Returns the count (out
+     * must hold 2 x 64 floats).
      */
-    public void cavernRange(final int x, final int z, final float[] out) {
-        out[0] = 1f;
-        out[1] = 0f;
+    public int cavernLayers(final int x, final int z, final float[] out) {
         if (!massiveCaves || !settings.caves())
-            return;
+            return 0;
         final Column col = column(x, z);
-        cavernColumn(x, z, col);
-        if (col.cavStrength < 0.02f)
-            return;
-        out[0] = Math.max(settings.minY() + 48f, col.cavY - 1.25f * col.cavHalf - 8f);
-        out[1] = Math.min(col.height - 40f, col.cavY + 1.25f * col.cavHalf + 8f);
+        int n = 0;
+        for (int k = 0; k < 64 && cavBase() + k * CAV_SPACING - CAV_WOBBLE < col.height - 120f; k++)
+            if (cavernLayer(x, z, k, col)) {
+                out[2 * n] = col.cavY;
+                out[2 * n + 1] = col.cavHalf;
+                n++;
+            }
+        return n;
     }
 
-    private double caverns(final int x, final int y, final int z, final double depthBelow, final Column col) {
-        cavernColumn(x, z, col);
-        if (col.cavStrength < 0.02f)
+    /** Vertical extent (below and above the centre) a cavern layer of this half height can carve, tunnels included. */
+    public static float cavernReach(final float half) {
+        return 1.25f * half + CAV_TUNNELS + 8f;
+    }
+
+    private double caverns(final int x, final int y, final int z, final Column col) {
+        final int k = Math.round((y - cavBase()) / CAV_SPACING);
+        if (k < 0 || Math.abs(y - (cavBase() + k * CAV_SPACING)) > 1.25f * CAV_MAX_HALF + CAV_TUNNELS + CAV_WOBBLE)
             return 64.0;
-        final float v = Math.abs(y - col.cavY) / col.cavHalf;
-        if (v > 1.25f)
+        if (!cavernLayer(x, z, k, col))
             return 64.0;
-        final float n = 0.35f * grad3(sub(s, 81), x / 300.0, y / 120.0, z / 300.0)
-            + 0.12f * grad3(sub(s, 82), x / 60.0, y / 40.0, z / 60.0);
-        double cav = (v * v - 1.0 + (0.28 - col.cavStrength) * 3.0 - n) * 14.0;
-        if (cav > 4.0)
+        final float dy = Math.abs(y - col.cavY);
+        if (dy > 1.25f * col.cavHalf + CAV_TUNNELS)
             return 64.0;
-        // pillars and stalactite columns, so a cavern reads as a cave and not an empty void
-        final float pil = Math.abs(grad3(sub(s, 83), x / 45.0, y / 500.0, z / 45.0));
-        cav = Math.max(cav, (0.06 - pil) * 40.0);
-        // closed roof near the surface: only a few deep shafts break through
-        return cav + Math.max(0.0, 70.0 - depthBelow) * 0.3;
+        // tunnels winding around and into the cavern, fading out away from it
+        final float a = grad3(sub(s, 90), x / 60.0, y / 34.0, z / 60.0);
+        final float b = grad3(sub(s, 91), x / 60.0, y / 34.0, z / 60.0);
+        double out = (Math.abs(a) + Math.abs(b) - 0.08) * 14.0 + Math.max(0.0, dy - col.cavHalf) * 0.12;
+        final float v = dy / col.cavHalf;
+        if (v <= 1.25f) {
+            final float n = 0.35f * grad3(sub(s, 81), x / 220.0, y / 90.0, z / 220.0)
+                + 0.14f * grad3(sub(s, 82), x / 50.0, y / 30.0, z / 50.0)
+                + 0.06f * grad3(sub(s, 85), x / 16.0, y / 12.0, z / 16.0);
+            double cav = (v * v - 1.0 + (0.28 - col.cavStrength) * 3.0 - n) * 14.0;
+            // pillars and stalactite columns, so a cavern reads as a cave and not an empty void
+            final float pil = Math.abs(grad3(sub(s, 83), x / 40.0, y / 300.0, z / 40.0));
+            cav = Math.max(cav, (0.06 - pil) * 40.0);
+            out = Math.min(out, cav);
+        }
+        return out;
     }
 
     /** Height for initial_density / preliminary surface (no 3D noise). */

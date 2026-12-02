@@ -23,4 +23,5 @@ public final class Column {
 
     /** Massive cavern layer under this column (filled lazily by the 3D density; NaN = not computed yet). */
     public float cavStrength = Float.NaN, cavY, cavHalf;
+    public int cavLayer = Integer.MIN_VALUE;
 }

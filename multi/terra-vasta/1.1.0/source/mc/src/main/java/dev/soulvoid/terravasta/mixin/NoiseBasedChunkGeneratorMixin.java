@@ -164,30 +164,28 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         lo = Math.max(minY, Math.floorDiv(lo - cellH, 16) * 16);
         hi = Math.min(maxY, Math.floorDiv(hi + cellH + 15, 16) * 16);
 
-        // massive caverns deep under the surface band
-        int cavLo = Integer.MAX_VALUE, cavHi = Integer.MIN_VALUE;
-        final float[] cr = new float[2];
+        // massive cavern layers deep under the surface band: sections any of them can reach
+        final int n = chunk.getSectionsCount();
+        final boolean[] cavern = new boolean[n];
+        final float[] layers = new float[128];
         for (int dz = 0; dz <= 16; dz += 4)
             for (int dx = 0; dx <= 16; dx += 4) {
-                model.cavernRange(cp.getMinBlockX() + dx, cp.getMinBlockZ() + dz, cr);
-                if (cr[0] <= cr[1]) {
-                    cavLo = Math.min(cavLo, (int) Math.floor(cr[0]));
-                    cavHi = Math.max(cavHi, (int) Math.ceil(cr[1]));
+                final int c = model.cavernLayers(cp.getMinBlockX() + dx, cp.getMinBlockZ() + dz, layers);
+                for (int k = 0; k < c; k++) {
+                    final float reach = TerrainModel.cavernReach(layers[2 * k + 1]) + cellH;
+                    final int s0 = Math.max(0, chunk.getSectionIndex(Math.max(minY, (int) Math.floor(layers[2 * k] - reach))));
+                    final int s1 = Math.min(n - 1, chunk.getSectionIndex(Math.min(maxY - 1, (int) Math.ceil(layers[2 * k] + reach))));
+                    for (int i = s0; i <= s1; i++)
+                        cavern[i] = true;
                 }
             }
-        if (cavLo <= cavHi) {
-            cavLo = Math.max(minY, Math.floorDiv(cavLo - cellH, 16) * 16);
-            cavHi = Math.min(maxY, Math.floorDiv(cavHi + cellH + 15, 16) * 16);
-        }
-
-        final int n = chunk.getSectionsCount();
-        final boolean[] vanilla = new boolean[n], cavern = new boolean[n];
+        final boolean[] vanilla = new boolean[n];
         for (int i = 0; i < n; i++) {
             final int y0 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i)), y1 = y0 + 16;
             if (y0 < minY || y1 > maxY)
                 continue;
             // deep cavern sections are carved directly from the terrain model below (much cheaper than vanilla's fill)
-            cavern[i] = y1 > cavLo && y0 < cavHi && y1 <= lo;
+            cavern[i] &= y1 <= lo;
             vanilla[i] = (y1 > lo && y0 < hi) // surface band
                 || y0 == minY // bedrock floor
                 || (y1 > -64 && y0 < 64 && y0 < hi) // ore veins and the deepslate transition

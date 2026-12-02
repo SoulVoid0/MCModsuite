@@ -241,6 +241,10 @@ public final class AutoTestClient {
             }
             final var dim = mc.level.dimension();
             mc.getSingleplayerServer().execute(() -> oreCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, pz));
+            if (s.name.startsWith("11")) {
+                final int py = mc.player.getBlockY();
+                mc.getSingleplayerServer().execute(() -> deepCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, py, pz));
+            }
         }
         if (sceneTick == 430) {
             scene++;
@@ -282,6 +286,30 @@ public final class AutoTestClient {
             dev.soulvoid.terravasta.TallWorlds.MAX_XZ, probe, net.minecraft.core.BlockPos.of(probe.asLong()));
         SCENES.add(new Scene("09_fall", "time set 6000", new int[] {peak[0] - 2500, peak[1] - 2500}, 0f, 30f, -120, false));
         SCENES.add(new Scene("10_flight", "time set 6000", new int[] {peak[0] - 6000, peak[1] - 2500}, -90f, 20f, 60, false));
+        // a deep cavern layer far under a low coast (thousands of blocks down)
+        {
+            final float[] layers = new float[128];
+            int[] deep = null;
+            double deepY = 0, ground = 0;
+            for (int x = -20000; x <= 20000 && deep == null; x += 700)
+                for (int z = -20000; z <= 20000 && deep == null; z += 700) {
+                    final float h = m.height(x, z);
+                    if (h < 40 || h > 400)
+                        continue;
+                    final int c = m.cavernLayers(x, z, layers);
+                    for (int i = 0; i < c; i++)
+                        if (layers[2 * i] < h - 2500 && layers[2 * i + 1] > 60 && m.density(x, (int) layers[2 * i], z) < -2) {
+                            deep = new int[] {x, z};
+                            deepY = layers[2 * i];
+                            ground = h;
+                            break;
+                        }
+                }
+            if (deep != null)
+                SCENES.add(new Scene("11_deep", "time set 6000", deep, 0f, 10f, deepY - Math.max(ground, 63), false));
+            else
+                LOG.warn("[TV auto] no deep cavern found for 11_deep");
+        }
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));
     }
 
@@ -367,6 +395,34 @@ public final class AutoTestClient {
 
     /** Ring 0 heights from the GPU against the CPU model at the same cells. */
     /** Ores in the 3x3 chunks under the player, down to 400 blocks below the surface (server copy). */
+    /** What is around the player deep down: ores, stone variants, structures, and whether the cave is sealed from the sky. */
+    private static void deepCount(final String name, final net.minecraft.server.level.ServerLevel lvl, final int px, final int py, final int pz) {
+        final java.util.Map<String, Integer> blocks = new java.util.TreeMap<>();
+        int air = 0, total = 0;
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++) {
+                final net.minecraft.world.level.chunk.LevelChunk c = lvl.getChunkSource().getChunkNow((px >> 4) + dx, (pz >> 4) + dz);
+                if (c == null)
+                    continue;
+                for (int x = 0; x < 16; x++)
+                    for (int z = 0; z < 16; z++)
+                        for (int y = py - 160; y <= py + 160; y++) {
+                            final net.minecraft.world.level.block.state.BlockState st = c.getBlockState(new net.minecraft.core.BlockPos(x, y, z));
+                            total++;
+                            if (st.isAir()) { air++; continue; }
+                            final String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath();
+                            if (!id.equals("stone") && !id.equals("deepslate"))
+                                blocks.merge(id, 1, Integer::sum);
+                        }
+            }
+        int solidAbove = 0;
+        final int top = (int) dev.soulvoid.terravasta.worldgen.TerraWorlds.model(lvl).height(px, pz);
+        for (int y = py; y < top; y++)
+            if (!lvl.getBlockState(new net.minecraft.core.BlockPos(px, y, pz)).isAir()) solidAbove++;
+        LOG.info("[TV auto] deep {} at y {} (surface {}): air {}/{}, sky light {}, solid above {}, blocks {}", name, py, top, air, total,
+            lvl.getBrightness(net.minecraft.world.level.LightLayer.SKY, new net.minecraft.core.BlockPos(px, py, pz)), solidAbove, blocks);
+    }
+
     private static void oreCount(final String name, final net.minecraft.server.level.ServerLevel lvl, final int px, final int pz) {
         final int cx = px >> 4, cz = pz >> 4;
         final java.util.Map<String, Integer> ores = new java.util.TreeMap<>();

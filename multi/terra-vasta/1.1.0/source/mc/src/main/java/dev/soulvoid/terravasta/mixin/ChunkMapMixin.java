@@ -45,4 +45,20 @@ public abstract class ChunkMapMixin {
         if (DeltaStorage.pending(level).containsKey(dev.soulvoid.terravasta.Mc.packChunk(pos)))
             chunkTypeCache.put(dev.soulvoid.terravasta.Mc.packChunk(pos), (byte) 1);
     }
+
+    /**
+     * A chunk still generating (a proto chunk) that no neighbour's features wrote into is a pure function of the seed:
+     * it is not saved, and simply generated again if it is ever needed. Saving them ran on the server thread and,
+     * with thousands of sections per tall chunk, took most of its time while exploring.
+     */
+    @Inject(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z", at = @At("HEAD"), cancellable = true, require = 0)
+    private void terravasta$skipProto(final ChunkAccess chunk, final CallbackInfoReturnable<Boolean> cir) {
+        if (!(chunk instanceof net.minecraft.world.level.chunk.ProtoChunk) || chunk instanceof net.minecraft.world.level.chunk.ImposterProtoChunk
+            || !DeltaStorage.isTerraVasta(level))
+            return;
+        for (final net.minecraft.world.level.chunk.LevelChunkSection s : chunk.getSections())
+            if (((dev.soulvoid.terravasta.delta.DeltaSection) s).terravasta$changed() != null)
+                return; // holds blocks a finished neighbour put there: keep it
+        cir.setReturnValue(false);
+    }
 }
