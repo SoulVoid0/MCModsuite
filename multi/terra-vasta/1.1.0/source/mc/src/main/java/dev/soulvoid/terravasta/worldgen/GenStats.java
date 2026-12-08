@@ -38,6 +38,16 @@ public final class GenStats {
                 P[4].get() / n, P[5].get() / n, P[6].get() / n);
     }
 
+    private static final AtomicLong WN = new AtomicLong(), WNANOS = new AtomicLong();
+
+    /** Part of the deep rock time spent carving worm caves (logged with the next parts line). */
+    public static void worms(final long nanos) {
+        WN.incrementAndGet();
+        WNANOS.addAndGet(nanos);
+        if (WN.get() % 500 == 0)
+            TerraVasta.LOGGER.info("Terra Vasta: of the deep rock time, worm caves {} ms per chunk", ms(WNANOS, WN.get()));
+    }
+
     private static String ms(final AtomicLong t, final long n) {
         return String.format("%.1f", t.get() / 1e6 / n);
     }

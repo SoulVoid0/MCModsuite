@@ -293,11 +293,18 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         for (int i = 0; i < n; i++)
             if (cavern[i] && !vanilla[i] && !((dev.soulvoid.terravasta.worldgen.SharedSection) sections[i]).terravasta$isShared())
                 carved++;
-        // ores and rock patches in every section that holds its own blocks (caves, the surface band); plain solid
-        // rock stays shared and gets them the first time something breaks into it (worldgen.DeepRock)
-        for (int i = 0; i < n; i++)
-            if (!((dev.soulvoid.terravasta.worldgen.SharedSection) sections[i]).terravasta$isShared() && !sections[i].hasOnlyAir())
-                dev.soulvoid.terravasta.worldgen.DeepRock.decorate(model, sections[i], cp.x, chunk.getSectionYFromSectionIndex(i), cp.z, null);
+        // worm caves in the rock below the surface band, then ores and rock patches in every section with rock in it,
+        // so any wall a cave, a mineshaft or a player opens shows them (worldgen.DeepRock)
+        final boolean worming = caves && dev.soulvoid.terravasta.core.terrain.TerrainModel.massiveCaves;
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<float[][]> worms = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+        final var blobs = dev.soulvoid.terravasta.worldgen.DeepRock.blobCache();
+        for (int i = 0; i < n; i++) {
+            if (sections[i].hasOnlyAir())
+                continue;
+            final int sy = chunk.getSectionYFromSectionIndex(i), y0 = SectionPos.sectionToBlockCoord(sy);
+            sections[i] = dev.soulvoid.terravasta.worldgen.DeepRock.generate(model, sections[i], cp.x, sy, cp.z,
+                worming && !vanilla[i] && y0 + 16 <= lo && y0 > minY ? worms : null, blobs);
+        }
         int band = 0, own = 0;
         for (int i = 0; i < n; i++) {
             band += cavern[i] && !vanilla[i] ? 1 : 0;

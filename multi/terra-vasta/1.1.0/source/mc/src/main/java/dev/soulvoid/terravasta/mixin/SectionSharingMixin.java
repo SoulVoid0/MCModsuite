@@ -34,6 +34,20 @@ public abstract class SectionSharingMixin implements dev.soulvoid.terravasta.wor
         return terravasta$shared;
     }
 
+    @Shadow private short nonEmptyBlockCount;
+    @Shadow private short tickingBlockCount;
+    @Shadow private short tickingFluidCount;
+
+    @Override
+    public void terravasta$install(final PalettedContainer<BlockState> c, final short nonEmpty, final short tickingBlocks,
+        final short tickingFluids) {
+        states = c;
+        terravasta$shared = false;
+        nonEmptyBlockCount = nonEmpty;
+        tickingBlockCount = tickingBlocks;
+        tickingFluidCount = tickingFluids;
+    }
+
     @Shadow @Final @Mutable private PalettedContainer<BlockState> states;
     @Shadow private PalettedContainerRO<Holder<Biome>> biomes;
 

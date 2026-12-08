@@ -31,7 +31,7 @@ public final class DeepRock {
 
     private static final BlockState STONE = Blocks.STONE.defaultBlockState(), DEEPSLATE = Blocks.DEEPSLATE.defaultBlockState();
 
-    private record Kind(BlockState inStone, BlockState inDeepslate, int minSize, int maxSize, boolean patch) {}
+    record Kind(BlockState inStone, BlockState inDeepslate, int minSize, int maxSize, boolean patch) {}
 
     private static final Kind[] KINDS = {
         new Kind(Blocks.TUFF.defaultBlockState(), Blocks.TUFF.defaultBlockState(), 0, 0, true),
@@ -80,51 +80,244 @@ public final class DeepRock {
      */
     public static int decorate(final TerrainModel model, final LevelChunkSection sec, final int sx, final int sy, final int sz,
         final IntConsumer out) {
-        final int minY = model.settings.minY(), sea = model.settings.seaLevel();
+        final Grid g = GRID.get();
+        g.load(sec);
+        decorate(model, g, sx, sy, sz, null);
+        return g.flush(sec, out);
+    }
+
+    /** One ore clump or rock patch: where it starts and its shape. */
+    public record Blob(Kind kind, int x, int y, int z, float rx, float ry, float rz, int size, long shape) {}
+
+    private static final Blob[] NO_BLOBS = new Blob[0];
+
+    /**
+     * As above; cache (nullable) keeps each 16-block cube's blobs for the other sections of the same chunk, which
+     * all look at the cubes around them.
+     */
+    private static int decorate(final TerrainModel model, final Grid sec, final int sx, final int sy, final int sz,
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Blob[]> cache) {
+        final IntConsumer out = null;
         final int bx = sx << 4, by = sy << 4, bz = sz << 4;
-        final Rng r = new Rng();
         int changed = 0;
         for (int dx = -1; dx <= 1; dx++)
-            for (int dz = -1; dz <= 1; dz++) {
-                final int vx = sx + dx, vz = sz + dz;
-                final float surface = model.height((vx << 4) + 8, (vz << 4) + 8);
+            for (int dz = -1; dz <= 1; dz++)
                 for (int dy = -1; dy <= 1; dy++) {
-                    final int vy = sy + dy, cy = (vy << 4) + 8;
-                    if (cy < minY || surface - cy < START_DEPTH)
-                        continue;
-                    final float deep = Math.max(0f, Math.min(1f, (sea - cy) / (float) Math.max(1, sea - minY)));
-                    final boolean stone = cy >= 0;
-                    r.seed(model.seed, vx, vy, vz);
-                    for (int k = 0; k < KINDS.length; k++) {
-                        final float rate = rate(k, deep, stone);
-                        final int n = (int) rate + (r.nextFloat() < rate - (int) rate ? 1 : 0);
-                        final Kind kind = KINDS[k];
-                        for (int i = 0; i < n; i++) {
-                            // every random draw happens whether or not the blob reaches this section, so each cube's
-                            // blobs come out the same whichever section is being decorated
-                            final int ox = (vx << 4) + r.nextInt(16), oy = (vy << 4) + r.nextInt(16), oz = (vz << 4) + r.nextInt(16);
-                            if (kind.patch) {
-                                final float rx = 1.6f + 1.8f * r.nextFloat(), ry = 1.3f + 1.4f * r.nextFloat(), rz = 1.6f + 1.8f * r.nextFloat();
-                                if (near(ox, oy, oz, 4, bx, by, bz))
-                                    changed += ellipsoid(sec, ox - bx, oy - by, oz - bz, rx, ry, rz, kind, out);
-                            } else {
-                                final int size = kind.minSize + r.nextInt(kind.maxSize - kind.minSize + 1);
-                                final long shape = r.nextLong();
-                                if (near(ox, oy, oz, 2, bx, by, bz))
-                                    changed += cluster(sec, ox - bx, oy - by, oz - bz, size, shape, kind, out);
-                            }
-                        }
-                    }
+                    final int vx = sx + dx, vy = sy + dy, vz = sz + dz;
+                    Blob[] blobs;
+                    if (cache != null) {
+                        final long key = ((long) (vx & 0x1FFFFF) << 42) | ((long) (vy & 0x1FFFFF) << 21) | (vz & 0x1FFFFF);
+                        blobs = cache.get(key);
+                        if (blobs == null)
+                            cache.put(key, blobs = blobs(model, vx, vy, vz));
+                    } else
+                        blobs = blobs(model, vx, vy, vz);
+                    for (final Blob b : blobs)
+                        if (b.kind.patch) {
+                            if (near(b.x, b.y, b.z, 4, bx, by, bz))
+                                changed += ellipsoid(sec, b.x - bx, b.y - by, b.z - bz, b.rx, b.ry, b.rz, b.kind, out);
+                        } else if (near(b.x, b.y, b.z, 2, bx, by, bz))
+                            changed += cluster(sec, b.x - bx, b.y - by, b.z - bz, b.size, b.shape, b.kind, out);
+                }
+        return changed;
+    }
+
+    /** A cache for {@link #decorate} shared by the sections of one chunk. */
+    public static it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Blob[]> blobCache() {
+        return new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+    }
+
+    /** The blobs that start in 16-block cube (vx, vy, vz). */
+    private static Blob[] blobs(final TerrainModel model, final int vx, final int vy, final int vz) {
+        final int minY = model.settings.minY(), sea = model.settings.seaLevel();
+        final int cy = (vy << 4) + 8;
+        if (cy < minY || model.height((vx << 4) + 8, (vz << 4) + 8) - cy < START_DEPTH)
+            return NO_BLOBS;
+        final float deep = Math.max(0f, Math.min(1f, (sea - cy) / (float) Math.max(1, sea - minY)));
+        final boolean stone = cy >= 0;
+        final Rng r = new Rng();
+        r.seed(model.seed, vx, vy, vz);
+        final java.util.ArrayList<Blob> out = new java.util.ArrayList<>(16);
+        for (int k = 0; k < KINDS.length; k++) {
+            final float rate = rate(k, deep, stone);
+            final int n = (int) rate + (r.nextFloat() < rate - (int) rate ? 1 : 0);
+            final Kind kind = KINDS[k];
+            for (int i = 0; i < n; i++) {
+                final int ox = (vx << 4) + r.nextInt(16), oy = (vy << 4) + r.nextInt(16), oz = (vz << 4) + r.nextInt(16);
+                if (kind.patch)
+                    out.add(new Blob(kind, ox, oy, oz, 1.6f + 1.8f * r.nextFloat(), 1.3f + 1.4f * r.nextFloat(), 1.6f + 1.8f * r.nextFloat(), 0, 0L));
+                else {
+                    final int size = kind.minSize + r.nextInt(kind.maxSize - kind.minSize + 1);
+                    out.add(new Blob(kind, ox, oy, oz, 0f, 0f, 0f, size, r.nextLong()));
                 }
             }
-        return changed;
+        }
+        return out.toArray(NO_BLOBS);
     }
 
     private static boolean near(final int x, final int y, final int z, final int m, final int bx, final int by, final int bz) {
         return x + m >= bx && x - m < bx + 16 && y + m >= by && y - m < by + 16 && z + m >= bz && z - m < bz + 16;
     }
 
-    private static int ellipsoid(final LevelChunkSection sec, final int cx, final int cy, final int cz, final float rx, final float ry,
+    /**
+     * A section's blocks as a plain array while it is carved and decorated: reading and writing Minecraft's packed
+     * storage block by block (tunnel spheres and patches overlap, so each block is looked at several times) cost
+     * about 45 ms per tall chunk. Changed blocks are written back once, in {@link #flush}.
+     */
+    private static final class Grid {
+        // only the blocks written are held here (stamp == gen); everything else reads through to the section, so
+        // loading a section costs nothing
+        final BlockState[] s = new BlockState[4096];
+        final int[] stamp = new int[4096];
+        final long[] dirty = new long[64];
+        int gen;
+        LevelChunkSection src;
+        boolean shared;
+        BlockState base;
+
+        void load(final LevelChunkSection sec) {
+            if (++gen == 0) {
+                java.util.Arrays.fill(stamp, 0);
+                gen = 1;
+            }
+            java.util.Arrays.fill(dirty, 0L);
+            src = sec;
+            shared = ((SharedSection) sec).terravasta$isShared();
+            base = shared ? sec.getBlockState(0, 0, 0) : null;
+        }
+
+        BlockState get(final int i) {
+            return stamp[i] == gen ? s[i] : shared ? base : src.getBlockState(i & 15, i >> 8, (i >> 4) & 15);
+        }
+
+        void set(final int i, final BlockState st) {
+            s[i] = st;
+            stamp[i] = gen;
+            dirty[i >>> 6] |= 1L << (i & 63);
+        }
+
+        int flush(final LevelChunkSection sec, final IntConsumer out) {
+            int n = 0;
+            for (int w = 0; w < 64; w++) {
+                long word = dirty[w];
+                while (word != 0) {
+                    final int i = (w << 6) | Long.numberOfTrailingZeros(word);
+                    word &= word - 1;
+                    sec.setBlockState(i & 15, i >> 8, (i >> 4) & 15, s[i], false);
+                    if (out != null)
+                        out.accept(i);
+                    n++;
+                }
+            }
+            return n;
+        }
+    }
+
+    private static final ThreadLocal<Grid> GRID = ThreadLocal.withInitial(Grid::new);
+
+    /**
+     * Generation: worm caves (when worms is not null) and then ores and rock patches for one section, read and
+     * written once. Both caches are per chunk.
+     */
+    public static LevelChunkSection generate(final TerrainModel model, final LevelChunkSection sec, final int sx, final int sy, final int sz,
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<float[][]> worms,
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Blob[]> blobs) {
+        final Grid g = GRID.get();
+        g.load(sec);
+        if (worms != null)
+            carveWorms(model, g, sx, sy, sz, worms);
+        decorate(model, g, sx, sy, sz, blobs);
+        boolean any = false;
+        for (final long w : g.dirty)
+            any |= w != 0;
+        if (!any || (g.shared && rebuild(g, sec)))
+            return sec;
+        g.flush(sec, null);
+        return sec;
+    }
+
+    /**
+     * Puts the grid's blocks into a section that was one shared block until now, its block storage built at its final
+     * size in one go and only the changed blocks touched. Writing block by block made the storage repack all 4096
+     * blocks each time it outgrew its palette (one block, then up to 16 kinds, then more), once or twice for every
+     * one of the hundreds of rock sections in a tall chunk. False when it cannot (the caller writes block by block).
+     */
+    private static boolean rebuild(final Grid g, final LevelChunkSection sec) {
+//#if MC >= 12105
+        return false; // the packed layout differs here; block by block is fine
+//#else
+//$$        final net.minecraft.core.IdMap<BlockState> reg = net.minecraft.world.level.block.Block.BLOCK_STATE_REGISTRY;
+//$$        // palette: the old block first (id 0, so untouched blocks are all-zero bits), then each new kind
+//$$        final BlockState[] pal = new BlockState[256];
+//$$        final int[] count = new int[256];
+//$$        pal[0] = g.base;
+//$$        int k = 1, changed = 0;
+//$$        final short[] ids = new short[4096];
+//$$        for (int w = 0; w < 64; w++) {
+//$$            long word = g.dirty[w];
+//$$            while (word != 0) {
+//$$                final int i = (w << 6) | Long.numberOfTrailingZeros(word);
+//$$                word &= word - 1;
+//$$                final BlockState st = g.s[i];
+//$$                int id = 0;
+//$$                while (id < k && pal[id] != st)
+//$$                    id++;
+//$$                if (id == k) {
+//$$                    if (k == 256)
+//$$                        return false;
+//$$                    pal[k++] = st;
+//$$                }
+//$$                ids[i] = (short) id;
+//$$                count[id]++;
+//$$                changed++;
+//$$            }
+//$$        }
+//$$        count[0] += 4096 - changed;
+//$$        final net.minecraft.world.level.chunk.PalettedContainer<BlockState> states;
+//$$        if (count[0] == 0 && k == 2)
+//$$            states = new net.minecraft.world.level.chunk.PalettedContainer<>(reg, pal[1], net.minecraft.world.level.chunk.PalettedContainer.Strategy.SECTION_STATES);
+//$$        else {
+//$$            // the network layout PalettedContainer.read takes: bits, palette, then the packed longs
+//$$            final int bits = k <= 16 ? 4 : 32 - Integer.numberOfLeadingZeros(k - 1);
+//$$            final int perLong = 64 / bits;
+//$$            final long[] data = new long[(4096 + perLong - 1) / perLong];
+//$$            for (int w = 0; w < 64; w++) {
+//$$                long word = g.dirty[w];
+//$$                while (word != 0) {
+//$$                    final int i = (w << 6) | Long.numberOfTrailingZeros(word);
+//$$                    word &= word - 1;
+//$$                    data[i / perLong] |= (long) ids[i] << ((i % perLong) * bits);
+//$$                }
+//$$            }
+//$$            final net.minecraft.network.FriendlyByteBuf buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer(16 + 4 * k + 8 * data.length));
+//$$            buf.writeByte(bits);
+//$$            buf.writeVarInt(k);
+//$$            for (int i = 0; i < k; i++)
+//$$                buf.writeVarInt(reg.getId(pal[i]));
+//$$            buf.writeLongArray(data);
+//$$            states = new net.minecraft.world.level.chunk.PalettedContainer<>(reg, g.base, net.minecraft.world.level.chunk.PalettedContainer.Strategy.SECTION_STATES);
+//$$            states.read(buf);
+//$$        }
+//$$        // the counts LevelChunkSection keeps (recalculating them reads all 4096 blocks again)
+//$$        int nonEmpty = 0, ticking = 0, fluids = 0;
+//$$        for (int i = 0; i < k; i++) {
+//$$            final BlockState st = pal[i];
+//$$            if (!st.isAir())
+//$$                nonEmpty += count[i];
+//$$            if (st.isRandomlyTicking())
+//$$                ticking += count[i];
+//$$            if (!st.getFluidState().isEmpty()) {
+//$$                if (st.getFluidState().isRandomlyTicking())
+//$$                    fluids += count[i];
+//$$            }
+//$$        }
+//$$        ((SharedSection) sec).terravasta$install(states, (short) nonEmpty, (short) ticking, (short) fluids);
+//$$        return true;
+//#endif
+    }
+
+
+    private static int ellipsoid(final Grid sec, final int cx, final int cy, final int cz, final float rx, final float ry,
         final float rz, final Kind kind, final IntConsumer out) {
         int changed = 0;
         final int ex = (int) Math.ceil(rx), ey = (int) Math.ceil(ry), ez = (int) Math.ceil(rz);
@@ -139,7 +332,7 @@ public final class DeepRock {
     }
 
     /** A clump of size blocks: a random walk that stays within 2 blocks of its start, like vanilla's small ore blobs. */
-    private static int cluster(final LevelChunkSection sec, final int cx, final int cy, final int cz, final int size, final long shape,
+    private static int cluster(final Grid sec, final int cx, final int cy, final int cz, final int size, final long shape,
         final Kind kind, final IntConsumer out) {
         final Rng r = new Rng();
         r.state = shape;
@@ -157,14 +350,13 @@ public final class DeepRock {
         return changed;
     }
 
-    private static int place(final LevelChunkSection sec, final int x, final int y, final int z, final Kind kind, final IntConsumer out) {
-        final BlockState s = sec.getBlockState(x, y, z);
+    private static int place(final Grid sec, final int x, final int y, final int z, final Kind kind, final IntConsumer out) {
+        final int i = (y << 8) | (z << 4) | x;
+        final BlockState s = sec.get(i);
         final BlockState to = s == DEEPSLATE ? kind.inDeepslate : s == STONE ? kind.inStone : null;
         if (to == null || to == s)
             return 0;
-        sec.setBlockState(x, y, z, to, false);
-        if (out != null)
-            out.accept((y << 8) | (z << 4) | x);
+        sec.set(i, to);
         return 1;
     }
 
@@ -264,6 +456,119 @@ public final class DeepRock {
 //#else
 //$$        chunk.setUnsaved(true);
 //#endif
+    }
+
+    // ------------------------------------------------------------------ worm caves
+
+    /** Worm caves start this far under the local surface (the surface band above has vanilla's own noise caves). */
+    public static final int WORM_DEPTH = 320;
+    private static final int CELL = 64, MAX_LEN = 56;
+    private static final float[][] NONE = new float[0][];
+
+    /**
+     * Winding tunnels and the odd chamber in the deep rock, a few per 64-block cell. Like the ores they are a pure
+     * function of seed and position: each cell's worms are a list of points with a radius, and a section is carved
+     * where they pass through it (only stone and deepslate, never bedrock, water or anything a structure placed).
+     * They stay within one cell of where they start, so a section only looks at the 27 cells around its own.
+     * cache: worms per cell, shared across the sections of one chunk. Returns the number of blocks carved.
+     */
+    private static int carveWorms(final TerrainModel model, final Grid sec, final int sx, final int sy, final int sz,
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<float[][]> cache) {
+        final int bx = sx << 4, by = sy << 4, bz = sz << 4;
+        final int cx = Math.floorDiv(bx, CELL), cy = Math.floorDiv(by, CELL), cz = Math.floorDiv(bz, CELL);
+        final BlockState air = Blocks.AIR.defaultBlockState();
+        final int floor = model.settings.minY() + 8;
+        int carved = 0;
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dz = -1; dz <= 1; dz++) {
+                    final int x = cx + dx, y = cy + dy, z = cz + dz;
+                    final long key = ((long) (x & 0x1FFFFF) << 42) | ((long) (y & 0x1FFFFF) << 21) | (z & 0x1FFFFF);
+                    float[][] worms = cache.get(key);
+                    if (worms == null) {
+                        worms = worms(model, x, y, z);
+                        cache.put(key, worms);
+                    }
+                    for (final float[] w : worms) {
+                        // w: bounding box (6), then x, y, z, radius per point
+                        if (w[3] < bx || w[0] >= bx + 16 || w[4] < by || w[1] >= by + 16 || w[5] < bz || w[2] >= bz + 16)
+                            continue;
+                        for (int p = 6; p < w.length; p += 4) {
+                            final float px = w[p], py = w[p + 1], pz = w[p + 2], r = w[p + 3];
+                            if (px + r < bx || px - r >= bx + 16 || py + r < by || py - r >= by + 16 || pz + r < bz || pz - r >= bz + 16)
+                                continue;
+                            final int x0 = Math.max(0, (int) Math.floor(px - r) - bx), x1 = Math.min(15, (int) Math.ceil(px + r) - bx);
+                            final int y0 = Math.max(Math.max(0, floor - by), (int) Math.floor(py - r) - by), y1 = Math.min(15, (int) Math.ceil(py + r) - by);
+                            final int z0 = Math.max(0, (int) Math.floor(pz - r) - bz), z1 = Math.min(15, (int) Math.ceil(pz + r) - bz);
+                            final float r2 = r * r;
+                            for (int lx = x0; lx <= x1; lx++)
+                                for (int ly = y0; ly <= y1; ly++)
+                                    for (int lz = z0; lz <= z1; lz++) {
+                                        final float ex = bx + lx + 0.5f - px, ey = by + ly + 0.5f - py, ez = bz + lz + 0.5f - pz;
+                                        if (ex * ex + ey * ey + ez * ez > r2)
+                                            continue;
+                                        final int idx = (ly << 8) | (lz << 4) | lx;
+                                        final BlockState s = sec.get(idx);
+                                        if (s == STONE || s == DEEPSLATE) {
+                                            sec.set(idx, air);
+                                            carved++;
+                                        }
+                                    }
+                        }
+                    }
+                }
+        return carved;
+    }
+
+    private static float[][] worms(final TerrainModel model, final int cx, final int cy, final int cz) {
+        final int ox = cx * CELL, oy = cy * CELL, oz = cz * CELL;
+        final float surface = model.height(ox + CELL / 2, oz + CELL / 2);
+        if (surface - (oy + CELL / 2f) < WORM_DEPTH || oy < model.settings.minY() + 2 * CELL)
+            return NONE;
+        final Rng r = new Rng();
+        r.seed(model.seed ^ 0x2545F4914F6CDD1DL, cx, cy, cz);
+        final int n = 1 + r.nextInt(3);
+        final boolean chamber = r.nextFloat() < 0.2f;
+        final float[][] out = new float[n + (chamber ? 1 : 0)][];
+        for (int k = 0; k < n; k++) {
+            float x = ox + CELL * r.nextFloat(), y = oy + CELL * r.nextFloat(), z = oz + CELL * r.nextFloat();
+            float yaw = (float) (Math.PI * 2 * r.nextFloat()), pitch = (r.nextFloat() - 0.5f) * 0.5f;
+            final int len = 28 + r.nextInt(MAX_LEN - 27);
+            final float r0 = 1.6f + 1.8f * r.nextFloat();
+            final float[] w = new float[6 + 4 * len];
+            float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, z0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE, z1 = -Float.MAX_VALUE;
+            for (int i = 0; i < len; i++) {
+                final float rad = r0 * (0.75f + 0.5f * (float) Math.sin(Math.PI * i / len));
+                w[6 + 4 * i] = x;
+                w[7 + 4 * i] = y;
+                w[8 + 4 * i] = z;
+                w[9 + 4 * i] = rad;
+                x0 = Math.min(x0, x - rad);
+                y0 = Math.min(y0, y - rad);
+                z0 = Math.min(z0, z - rad);
+                x1 = Math.max(x1, x + rad);
+                y1 = Math.max(y1, y + rad);
+                z1 = Math.max(z1, z + rad);
+                x += (float) (Math.cos(yaw) * Math.cos(pitch));
+                z += (float) (Math.sin(yaw) * Math.cos(pitch));
+                y += (float) Math.sin(pitch);
+                yaw += (r.nextFloat() - 0.5f) * 0.35f;
+                pitch = pitch * 0.85f + (r.nextFloat() - 0.5f) * 0.2f;
+            }
+            w[0] = x0;
+            w[1] = y0;
+            w[2] = z0;
+            w[3] = x1;
+            w[4] = y1;
+            w[5] = z1;
+            out[k] = w;
+        }
+        if (chamber) {
+            final float x = ox + CELL * r.nextFloat(), y = oy + 16 + (CELL - 32) * r.nextFloat(), z = oz + CELL * r.nextFloat();
+            final float rad = 4f + 4f * r.nextFloat();
+            out[n] = new float[] {x - rad, y - rad, z - rad, x + rad, y + rad, z + rad, x, y, z, rad};
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ random

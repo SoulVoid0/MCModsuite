@@ -207,6 +207,11 @@ public final class AutoTestClient {
             if (sceneTick == 420) cmd("execute as @p at @s run tp @s ~ ~-1100 ~");
             if (sceneTick == 520 || sceneTick == 820 || sceneTick == 1220) chunkCheck(cur.name + "@" + sceneTick);
             if (sceneTick == 1220) PENDING.add(() -> shot(cur.name));
+            if (sceneTick == 1225) {
+                System.gc();
+                final Runtime rt = Runtime.getRuntime();
+                LOG.info("[TV auto] memory after {}: {} MB in use (heap {} MB)", cur.name, (rt.totalMemory() - rt.freeMemory()) >> 20, rt.totalMemory() >> 20);
+            }
             if (sceneTick == 1240) {
                 scene++;
                 sceneTick = 0;
@@ -713,6 +718,30 @@ public final class AutoTestClient {
     private static void digCheck(final net.minecraft.server.level.ServerLevel lvl, final int px, final int pz) {
         final int cx = px >> 4, cz = pz >> 4;
         final net.minecraft.world.level.chunk.LevelChunk mid = lvl.getChunkSource().getChunkNow(cx, cz);
+        // the whole column under the player, bottom to top in 512-block bands: ore blocks and cave air (worm caves and
+        // caverns) must be there at every depth
+        if (mid != null) {
+            final StringBuilder sb = new StringBuilder();
+            for (int y0 = lvl.getMinBuildHeight(); y0 < Math.min(lvl.getMaxBuildHeight(), 200); y0 += 512) {
+                int ores = 0, air = 0, diamonds = 0;
+                for (int y = y0; y < y0 + 512 && y < lvl.getMaxBuildHeight(); y++)
+                    for (int x = 0; x < 16; x++)
+                        for (int z = 0; z < 16; z++) {
+                            final var st = mid.getBlockState(new net.minecraft.core.BlockPos(x, y, z));
+                            if (st.isAir())
+                                air++;
+                            else {
+                                final String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath();
+                                if (id.endsWith("_ore"))
+                                    ores++;
+                                if (id.endsWith("diamond_ore"))
+                                    diamonds++;
+                            }
+                        }
+                sb.append(String.format(java.util.Locale.ROOT, " [%d..%d ores %d diamonds %d air %d]", y0, y0 + 511, ores, diamonds, air));
+            }
+            LOG.info("[TV auto] column profile at {},{}:{}", px, pz, sb);
+        }
         for (final int y0 : new int[] {-3900, -3000, -2000, -1000}) {
             // the centre chunk is dug first, in plain (undecorated) rock near y0
             int y = y0;
