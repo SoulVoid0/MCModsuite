@@ -22,8 +22,10 @@ include 'common'
 // One project per Minecraft version + loader. Each one compiles common + the shared Minecraft layer (mc/src/main,
 // run through the //#if preprocessor for its version) + its loader's shim (mc/src/<loader>) into one jar.
 // Targets are folders in targets/, each with a gradle.properties that says which version and loader it builds.
+// -Dtv.only=1.21.1-neoforge,1.21.1-fabric configures just those targets (each one otherwise sets up its own Minecraft)
+def tvOnly = System.getProperty('tv.only')?.split(',')?.toList()
 file('targets').eachDir { dir ->
-    if (new File(dir, 'gradle.properties').exists()) {
+    if (new File(dir, 'gradle.properties').exists() && (tvOnly == null || tvOnly.contains(dir.name))) {
         include "t-${dir.name}"
         project(":t-${dir.name}").projectDir = dir
     }

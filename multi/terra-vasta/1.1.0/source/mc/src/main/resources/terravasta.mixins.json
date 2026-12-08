@@ -36,6 +36,11 @@
     "ChunkBiomeMixin",
     "EntityChunkLoadMixin",
     "LevelCollisionMixin",
+    "ServerChunkCacheMixin",
+    "ServerChunkCacheAccessor",
+    "LevelReadyReadsMixin",
+    "LevelChunkDeepRockMixin",
+    "ChunkGeneratorStatsMixin",
     "HeightRangePlacementMixin",
 //#if MC < 12102
     "PalettedContainerPackMixin",

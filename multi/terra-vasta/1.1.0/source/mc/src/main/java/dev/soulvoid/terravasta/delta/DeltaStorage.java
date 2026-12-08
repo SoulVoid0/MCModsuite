@@ -189,6 +189,15 @@ public final class DeltaStorage {
             palette[i] = NbtUtils.readBlockState(blocks, paletteTag.getCompound(i));
         final int[] pos = d.getIntArray("pos");
         final int[] st = d.getIntArray("st");
+        // rock decorated on first touch (worldgen.DeepRock) is not saved block by block: decorate those sections again
+        // before the changes go back on top (each one saved at least one marker block)
+        final dev.soulvoid.terravasta.core.terrain.TerrainModel model = TerraWorlds.model(level);
+        if (model != null)
+            for (final int p : pos) {
+                final int s = (p >>> 12) + shift;
+                if (s >= 0 && s < sections.length && dev.soulvoid.terravasta.worldgen.DeepRock.undecorated(sections[s]))
+                    dev.soulvoid.terravasta.worldgen.DeepRock.materialize(model, chunk, s);
+            }
         int skipped = 0;
         for (int i = 0; i < pos.length; i++) {
             final int s = (pos[i] >>> 12) + shift;

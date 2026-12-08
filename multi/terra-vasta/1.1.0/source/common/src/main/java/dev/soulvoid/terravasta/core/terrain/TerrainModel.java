@@ -228,7 +228,8 @@ public final class TerrainModel {
     /**
      * Huge caverns with stone pillars and tunnel networks around them. They sit in layers every {@link #CAV_SPACING}
      * blocks from the world bottom up to a few hundred blocks under the surface, so every depth of a tall world has
-     * caves; each layer only exists in some regions. Set by the server config.
+     * caves; most regions have each layer (a big cavern where it is strong, smaller pockets and tunnels where it is
+     * weak). Set by the server config.
      */
     public static volatile boolean massiveCaves = true;
     public static final int CAV_SPACING = 640;
@@ -249,7 +250,7 @@ public final class TerrainModel {
             col.cavLayer = k;
         }
         // never close to the surface: a cavern band must stay sealed under at least ~120 blocks of rock
-        return col.cavStrength >= 0.02f && col.cavY + 1.25f * col.cavHalf + CAV_TUNNELS < col.height - 120f;
+        return col.cavStrength >= -0.12f && col.cavY + 1.25f * col.cavHalf + CAV_TUNNELS < col.height - 120f;
     }
 
     /**
@@ -270,9 +271,14 @@ public final class TerrainModel {
         return n;
     }
 
-    /** Vertical extent (below and above the centre) a cavern layer of this half height can carve, tunnels included. */
+    /**
+     * Vertical extent (below and above the centre) a cavern layer of this half height can carve, tunnels included.
+     * The cavern itself ends at 1.25 x half; the tunnel term in {@link #caverns} gains 0.12 per block past half, which
+     * outweighs its most negative noise value (-0.08 x 14 = -1.12) beyond 9.4 blocks. Nothing is carved past this, so
+     * the fill only looks at sections inside it (it used to look at a band 60 blocks wider, mostly solid rock).
+     */
     public static float cavernReach(final float half) {
-        return 1.25f * half + CAV_TUNNELS + 8f;
+        return Math.max(1.25f * half, half + 10f) + 8f;
     }
 
     private double caverns(final int x, final int y, final int z, final Column col) {

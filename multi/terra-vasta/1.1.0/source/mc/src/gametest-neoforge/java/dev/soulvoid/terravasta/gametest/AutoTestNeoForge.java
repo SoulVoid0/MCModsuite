@@ -25,6 +25,23 @@ public final class AutoTestNeoForge {
 
     @SubscribeEvent
     public static void tick(final ClientTickEvent.Post e) { AutoTestClient.onTick(); }
+
+    // chunk life on both sides, for AutoTestClient.chunkCheck
+    @SubscribeEvent
+    public static void sent(final net.neoforged.neoforge.event.level.ChunkWatchEvent.Sent e) { AutoTestClient.trace(e.getPos().x, e.getPos().z, "sent"); }
+
+    @SubscribeEvent
+    public static void unwatch(final net.neoforged.neoforge.event.level.ChunkWatchEvent.UnWatch e) { AutoTestClient.trace(e.getPos().x, e.getPos().z, "unwatch"); }
+
+    @SubscribeEvent
+    public static void load(final net.neoforged.neoforge.event.level.ChunkEvent.Load e) {
+        if (e.getLevel().isClientSide()) AutoTestClient.trace(e.getChunk().getPos().x, e.getChunk().getPos().z, "cload");
+    }
+
+    @SubscribeEvent
+    public static void unload(final net.neoforged.neoforge.event.level.ChunkEvent.Unload e) {
+        if (e.getLevel().isClientSide()) AutoTestClient.trace(e.getChunk().getPos().x, e.getChunk().getPos().z, "cunload");
+    }
 //#else
 //$$    @SubscribeEvent
 //$$    public static void frame(final TickEvent.RenderTickEvent e) { if (e.phase == TickEvent.Phase.END) AutoTestClient.onFrame(); }

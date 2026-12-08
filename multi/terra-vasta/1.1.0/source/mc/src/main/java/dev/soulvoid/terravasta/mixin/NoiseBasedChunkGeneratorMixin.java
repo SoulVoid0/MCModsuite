@@ -141,6 +141,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
 
     private ChunkAccess terravasta$fill0(final TerrainModel model, final Blender blender, final RandomState random,
         final StructureManager structures, final ChunkAccess chunk) {
+        final long t0 = System.nanoTime();
         final NoiseGeneratorSettings gs = settings.value();
         final NoiseSettings ns = gs.noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
         final int minY = ns.minY(), maxY = minY + ns.height(), cellH = ns.getCellHeight();
@@ -192,6 +193,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
                 || (wet && y0 <= sea - 1 && sea - 1 < y1); // sea surface
         }
 
+        final long tA = System.nanoTime();
         final Beardifier beard = Beardifier.forStructuresInChunk(structures, cp);
         final ChunkAccessAccessor acc = (ChunkAccessAccessor) chunk;
         final NoiseChunk prev = acc.terravasta$getNoiseChunk();
@@ -217,6 +219,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
             acc.terravasta$setNoiseChunk(prev);
         }
 
+        final long tB = System.nanoTime();
         // whole sections: rock below the band, water / air above it
         final BlockState stone = gs.defaultBlock();
         final BlockState deep = Blocks.DEEPSLATE.defaultBlockState();
@@ -285,6 +288,22 @@ public abstract class NoiseBasedChunkGeneratorMixin {
                 }
             }
         }
+        final long tC = System.nanoTime();
+        int carved = 0;
+        for (int i = 0; i < n; i++)
+            if (cavern[i] && !vanilla[i] && !((dev.soulvoid.terravasta.worldgen.SharedSection) sections[i]).terravasta$isShared())
+                carved++;
+        // ores and rock patches in every section that holds its own blocks (caves, the surface band); plain solid
+        // rock stays shared and gets them the first time something breaks into it (worldgen.DeepRock)
+        for (int i = 0; i < n; i++)
+            if (!((dev.soulvoid.terravasta.worldgen.SharedSection) sections[i]).terravasta$isShared() && !sections[i].hasOnlyAir())
+                dev.soulvoid.terravasta.worldgen.DeepRock.decorate(model, sections[i], cp.x, chunk.getSectionYFromSectionIndex(i), cp.z, null);
+        int band = 0, own = 0;
+        for (int i = 0; i < n; i++) {
+            band += cavern[i] && !vanilla[i] ? 1 : 0;
+            own += ((dev.soulvoid.terravasta.worldgen.SharedSection) sections[i]).terravasta$isShared() ? 0 : 1;
+        }
+        dev.soulvoid.terravasta.worldgen.GenStats.parts(tA - t0, tB - tA, tC - tB, System.nanoTime() - tC, band, carved, own);
         return chunk;
     }
 

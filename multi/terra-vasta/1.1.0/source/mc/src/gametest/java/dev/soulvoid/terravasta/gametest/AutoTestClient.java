@@ -177,6 +177,7 @@ public final class AutoTestClient {
 //$$            cmd("gamemode creative @a");
 //$$            cmd("difficulty peaceful");
 //#endif
+            startWatchdog();
             planScenes(m);
             final String only = System.getenv("TV_SCENES");
             if (only != null && !only.isEmpty())
@@ -189,10 +190,90 @@ public final class AutoTestClient {
         if (scene >= SCENES.size())
             return;
         final Scene cur = SCENES.get(scene);
+        if (ticks % 100 == 0)
+            LOG.info("[TV auto] progress: scene {} tick {} player {} {} {} screen {}", cur.name, sceneTick,
+                (int) mc.player.getX(), (int) mc.player.getY(), (int) mc.player.getZ(), mc.screen);
+        if (mc.screen instanceof net.minecraft.client.gui.screens.PauseScreen)
+            mc.setScreen(null); // focus loss can pause the game, and a paused singleplayer server sends nothing
         if (sceneTick == 0 && Math.abs(mc.player.getX() - cur.where[0]) + Math.abs(mc.player.getZ() - cur.where[1]) > 64)
             return; // wait for the teleport to arrive
         if (sceneTick == 0) { frames = 0; frameNanos = 0; lastFrame = 0; }
         sceneTick++;
+        if (cur.name.startsWith("14")) {
+            // fly fast over new land for 15 s, jump 1100 up and back, then watch whether everything arrives
+            if (sceneTick <= 300) cmd("execute as @p at @s run tp @s ~4 ~ ~");
+            if (sceneTick == 300) chunkCheck(cur.name + "-stop");
+            if (sceneTick == 320) cmd("execute as @p at @s run tp @s ~ ~1100 ~");
+            if (sceneTick == 420) cmd("execute as @p at @s run tp @s ~ ~-1100 ~");
+            if (sceneTick == 520 || sceneTick == 820 || sceneTick == 1220) chunkCheck(cur.name + "@" + sceneTick);
+            if (sceneTick == 1220) PENDING.add(() -> shot(cur.name));
+            if (sceneTick == 1240) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
+        if (cur.name.startsWith("15")) {
+            // dig into plain rock, leave until the chunk is unloaded and saved, come back: the ores must be the same
+            final var server = mc.getSingleplayerServer();
+            final var dim = mc.level.dimension();
+            if (sceneTick == 60) {
+                final int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+                server.execute(() -> {
+                    final var lvl = server.getLevel(dim);
+                    final var c = lvl.getChunkSource().getChunkNow(px >> 4, pz >> 4);
+                    for (int y = -3000; y > -3400; y -= 16)
+                        if (dev.soulvoid.terravasta.worldgen.DeepRock.undecorated(c.getSection(c.getSectionIndex(y)))) {
+                            RELOAD[0] = new net.minecraft.core.BlockPos(c.getPos().getMinBlockX() + 8, (y & ~15) + 8, c.getPos().getMinBlockZ() + 8);
+                            lvl.setBlock(RELOAD[0], net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+                            RELOAD_ORES[0] = oreSignature(lvl, RELOAD[0]);
+                            LOG.info("[TV auto] reload: dug {}, ores {}", RELOAD[0], RELOAD_ORES[0]);
+                            break;
+                        }
+                });
+            }
+            if (sceneTick == 100) cmd("execute as @p at @s run tp @s ~6000 ~ ~");
+            if (sceneTick == 700 && RELOAD[0] != null) {
+                final net.minecraft.core.BlockPos p = RELOAD[0];
+                server.execute(() -> LOG.info("[TV auto] reload: chunk unloaded while away: {}",
+                    server.getLevel(dim).getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4) == null));
+                cmd("execute as @p at @s run tp @s ~-6000 ~ ~");
+            }
+            if (sceneTick == 1000 && RELOAD[0] != null) {
+                final net.minecraft.core.BlockPos p = RELOAD[0];
+                server.execute(() -> {
+                    final String now = oreSignature(server.getLevel(dim), p);
+                    LOG.info("[TV auto] reload: server ores after coming back {} -> {}", now, now.equals(RELOAD_ORES[0]) ? "SAME" : "DIFFERENT");
+                });
+                final String client = oreSignature(mc.level, p);
+                LOG.info("[TV auto] reload: client ores after coming back {} -> {}", client, client.equals(RELOAD_ORES[0]) ? "SAME" : "DIFFERENT");
+            }
+            if (sceneTick == 1030) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
+        if (cur.name.startsWith("12") || cur.name.startsWith("13")) {
+            // the reported repro: stand on land, go 1100 blocks up, come back, then compare every chunk in view
+            // (13 is the control: same waits, no jump)
+            final boolean jump = cur.name.startsWith("12");
+            if (sceneTick == 300) { chunkCheck(cur.name + "-before"); if (jump) cmd("execute as @p at @s run tp @s ~ ~1100 ~"); }
+            if (sceneTick == 500 && jump) cmd("execute as @p at @s run tp @s ~ ~-1100 ~");
+            if (sceneTick == 700 || sceneTick == 1100) chunkCheck(cur.name + "@" + sceneTick);
+            if (sceneTick == 1100) PENDING.add(() -> shot(cur.name));
+            if (sceneTick == 1130) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
         final boolean fall = cur.name.startsWith("09") || cur.name.startsWith("10");
         if (fall && sceneTick <= 200)
             cmd(cur.name.startsWith("09") ? "execute as @p at @s run tp @s ~ ~-2 ~" : "execute as @p at @s run tp @s ~4 ~ ~");
@@ -202,7 +283,7 @@ public final class AutoTestClient {
             // the player may have dropped while chunks loaded: put the camera back before the screenshot
             final TerrainModel tm = TvClientState.model(mc.level.dimension().location());
             final double y = Math.min(net.minecraft.client.Minecraft.getInstance().level.getMaxBuildHeight() - 20, Math.max(tm.column(cur.where[0], cur.where[1]).height, 63) + cur.above);
-            cmd(String.format("tp @p %d %.1f %d %.1f %.1f", cur.where[0], y, cur.where[1], cur.yaw, cur.pitch));
+            cmd(String.format(java.util.Locale.ROOT, "tp @p %d %.1f %d %.1f %.1f", cur.where[0], y, cur.where[1], cur.yaw, cur.pitch));
             mc.player.getAbilities().flying = true;
         }
         if (sceneTick == 398) {
@@ -244,7 +325,22 @@ public final class AutoTestClient {
             if (s.name.startsWith("11")) {
                 final int py = mc.player.getBlockY();
                 mc.getSingleplayerServer().execute(() -> deepCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, py, pz));
+                mc.getSingleplayerServer().execute(() -> digCheck(mc.getSingleplayerServer().getLevel(dim), px, pz));
             }
+        }
+        if (sceneTick == 425 && !DUG.isEmpty()) {
+            // the client must have received the ores that appeared when the rock was dug into
+            for (final net.minecraft.core.BlockPos p : DUG) {
+                int ores = 0;
+                for (int x = 0; x < 16; x++)
+                    for (int y = 0; y < 16; y++)
+                        for (int z = 0; z < 16; z++)
+                            if (net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(mc.level.getBlockState(
+                                new net.minecraft.core.BlockPos((p.getX() & ~15) + x, (p.getY() & ~15) + y, (p.getZ() & ~15) + z)).getBlock()).getPath().endsWith("_ore"))
+                                ores++;
+                LOG.info("[TV auto] client sees {} ore blocks in the dug section at y {}", ores, p.getY());
+            }
+            DUG.clear();
         }
         if (sceneTick == 430) {
             scene++;
@@ -305,11 +401,16 @@ public final class AutoTestClient {
                             break;
                         }
                 }
-            if (deep != null)
+            if (deep != null) {
                 SCENES.add(new Scene("11_deep", "time set 6000", deep, 0f, 10f, deepY - Math.max(ground, 63), false));
+                SCENES.add(new Scene("15_reload", "time set 6000", deep, 0f, 10f, deepY - Math.max(ground, 63), false));
+            }
             else
                 LOG.warn("[TV auto] no deep cavern found for 11_deep");
         }
+        SCENES.add(new Scene("14_flyjump", "time set 6000", new int[] {coast[0] - 1200, coast[1] - 6000}, -90f, 30f, 3, false));
+        SCENES.add(new Scene("13_still", "time set 6000", new int[] {coast[0], coast[1] + 4000}, 0f, 30f, 3, false));
+        SCENES.add(new Scene("12_vjump", "time set 6000", coast, 0f, 30f, 3, false));
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));
     }
 
@@ -346,7 +447,7 @@ public final class AutoTestClient {
         final double y = Math.min(net.minecraft.client.Minecraft.getInstance().level.getMaxBuildHeight() - 20, h + s.above);
         Config.SPOOKY.set(s.spooky);
         cmd(s.setup);
-        cmd(String.format("tp @p %d %.1f %d %.1f %.1f", s.where[0], y, s.where[1], s.yaw, s.pitch));
+        cmd(String.format(java.util.Locale.ROOT, "tp @p %d %.1f %d %.1f %.1f", s.where[0], y, s.where[1], s.yaw, s.pitch));
         mc.player.getAbilities().flying = true;
         frames = 0;
         frameNanos = 0;
@@ -384,6 +485,193 @@ public final class AutoTestClient {
         });
     }
 
+    /**
+     * Every chunk in render distance, below the surface where the model says solid rock: does the server have it, does
+     * the client have it, and do both hold rock there.
+     */
+    private static void chunkCheck(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        final int pcx = mc.player.getBlockX() >> 4, pcz = mc.player.getBlockZ() >> 4;
+        final int r = mc.options.getEffectiveRenderDistance() - 1;
+        final net.minecraft.server.level.ServerLevel sl = mc.getSingleplayerServer().getLevel(mc.level.dimension());
+        final TerrainModel tm = dev.soulvoid.terravasta.worldgen.TerraWorlds.model(sl);
+        final java.util.List<int[]> samples = new java.util.ArrayList<>(); // cx, cz, x, y, z
+        for (int dx = -r; dx <= r; dx++)
+            for (int dz = -r; dz <= r; dz++) {
+                final int cx = pcx + dx, cz = pcz + dz;
+                for (int k = 0; k < 4; k++) {
+                    final int x = cx * 16 + 3 + 3 * k, z = cz * 16 + 12 - 3 * k;
+                    final int top = (int) tm.height(x, z);
+                    for (final int y : new int[] {top - 12, top - 40, top - 120})
+                        if (tm.density(x, y, z) > 1.0)
+                            samples.add(new int[] {cx, cz, x, y, z});
+                }
+            }
+        // client side first, on this thread
+        final java.util.Map<Long, int[]> client = new java.util.HashMap<>(); // key -> {expected, solid, present}
+        for (final int[] s : samples) {
+            final long key = ((long) s[0] << 32) | (s[1] & 0xffffffffL);
+            final int[] e = client.computeIfAbsent(key, k -> new int[3]);
+            e[0]++;
+            final net.minecraft.world.level.chunk.LevelChunk c = mc.level.getChunkSource().getChunk(s[0], s[1], false);
+            if (c != null) {
+                e[2] = 1;
+                if (!c.getBlockState(new net.minecraft.core.BlockPos(s[2], s[3], s[4])).isAir()) e[1]++;
+            }
+        }
+        String calc;
+        try {
+            final java.lang.reflect.Field f = net.minecraft.client.multiplayer.ClientPacketListener.class.getDeclaredField("chunkBatchSizeCalculator");
+            f.setAccessible(true);
+            calc = fields(f.get(mc.getConnection()), "aggregatedNanosPerChunk", "oldSamplesWeight", "batchStartTime");
+        } catch (final ReflectiveOperationException e) {
+            calc = "?";
+        }
+        LOG.info("[TV auto] client calc {}: {}", name, calc);
+        mc.getSingleplayerServer().execute(() -> {
+            int chunks = 0, srvMissing = 0, srvEmpty = 0, cliMissing = 0, cliEmpty = 0, bothOk = 0;
+            final StringBuilder bad = new StringBuilder();
+            final java.util.Map<Long, Integer> server = new java.util.HashMap<>();
+            for (final int[] s : samples) {
+                final net.minecraft.world.level.chunk.LevelChunk c = sl.getChunkSource().getChunkNow(s[0], s[1]);
+                final long key = ((long) s[0] << 32) | (s[1] & 0xffffffffL);
+                server.merge(key, c == null ? -100000 : c.getBlockState(new net.minecraft.core.BlockPos(s[2], s[3], s[4])).isAir() ? 0 : 1, Integer::sum);
+            }
+            for (final var en : client.entrySet()) {
+                chunks++;
+                final int[] e = en.getValue();
+                final int srv = server.getOrDefault(en.getKey(), 0);
+                final int cx = (int) (en.getKey() >> 32), cz = (int) (long) en.getKey().intValue();
+                String what = null;
+                if (srv < 0) { srvMissing++; what = "srv-missing"; }
+                else if (srv * 2 < e[0]) { srvEmpty++; what = "srv-empty " + srv + "/" + e[0]; }
+                else if (e[2] == 0) {
+                    cliMissing++;
+                    final net.minecraft.server.level.ServerPlayer sp = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
+                    what = "cli-missing(view " + sp.getChunkTrackingView().contains(cx, cz) + " pending "
+                        + sp.connection.chunkSender.isPending(net.minecraft.world.level.ChunkPos.asLong(cx, cz)) + " trace "
+                        + TRACE.getOrDefault(en.getKey(), new StringBuilder()).toString().trim() + holderInfo(sl, cx, cz) + ")";
+                }
+                else if (e[1] * 2 < e[0]) { cliEmpty++; what = "cli-empty " + e[1] + "/" + e[0]; }
+                else bothOk++;
+                if (what != null && bad.length() < 3000)
+                    bad.append(' ').append(cx).append(',').append(cz).append(':').append(what);
+            }
+            final var sender = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0).connection.chunkSender;
+            String gate = "?";
+            try {
+                final java.lang.reflect.Field pf = sender.getClass().getDeclaredField("pendingChunks");
+                pf.setAccessible(true);
+                final it.unimi.dsi.fastutil.longs.LongSet pend = (it.unimi.dsi.fastutil.longs.LongSet) pf.get(sender);
+                final java.lang.reflect.Method vis = net.minecraft.server.level.ChunkMap.class.getDeclaredMethod("getVisibleChunkIfPresent", long.class);
+                vis.setAccessible(true);
+                int ready = 0, waitLight = 0, notTicking = 0;
+                for (final long p : pend.toLongArray()) {
+                    final net.minecraft.server.level.ChunkHolder h = (net.minecraft.server.level.ChunkHolder) vis.invoke(sl.getChunkSource().chunkMap, p);
+                    if (h == null || h.getTickingChunk() == null) notTicking++;
+                    else if (h.getSendSyncFuture().isDone()) ready++;
+                    else waitLight++;
+                }
+                final java.lang.reflect.Field lt = net.minecraft.server.level.ThreadedLevelLightEngine.class.getDeclaredField("lightTasks");
+                lt.setAccessible(true);
+                gate = "pending " + pend.size() + " (ready " + ready + ", waiting for light " + waitLight + ", not ticking " + notTicking
+                    + "), light tasks queued " + ((java.util.List<?>) lt.get(sl.getChunkSource().getLightEngine())).size();
+            } catch (final ReflectiveOperationException e) {
+                gate = "? " + e;
+            }
+            // this runs inside whatever the server thread is doing: a tick, or a blocking wait that stops ticks
+            final StringBuilder stack = new StringBuilder();
+            for (final StackTraceElement el : Thread.currentThread().getStackTrace())
+                if (!el.getClassName().startsWith("java.") && !el.getClassName().startsWith("jdk.") && !el.getClassName().contains("AutoTestClient"))
+                    stack.append("\n    at ").append(el);
+            LOG.info("[TV auto] server thread {} (tick {}):{}", name, mc.getSingleplayerServer().getTickCount(), stack);
+            LOG.info("[TV auto] sender {}: {} {}", name, gate, fields(sender,
+                "unacknowledgedBatches", "maxUnacknowledgedBatches", "desiredChunksPerTick", "batchQuota"));
+            LOG.info("[TV auto] chunks {}: {} checked, ok {}, server missing {}, server empty {}, client missing {}, client empty {} |{}",
+                name, chunks, bothOk, srvMissing, srvEmpty, cliMissing, cliEmpty, bad);
+        });
+    }
+
+    private static String fields(final Object o, final String... names) {
+        final StringBuilder b = new StringBuilder();
+        for (final String n : names)
+            try {
+                final java.lang.reflect.Field f = o.getClass().getDeclaredField(n);
+                f.setAccessible(true);
+                b.append(n).append('=').append(f.get(o)).append(' ');
+            } catch (final ReflectiveOperationException e) {
+                b.append(n).append("=? ");
+            }
+        return b.toString();
+    }
+
+    /** Server chunk holder state: ticket level, full status, tickets (dev runtime uses Mojang names). */
+    private static String holderInfo(final net.minecraft.server.level.ServerLevel sl, final int cx, final int cz) {
+        try {
+            final var cm = sl.getChunkSource().chunkMap;
+            final java.lang.reflect.Method vis = net.minecraft.server.level.ChunkMap.class.getDeclaredMethod("getVisibleChunkIfPresent", long.class);
+            vis.setAccessible(true);
+            final net.minecraft.server.level.ChunkHolder h = (net.minecraft.server.level.ChunkHolder) vis.invoke(cm, net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+            final java.lang.reflect.Method dm = net.minecraft.server.level.ChunkMap.class.getDeclaredMethod("getDistanceManager");
+            dm.setAccessible(true);
+            final net.minecraft.server.level.DistanceManager d = (net.minecraft.server.level.DistanceManager) dm.invoke(cm);
+            final java.lang.reflect.Method td = net.minecraft.server.level.DistanceManager.class.getDeclaredMethod("getTicketDebugString", long.class);
+            td.setAccessible(true);
+            return " level " + (h == null ? "none" : h.getTicketLevel() + " " + h.getFullStatus())
+                + " tickets " + td.invoke(d, net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+        } catch (final ReflectiveOperationException e) {
+            return " holder ?" + e;
+        }
+    }
+
+    private static boolean watchdog;
+
+    /** Logs the server thread's stack whenever one server tick runs longer than a second (at most every 2 s). */
+    private static void startWatchdog() {
+        if (watchdog)
+            return;
+        watchdog = true;
+        final Thread t = new Thread(() -> {
+            int lastTick = -1;
+            long since = System.nanoTime(), lastLog = 0;
+            while (true) {
+                try { Thread.sleep(250); } catch (final InterruptedException e) { return; }
+                final MinecraftServer s = Minecraft.getInstance().getSingleplayerServer();
+                if (s == null)
+                    continue;
+                final int tick = s.getTickCount();
+                final long now = System.nanoTime();
+                if (tick != lastTick) { lastTick = tick; since = now; continue; }
+                if (now - since > 1_000_000_000L && now - lastLog > 2_000_000_000L) {
+                    lastLog = now;
+                    for (final var e : Thread.getAllStackTraces().entrySet())
+                        if (e.getKey().getName().equals("Server thread")) {
+                            final StringBuilder b = new StringBuilder();
+                            int n = 0;
+                            for (final StackTraceElement el : e.getValue())
+                                if (n++ < 40) b.append("\n    at ").append(el);
+                            LOG.info("[TV auto] slow tick {} ({} ms so far, scene tick {}):{}", tick, (now - since) / 1_000_000, sceneTick, b);
+                        }
+                }
+            }
+        }, "TV tick watchdog");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static final java.util.Map<Long, StringBuilder> TRACE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Chunk events with the client tick they happened at (see AutoTestNeoForge). */
+    public static void trace(final int cx, final int cz, final String what) {
+        if (!ON)
+            return;
+        final StringBuilder b = TRACE.computeIfAbsent(((long) cx << 32) | (cz & 0xffffffffL), k -> new StringBuilder());
+        synchronized (b) {
+            if (b.length() < 200)
+                b.append(what).append('@').append(sceneTick).append(' ');
+        }
+    }
+
     private static void shot(final String name) {
         final Minecraft mc = Minecraft.getInstance();
 //#if MC >= 12106
@@ -396,6 +684,78 @@ public final class AutoTestClient {
     /** Ring 0 heights from the GPU against the CPU model at the same cells. */
     /** Ores in the 3x3 chunks under the player, down to 400 blocks below the surface (server copy). */
     /** What is around the player deep down: ores, stone variants, structures, and whether the cave is sealed from the sky. */
+    private static final net.minecraft.core.BlockPos[] RELOAD = new net.minecraft.core.BlockPos[1];
+    private static final String[] RELOAD_ORES = new String[1];
+
+    /** Ore blocks of the section holding p: count and a hash of their positions and kinds. */
+    private static String oreSignature(final net.minecraft.world.level.Level lvl, final net.minecraft.core.BlockPos p) {
+        int n = 0, h = 0;
+        for (int x = 0; x < 16; x++)
+            for (int y = 0; y < 16; y++)
+                for (int z = 0; z < 16; z++) {
+                    final var st = lvl.getBlockState(new net.minecraft.core.BlockPos((p.getX() & ~15) + x, (p.getY() & ~15) + y, (p.getZ() & ~15) + z));
+                    if (net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath().endsWith("_ore")) {
+                        n++;
+                        h = h * 31 + ((y << 8) | (z << 4) | x) * 7 + st.getBlock().hashCode();
+                    }
+                }
+        return n + "/" + Integer.toHexString(h);
+    }
+
+    /** Positions dug by digCheck (the client checks it got the new ores). */
+    private static final List<net.minecraft.core.BlockPos> DUG = new ArrayList<>();
+
+    /**
+     * Digs one block into solid rock at several depths around the player and counts the ores that the section then
+     * holds (worldgen.DeepRock decorates solid rock on first touch): ores must appear at every depth, diamonds more
+     * often the deeper it is.
+     */
+    private static void digCheck(final net.minecraft.server.level.ServerLevel lvl, final int px, final int pz) {
+        final int cx = px >> 4, cz = pz >> 4;
+        final net.minecraft.world.level.chunk.LevelChunk mid = lvl.getChunkSource().getChunkNow(cx, cz);
+        for (final int y0 : new int[] {-3900, -3000, -2000, -1000}) {
+            // the centre chunk is dug first, in plain (undecorated) rock near y0
+            int y = y0;
+            for (int yy = y0; mid != null && yy > y0 - 320 && yy > lvl.getMinBuildHeight(); yy -= 16)
+                if (dev.soulvoid.terravasta.worldgen.DeepRock.undecorated(mid.getSection(mid.getSectionIndex(yy)))) {
+                    y = yy;
+                    break;
+                }
+            final java.util.Map<String, Integer> ores = new java.util.TreeMap<>();
+            int sections = 0, undecorated = 0;
+            final int[][] order = {{0, 0}, {-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1}};
+            for (final int[] o : order) {
+                    final int dx = o[0], dz = o[1];
+                    final net.minecraft.world.level.chunk.LevelChunk c = lvl.getChunkSource().getChunkNow(cx + dx, cz + dz);
+                    if (c == null || y < lvl.getMinBuildHeight())
+                        continue;
+                    final int idx = c.getSectionIndex(y);
+                    final net.minecraft.world.level.chunk.LevelChunkSection sec = c.getSection(idx);
+                    final boolean wasPlain = dev.soulvoid.terravasta.worldgen.DeepRock.undecorated(sec);
+                    if (wasPlain)
+                        undecorated++;
+                    final net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(c.getPos().getMinBlockX() + 8, (y & ~15) + 8, c.getPos().getMinBlockZ() + 8);
+                    lvl.setBlock(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+                    if (dx == 0 && dz == 0)
+                        DUG.add(p);
+                    sections++;
+                    final net.minecraft.world.level.chunk.LevelChunkSection after = c.getSection(idx);
+                    int centre = 0;
+                    for (int i = 0; i < 4096; i++) {
+                        final String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(after.getBlockState(i & 15, i >> 8, (i >> 4) & 15).getBlock()).getPath();
+                        if (id.endsWith("_ore") || id.equals("tuff") || id.equals("granite") || id.equals("diorite") || id.equals("andesite"))
+                            ores.merge(id.replace("deepslate_", ""), 1, Integer::sum);
+                        if (id.endsWith("_ore"))
+                            centre++;
+                    }
+                    if (dx == 0 && dz == 0)
+                        LOG.info("[TV auto] dig y {}: centre section was plain rock {}, server now has {} ore blocks in it", y,
+                            wasPlain, centre);
+                }
+            LOG.info("[TV auto] dig y {}: {} sections ({} were plain rock), blocks {}", y, sections, undecorated, ores);
+        }
+    }
+
     private static void deepCount(final String name, final net.minecraft.server.level.ServerLevel lvl, final int px, final int py, final int pz) {
         final java.util.Map<String, Integer> blocks = new java.util.TreeMap<>();
         int air = 0, total = 0;

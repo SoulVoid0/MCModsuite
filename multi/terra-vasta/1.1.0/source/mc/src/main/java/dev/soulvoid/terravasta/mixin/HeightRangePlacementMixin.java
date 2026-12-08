@@ -20,8 +20,8 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
 /**
  * Ores and other underground features (geodes, dungeons, dripstone, lava lakes...) are placed at absolute heights
  * made for a world whose surface is near Y 64. In Terra Vasta the surface can be thousands of blocks higher or lower,
- * so those heights are read as depths below the local surface instead, and the whole vanilla layering repeats every
- * 384 blocks further down (4 layers), and once more around each deep cavern layer.
+ * so those heights are read as depths below the local surface instead. Ores and rock patches deeper than that come
+ * from worldgen.DeepRock; the other underground features repeat once more around each deep cavern layer.
  */
 @Mixin(HeightRangePlacement.class)
 public abstract class HeightRangePlacementMixin {
@@ -47,15 +47,17 @@ public abstract class HeightRangePlacementMixin {
         final int surface = (int) Math.floor(model.height(pos.getX(), pos.getZ()));
         final int x = pos.getX(), z = pos.getZ(), floor = minY + 4;
         final Stream.Builder<BlockPos> out = Stream.builder();
-        // at most 8 layers (about 3000 blocks of rock): decorating every 384 blocks of a 30 000-block column is slow
-        int k = 0;
-        int yy = surface - depth;
-        // sculk patches spread hundreds of blocks each and are by far the most expensive feature: one layer only
-        final boolean heavy = ctx.topFeature().map(f -> f.feature().value().feature() instanceof net.minecraft.world.level.levelgen.feature.SculkPatchFeature).orElse(false);
-        for (; yy > floor && k < (heavy ? 1 : 4); yy -= PERIOD, k++)
+        // vanilla's layering once, under the local surface; deeper down worldgen.DeepRock places the ores and rock
+        // patches (repeating every ore feature through thousands of blocks of rock made 1.5.4 slow)
+        final int yy = surface - depth;
+        if (yy > floor)
             out.add(new BlockPos(x, yy, z));
-        // and once more around every massive cavern layer further down, centred on it: the caves the player can
-        // reach at any depth have ores, stone variants, dungeons and the rest (solid rock between them stays plain)
+        // sculk patches spread hundreds of blocks each and are by far the most expensive feature: one layer only.
+        // Ores and rock patches: DeepRock already has them at every depth.
+        final boolean heavy = ctx.topFeature().map(f -> f.feature().value().feature() instanceof net.minecraft.world.level.levelgen.feature.SculkPatchFeature
+            || f.feature().value().config() instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration).orElse(false);
+        // the other underground features (dungeons, geodes, dripstone, lava pools...) once more around every massive
+        // cavern layer further down, centred on it
         final dev.soulvoid.terravasta.worldgen.CavernLayerCache lc = dev.soulvoid.terravasta.worldgen.CavernLayerCache.CURRENT.get();
         final long key = ((long) (x >> 4) << 32) | ((z >> 4) & 0xffffffffL);
         if (lc.key != key || lc.model != model) {
@@ -66,7 +68,7 @@ public abstract class HeightRangePlacementMixin {
         }
         for (int i = 0; i < lc.n && !heavy; i++) {
             final int c = (int) lc.layers[2 * i];
-            if (c > surface - 4 * PERIOD)
+            if (c > surface - PERIOD)
                 continue; // the surface layers already cover it
             final int ly = c + (y - VANILLA_MIN) - 96; // vanilla Y -64 lands 96 below the cavern centre
             // only what the cave reaches: the rest would be buried in solid rock nobody sees

@@ -27,7 +27,12 @@ import dev.soulvoid.terravasta.worldgen.SharedSections;
  * Biome containers are never changed in place by Minecraft (it always builds a new one), so sharing them is safe.
  */
 @Mixin(LevelChunkSection.class)
-public abstract class SectionSharingMixin {
+public abstract class SectionSharingMixin implements dev.soulvoid.terravasta.worldgen.SharedSection {
+
+    @Override
+    public boolean terravasta$isShared() {
+        return terravasta$shared;
+    }
 
     @Shadow @Final @Mutable private PalettedContainer<BlockState> states;
     @Shadow private PalettedContainerRO<Holder<Biome>> biomes;
