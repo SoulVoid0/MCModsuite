@@ -42,12 +42,16 @@ public abstract class SurfaceSystemMixin {
 //$$                                         final ChunkAccess sameChunk, final NoiseChunk noise, final SurfaceRules.RuleSource rule) {
 //#endif
         final int min = chunk.getMinBuildHeight();
-        if (TerraWorlds.model(random) == null)
+        if (TerraWorlds.model(random) == null) {
+            dev.soulvoid.terravasta.worldgen.SurfaceFloor.set(Integer.MIN_VALUE);
             return min;
+        }
         int lowest = Integer.MAX_VALUE;
         for (int x = 0; x < 16; x += 3)
             for (int z = 0; z < 16; z += 3)
                 lowest = Math.min(lowest, chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z));
-        return Math.max(min, lowest - TERRAVASTA_SURFACE_DEPTH);
+        final int floor = Math.max(min, lowest - TERRAVASTA_SURFACE_DEPTH);
+        dev.soulvoid.terravasta.worldgen.SurfaceFloor.set(floor);
+        return floor;
     }
 }
