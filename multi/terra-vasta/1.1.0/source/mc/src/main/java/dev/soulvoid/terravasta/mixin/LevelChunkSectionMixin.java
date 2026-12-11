@@ -23,8 +23,24 @@ public abstract class LevelChunkSectionMixin implements DeltaSection {
         at = @At("RETURN"))
     private void terravasta$track(final int x, final int y, final int z, final BlockState state, final boolean useLocks,
                                   final CallbackInfoReturnable<BlockState> cir) {
-        if (terravasta$tracking && cir.getReturnValue() != state)
+        if (cir.getReturnValue() == state)
+            return;
+        terravasta$pristine = false;
+        if (terravasta$tracking)
             terravasta$mark((y << 8) | (z << 4) | x);
+    }
+
+    @Unique
+    private boolean terravasta$pristine;
+
+    @Override
+    public boolean terravasta$pristine() {
+        return terravasta$pristine;
+    }
+
+    @Override
+    public void terravasta$setPristine(final boolean pristine) {
+        terravasta$pristine = pristine;
     }
 
     @Override

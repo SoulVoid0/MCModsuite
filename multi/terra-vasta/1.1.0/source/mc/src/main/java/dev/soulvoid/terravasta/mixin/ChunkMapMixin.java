@@ -32,11 +32,19 @@ public abstract class ChunkMapMixin {
     @Shadow
     protected abstract CompletableFuture<Optional<CompoundTag>> readChunk(ChunkPos pos);
 
-    /** A delta-saved chunk loads as "not saved": the game generates it again, and the changes go back on at FULL. */
+    /**
+     * Saved Terra Vasta chunks are decoded, and their unsaved deep sections built again, on a worker thread before the
+     * chunk reaches the server thread (delta.ColumnStorage). A chunk saved as a delta by versions before 1.5.8 loads as
+     * "not saved": the game generates it again, and the changes go back on at FULL (it is saved in the new format after).
+     */
     @Redirect(method = "scheduleChunkLoad",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap;readChunk(Lnet/minecraft/world/level/ChunkPos;)Ljava/util/concurrent/CompletableFuture;"))
     private CompletableFuture<Optional<CompoundTag>> terravasta$readChunk(final ChunkMap self, final ChunkPos pos) {
-        return readChunk(pos).thenApply(tag -> DeltaStorage.intercept(level, pos, tag));
+        if (!DeltaStorage.isTerraVasta(level))
+            return readChunk(pos);
+        return readChunk(pos).thenApplyAsync(
+            tag -> dev.soulvoid.terravasta.delta.ColumnStorage.prepare(level, pos, DeltaStorage.intercept(level, pos, tag)),
+            net.minecraft.Util.backgroundExecutor());
     }
 
     /** Keep the position known as a full chunk, so the half-generated copy is never saved over the delta. */
@@ -47,14 +55,23 @@ public abstract class ChunkMapMixin {
     }
 
     /**
-     * A chunk still generating (a proto chunk) that no neighbour's features wrote into is a pure function of the seed:
-     * it is not saved, and simply generated again if it is ever needed. Saving them ran on the server thread and,
-     * with thousands of sections per tall chunk, took most of its time while exploring.
+     * A chunk still generating (a proto chunk) whose own features have not run yet and that no neighbour's features
+     * wrote into is a pure function of the seed: it is not saved, and simply generated again if it is ever needed. Once
+     * its features ran it is saved like any chunk: generating it again would run them again, into neighbours that may
+     * have changed since.
      */
     @Inject(method = "save(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z", at = @At("HEAD"), cancellable = true, require = 0)
     private void terravasta$skipProto(final ChunkAccess chunk, final CallbackInfoReturnable<Boolean> cir) {
         if (!(chunk instanceof net.minecraft.world.level.chunk.ProtoChunk) || chunk instanceof net.minecraft.world.level.chunk.ImposterProtoChunk
             || !DeltaStorage.isTerraVasta(level))
+            return;
+//#if MC >= 12100
+        if (chunk.getPersistedStatus().isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FEATURES))
+//#elseif MC >= 12005
+//$$        if (chunk.getStatus().isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FEATURES))
+//#else
+//$$        if (chunk.getStatus().isOrAfter(net.minecraft.world.level.chunk.ChunkStatus.FEATURES))
+//#endif
             return;
         for (final net.minecraft.world.level.chunk.LevelChunkSection s : chunk.getSections())
             if (((dev.soulvoid.terravasta.delta.DeltaSection) s).terravasta$changed() != null)

@@ -35,6 +35,7 @@
     "StepUpMixin",
     "ChunkBiomeMixin",
     "EntityChunkLoadMixin",
+    "ServerPlayerTickMixin",
     "LevelCollisionMixin",
     "ServerChunkCacheMixin",
     "ServerChunkCacheAccessor",

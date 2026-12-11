@@ -67,6 +67,18 @@ public final class AutoTestClient {
 //$$        mc.options.hideGui = true;
 //#endif
         mc.options.simulationDistance().set(5);
+        final String existing = System.getenv("TV_WORLD");
+        if (existing != null) {
+            // an existing save (to test loading worlds saved by older versions)
+            LOG.info("[TV auto] opening world {}", existing);
+            try {
+                net.minecraft.client.gui.screens.worldselection.WorldOpenFlows.class.getMethod("openWorld", String.class, Runnable.class)
+                    .invoke(mc.createWorldOpenFlows(), existing, (Runnable) () -> LOG.error("[TV auto] could not open world {}", existing));
+            } catch (final ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+            return;
+        }
         final String name = "tv-" + System.currentTimeMillis();
         LOG.info("[TV auto] creating world {}", name);
 //#if MC < 11903
@@ -148,6 +160,8 @@ public final class AutoTestClient {
         if (!ON)
             return;
         final Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null && mc.screen != null && System.getenv("TV_WORLD") != null)
+            confirmOpen(mc.screen); // an old save: accept the "are you sure / back up first" questions
         if (mc.player == null || mc.level == null)
             return;
         if (!PENDING.isEmpty()) {
@@ -220,42 +234,125 @@ public final class AutoTestClient {
             }
             return;
         }
+        if (cur.name.startsWith("16")) {
+            // the user's repro: on land, teleport a few thousand up, come back, walk away in one direction, look around
+            if (sceneTick == 200) cmd("execute as @p at @s run tp @s ~ ~3000 ~");
+            if (sceneTick == 400) cmd("execute as @p at @s run tp @s ~ ~-3000 ~");
+            if (sceneTick > 600 && sceneTick <= 1000) cmd("execute as @p at @s run tp @s ~0.5 ~ ~");
+            if (sceneTick == 1010) {
+                final TerrainModel tm = TvClientState.model(mc.level.dimension().location());
+                final int x = mc.player.getBlockX(), z = mc.player.getBlockZ();
+                cmd("tp @p " + x + " " + (Math.max((int) tm.height(x, z), 63) + 6) + " " + z + " -90 25");
+            }
+            if (sceneTick == 1200 || sceneTick == 1600) { chunkCheck(cur.name + "@" + sceneTick); renderCheck(cur.name + "@" + sceneTick); }
+            if (sceneTick == 1600) PENDING.add(() -> shot(cur.name));
+            if (sceneTick == 1630) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
         if (cur.name.startsWith("15")) {
             // dig into plain rock, leave until the chunk is unloaded and saved, come back: the ores must be the same
             final var server = mc.getSingleplayerServer();
             final var dim = mc.level.dimension();
-            if (sceneTick == 60) {
+            if (RELOAD[0] != null && DUG_AT < 0) { DUG_AT = sceneTick; LOG.info("[TV auto] reload: player chunk ready and dug at tick {}", sceneTick); }
+            final int t = DUG_AT < 0 ? -1 : sceneTick - DUG_AT + 60; // the timeline below counts from the dig (tick 60)
+            if (sceneTick == 600 && RELOAD[0] == null)
+                LOG.warn("[TV auto] reload: the player's chunk never loaded, nothing dug");
+            if (sceneTick >= 60 && sceneTick < 600 && RELOAD[0] == null) {
                 final int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
                 server.execute(() -> {
                     final var lvl = server.getLevel(dim);
                     final var c = lvl.getChunkSource().getChunkNow(px >> 4, pz >> 4);
-                    for (int y = -3000; y > -3400; y -= 16)
-                        if (dev.soulvoid.terravasta.worldgen.DeepRock.undecorated(c.getSection(c.getSectionIndex(y)))) {
-                            RELOAD[0] = new net.minecraft.core.BlockPos(c.getPos().getMinBlockX() + 8, (y & ~15) + 8, c.getPos().getMinBlockZ() + 8);
-                            lvl.setBlock(RELOAD[0], net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
-                            RELOAD_ORES[0] = oreSignature(lvl, RELOAD[0]);
-                            LOG.info("[TV auto] reload: dug {}, ores {}", RELOAD[0], RELOAD_ORES[0]);
-                            break;
-                        }
+                    if (c == null || RELOAD[0] != null)
+                        return; // not loaded yet: try again next tick
+                    // a player change deep in the rock and one on the surface
+                    RELOAD[0] = new net.minecraft.core.BlockPos(c.getPos().getMinBlockX() + 8, -3200 + 8, c.getPos().getMinBlockZ() + 8);
+                    lvl.setBlock(RELOAD[0], net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+                    final int sx = c.getPos().getMinBlockX() + 4, sz = c.getPos().getMinBlockZ() + 4;
+                    lvl.setBlock(new net.minecraft.core.BlockPos(sx, lvl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, sx, sz), sz),
+                        net.minecraft.world.level.block.Blocks.GLASS.defaultBlockState(), 3);
+                    RELOAD_ORES[0] = oreSignature(lvl, RELOAD[0]);
+                    LOG.info("[TV auto] reload: dug {}, ores {}", RELOAD[0], RELOAD_ORES[0]);
                 });
             }
-            if (sceneTick == 100) cmd("execute as @p at @s run tp @s ~6000 ~ ~");
-            if (sceneTick == 700 && RELOAD[0] != null) {
+            if (t == 95) {
+                final net.minecraft.core.BlockPos p = RELOAD[0];
+                server.execute(() -> {
+                    final var lvl = server.getLevel(dim);
+                    // every block of the 3 x 3 chunk columns around the dig, per section (all blocks of the middle one)
+                    COLUMN_FP.clear();
+                    for (int dx = -1; dx <= 1; dx++)
+                        for (int dz = -1; dz <= 1; dz++) {
+                            final var n = lvl.getChunkSource().getChunkNow((p.getX() >> 4) + dx, (p.getZ() >> 4) + dz);
+                            if (n != null)
+                                COLUMN_FP.put(net.minecraft.world.level.ChunkPos.asLong((p.getX() >> 4) + dx, (p.getZ() >> 4) + dz), columnPrint(n));
+                        }
+                    final var mid = lvl.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
+                    final var secs = mid.getSections();
+                    MID_IDS = new int[secs.length][];
+                    for (int i = 0; i < secs.length; i++)
+                        MID_IDS[i] = sectionIds(secs[i]);
+                    LOG.info("[TV auto] reload: fingerprinted {} chunk columns", COLUMN_FP.size());
+                });
+            }
+            if (t == 100) cmd("execute as @p at @s run tp @s ~6000 ~ ~");
+            if (t == 700) {
                 final net.minecraft.core.BlockPos p = RELOAD[0];
                 server.execute(() -> LOG.info("[TV auto] reload: chunk unloaded while away: {}",
                     server.getLevel(dim).getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4) == null));
                 cmd("execute as @p at @s run tp @s ~-6000 ~ ~");
             }
-            if (sceneTick == 1000 && RELOAD[0] != null) {
+            if (t == 1000) {
                 final net.minecraft.core.BlockPos p = RELOAD[0];
                 server.execute(() -> {
-                    final String now = oreSignature(server.getLevel(dim), p);
+                    final var lvl = server.getLevel(dim);
+                    final String now = oreSignature(lvl, p);
                     LOG.info("[TV auto] reload: server ores after coming back {} -> {}", now, now.equals(RELOAD_ORES[0]) ? "SAME" : "DIFFERENT");
+                    int chunks = 0, sections = 0, differ = 0;
+                    final StringBuilder bad = new StringBuilder();
+                    for (final var en : COLUMN_FP.entrySet()) {
+                        final net.minecraft.world.level.ChunkPos cp = new net.minecraft.world.level.ChunkPos(en.getKey());
+                        final var n = lvl.getChunkSource().getChunkNow(cp.x, cp.z);
+                        if (n == null) {
+                            bad.append(' ').append(cp).append(":not-loaded");
+                            continue;
+                        }
+                        chunks++;
+                        final long[] was = en.getValue(), is = columnPrint(n);
+                        for (int i = 0; i < was.length; i++) {
+                            sections++;
+                            if (was[i] != is[i]) {
+                                differ++;
+                                if (bad.length() < 1200) {
+                                    bad.append(' ').append(cp.x).append(',').append(n.getSectionYFromSectionIndex(i)).append(',').append(cp.z);
+                                    if (MID_IDS != null && cp.x == p.getX() >> 4 && cp.z == p.getZ() >> 4) {
+                                        // which blocks: up to 4 of them
+                                        final int[] now2 = sectionIds(n.getSections()[i]);
+                                        bad.append('[');
+                                        for (int k = 0, shown = 0; k < 4096 && shown < 4; k++)
+                                            if (now2[k] != MID_IDS[i][k]) {
+                                                shown++;
+                                                bad.append(k & 15).append('/').append(k >> 8).append('/').append((k >> 4) & 15).append(' ')
+                                                    .append(net.minecraft.world.level.block.Block.stateById(MID_IDS[i][k]).getBlock().getDescriptionId())
+                                                    .append("->").append(net.minecraft.world.level.block.Block.stateById(now2[k]).getBlock().getDescriptionId()).append(';');
+                                            }
+                                        bad.append(']');
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    LOG.info("[TV auto] reload: column check: {} chunks, {} sections compared, {} differ{}", chunks, sections, differ, bad);
                 });
                 final String client = oreSignature(mc.level, p);
                 LOG.info("[TV auto] reload: client ores after coming back {} -> {}", client, client.equals(RELOAD_ORES[0]) ? "SAME" : "DIFFERENT");
             }
-            if (sceneTick == 1030) {
+            if (t == 1030 || sceneTick == 601 && RELOAD[0] == null) {
+                DUG_AT = -1;
                 scene++;
                 sceneTick = 0;
                 if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
@@ -414,6 +511,7 @@ public final class AutoTestClient {
                 LOG.warn("[TV auto] no deep cavern found for 11_deep");
         }
         SCENES.add(new Scene("14_flyjump", "time set 6000", new int[] {coast[0] - 1200, coast[1] - 6000}, -90f, 30f, 3, false));
+        SCENES.add(new Scene("16_tpwalk", "time set 6000", new int[] {coast[0] + 2500, coast[1] - 9000}, -90f, 25f, 3, false));
         SCENES.add(new Scene("13_still", "time set 6000", new int[] {coast[0], coast[1] + 4000}, 0f, 30f, 3, false));
         SCENES.add(new Scene("12_vjump", "time set 6000", coast, 0f, 30f, 3, false));
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));
@@ -469,7 +567,9 @@ public final class AutoTestClient {
             for (int dz = -3; dz <= 3; dz++) {
                 final int cx = (c.getX() >> 4) + dx, cz = (c.getZ() >> 4) + dz;
                 if (mc.level.getChunkSource().getChunk(cx, cz, false) != null) chunks++;
-                if (mc.level.getLightEngine().lightOnInSection(net.minecraft.core.SectionPos.of(cx, c.getY() >> 4, cz))) lit++;
+//#if MC < 12102
+//$$                if (mc.level.getLightEngine().lightOnInSection(net.minecraft.core.SectionPos.of(cx, c.getY() >> 4, cz))) lit++;
+//#endif
                 for (int dy = -3; dy <= 3; dy++) {
                     total++;
                     if (mc.levelRenderer.isSectionCompiled(c.offset(dx * 16, dy * 16, dz * 16))) {
@@ -494,6 +594,47 @@ public final class AutoTestClient {
      * Every chunk in render distance, below the surface where the model says solid rock: does the server have it, does
      * the client have it, and do both hold rock there.
      */
+    /** With Sodium installed: is the surface section of every chunk in view drawn? (holes = chunks that are not) */
+    private static void renderCheck(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        final Object sodium;
+        final java.lang.reflect.Method ready;
+        try {
+            final Class<?> c = Class.forName("net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer");
+            sodium = c.getMethod("instanceNullable").invoke(null);
+            ready = c.getMethod("isSectionReady", int.class, int.class, int.class);
+        } catch (final ReflectiveOperationException e) {
+            LOG.info("[TV auto] render {}: no Sodium", name);
+            return;
+        }
+        if (sodium == null) return;
+        final int pcx = mc.player.getBlockX() >> 4, pcz = mc.player.getBlockZ() >> 4;
+        final int r = mc.options.getEffectiveRenderDistance() - 2;
+        final TerrainModel tm = TvClientState.model(mc.level.dimension().location());
+        int n = 0, notReady = 0;
+        final StringBuilder bad = new StringBuilder();
+        // only the chunks in front of the camera (looking towards +x): Sodium does not build what it cannot see
+        for (int dx = 2; dx <= r; dx++)
+            for (int dz = -dx / 2; dz <= dx / 2; dz++) {
+                final int cx = pcx + dx, cz = pcz + dz;
+                final int sy = ((int) tm.height(cx * 16 + 8, cz * 16 + 8)) >> 4;
+                n++;
+                try {
+                    if (!(boolean) ready.invoke(sodium, cx, sy, cz)) {
+                        notReady++;
+                        if (bad.length() < 900) {
+                            final var lc = mc.level.getChunkSource().getChunk(cx, cz, false);
+                            bad.append(' ').append(cx).append(',').append(sy).append(',').append(cz).append(lc == null ? ":nodata" : ":data");
+                        }
+                    }
+                } catch (final ReflectiveOperationException e) {
+                    LOG.info("[TV auto] render {}: {}", name, e);
+                    return;
+                }
+            }
+        LOG.info("[TV auto] render {}: {} surface sections, not drawn {} |{}", name, n, notReady, bad);
+    }
+
     private static void chunkCheck(final String name) {
         final Minecraft mc = Minecraft.getInstance();
         final int pcx = mc.player.getBlockX() >> 4, pcz = mc.player.getBlockZ() >> 4;
@@ -689,10 +830,72 @@ public final class AutoTestClient {
     /** Ring 0 heights from the GPU against the CPU model at the same cells. */
     /** Ores in the 3x3 chunks under the player, down to 400 blocks below the surface (server copy). */
     /** What is around the player deep down: ores, stone variants, structures, and whether the cave is sealed from the sky. */
+    private static Object confirmed;
+
+    /** Answers "yes, open it" (without a backup) on whatever question screen opening an old save shows. */
+    private static void confirmOpen(final net.minecraft.client.gui.screens.Screen s) {
+        if (s == confirmed)
+            return;
+        confirmed = s;
+        LOG.info("[TV auto] opening world: screen {}", s.getClass().getName());
+        for (Class<?> c = s.getClass(); c != null && c != Object.class; c = c.getSuperclass())
+            for (final java.lang.reflect.Field f : c.getDeclaredFields()) {
+                try {
+                    if (it.unimi.dsi.fastutil.booleans.BooleanConsumer.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        LOG.info("[TV auto] opening world: answered yes");
+                        ((it.unimi.dsi.fastutil.booleans.BooleanConsumer) f.get(s)).accept(true);
+                        return;
+                    }
+                    if (f.getType().isInterface() && f.getType().getSimpleName().equals("Listener")) {
+                        f.setAccessible(true);
+                        final Object l = f.get(s);
+                        for (final java.lang.reflect.Method m : f.getType().getMethods())
+                            if (m.getParameterCount() == 2 && m.getParameterTypes()[0] == boolean.class) {
+                                LOG.info("[TV auto] opening world: proceeding without backup");
+                                m.invoke(l, false, false);
+                                return;
+                            }
+                    }
+                } catch (final ReflectiveOperationException e) {
+                    LOG.error("[TV auto] opening world: could not answer {}", s.getClass().getName(), e);
+                }
+            }
+    }
+
     private static final net.minecraft.core.BlockPos[] RELOAD = new net.minecraft.core.BlockPos[1];
     private static final String[] RELOAD_ORES = new String[1];
 
     /** Ore blocks of the section holding p: count and a hash of their positions and kinds. */
+    /** Fingerprints of the 3 x 3 chunk columns around the reload scene's dig (chunk pos -> one hash per section). */
+    private static final java.util.Map<Long, long[]> COLUMN_FP = new java.util.HashMap<>();
+
+    /** Every block of the middle chunk of the reload scene (section index -> 4096 state ids). */
+    private static int[][] MID_IDS;
+    private static int DUG_AT = -1;
+
+    private static int[] sectionIds(final net.minecraft.world.level.chunk.LevelChunkSection s) {
+        final int[] r = new int[4096];
+        for (int k = 0; k < 4096; k++)
+            r[k] = net.minecraft.world.level.block.Block.getId(s.getBlockState(k & 15, k >> 8, (k >> 4) & 15));
+        return r;
+    }
+
+    private static long[] columnPrint(final net.minecraft.world.level.chunk.LevelChunk c) {
+        final var secs = c.getSections();
+        final long[] r = new long[secs.length];
+        for (int i = 0; i < secs.length; i++) {
+            long h = 0;
+            if (!secs[i].hasOnlyAir())
+                for (int y = 0; y < 16; y++)
+                    for (int z = 0; z < 16; z++)
+                        for (int x = 0; x < 16; x++)
+                            h = h * 31 + net.minecraft.world.level.block.Block.getId(secs[i].getBlockState(x, y, z));
+            r[i] = h;
+        }
+        return r;
+    }
+
     private static String oreSignature(final net.minecraft.world.level.Level lvl, final net.minecraft.core.BlockPos p) {
         int n = 0, h = 0;
         for (int x = 0; x < 16; x++)

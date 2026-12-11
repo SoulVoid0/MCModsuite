@@ -127,10 +127,17 @@ public final class Config {
 
     // ---- common (server side)
     private static final Bool DELTA_STORAGE = new Bool(COMMON, "storage.deltaStorage", true,
+//#if MC >= 12102
         "Save Terra Vasta chunks as only the blocks that changed after generation. The rest is",
         "generated again from the seed when the chunk loads, so the world folder stays very small.",
         "Turning this off is safe: delta chunks you visit are then written back as normal full chunks.",
         "Do NOT remove Terra Vasta from a world with delta chunks: without it they load empty.");
+//#else
+//$$        "Do not save deep rock that nobody has touched: it is rebuilt from the seed when the chunk",
+//$$        "loads, so the world folder stays small. Sections with any change are always saved.",
+//$$        "Turning this off is safe: chunks are then saved with every section.",
+//$$        "Do NOT remove Terra Vasta from a world saved this way: without it the deep rock loads empty.");
+//#endif
     private static final Int MAX_DELTA_BLOCKS = new Int(COMMON, "storage.maxDeltaBlocksPerChunk", 32768, 64, 1 << 20,
         "A chunk with more changed blocks than this is saved in full instead (and stays full).");
     private static final Bool LOCAL_WEATHER = new Bool(COMMON, "weather.localWeather", true,

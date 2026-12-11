@@ -27,7 +27,7 @@ public abstract class PalettedContainerPackMixin<T> {
         final PalettedContainer<T> self = (PalettedContainer<T>) (Object) this;
         final int[] n = new int[1];
         // one palette entry: vanilla would hash all 4096 values only to write that single entry and no data
-        if (DeltaStorage.SKIP_SECTIONS.get() || !self.maybeHas(t -> ++n[0] > 1))
+        if (!self.maybeHas(t -> ++n[0] > 1))
             cir.setReturnValue(new PalettedContainerRO.PackedData<>(List.of(((PalettedContainer<T>) (Object) this).get(0, 0, 0)), Optional.empty()));
     }
 }

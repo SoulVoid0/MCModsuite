@@ -93,8 +93,20 @@ public abstract class WorldGenRegionMixin {
     @org.spongepowered.asm.mixin.Unique private long terravasta$fullPos = Long.MIN_VALUE;
     @org.spongepowered.asm.mixin.Unique private boolean terravasta$fullResult;
 
+    /** Whether this region generates a chunk again from an old delta save (null until asked). */
+    @org.spongepowered.asm.mixin.Unique private Boolean terravasta$regenerating;
+
     @Inject(method = "ensureCanWrite", at = @At("RETURN"), cancellable = true)
     private void terravasta$notIntoFullChunks(final BlockPos pos, final CallbackInfoReturnable<Boolean> cir) {
+//#if MC < 12102
+        // chunks are only generated again from delta saves of versions before 1.5.8 (delta.ColumnStorage never does);
+        // any other generation may write into its neighbours like vanilla's does
+        if (terravasta$regenerating == null)
+            terravasta$regenerating = DeltaStorage.isTerraVasta(level)
+                && DeltaStorage.pending(level).containsKey(dev.soulvoid.terravasta.Mc.packChunk(center.getPos()));
+        if (!terravasta$regenerating)
+            return;
+//#endif
         if (cir.getReturnValueZ() && DeltaStorage.isTerraVasta(level)) {
             final long key = ((long) (pos.getX() >> 4) << 32) | ((pos.getZ() >> 4) & 0xffffffffL);
             if (key != terravasta$fullPos) {
