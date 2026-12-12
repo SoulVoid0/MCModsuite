@@ -56,4 +56,10 @@ public abstract class MinecraftServerMixin {
         }
         dev.soulvoid.terravasta.TallWorlds.use(!wide);
     }
+
+    /** The nether's biomes follow the overworld's map (worldgen.NetherBiomes). */
+    @Inject(method = "createLevels", at = @At("RETURN"))
+    private void terravasta$linkNether(final CallbackInfo ci) {
+        dev.soulvoid.terravasta.worldgen.NetherBiomes.link((MinecraftServer) (Object) this);
+    }
 }

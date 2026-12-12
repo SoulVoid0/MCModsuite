@@ -147,6 +147,10 @@ public final class Config {
         "Occasional local showers even while the global weather is clear.");
     private static final Bool MASSIVE_CAVES = new Bool(COMMON, "worldgen.massiveCaves", true,
         "Huge caverns hundreds of blocks wide and tall deep under Terra Vasta terrain (affects newly generated chunks).");
+    private static final Bool NETHER_MATCHES = new Bool(COMMON, "worldgen.netherBiomesMatchOverworld", true,
+        "Nether biomes follow the overworld map at 1:8, so a portal leads to a matching place: hot dry land",
+        "becomes basalt deltas, jungles and swamps crimson forest, forests warped forest, cold land soul sand",
+        "valley, the rest nether wastes. Affects newly generated nether chunks.");
     private static final Bool STEP_UP = new Bool(COMMON, "player.stepUpFullBlocks", true,
         "Players walk up full blocks without jumping (not while sneaking). Needs the mod on the server too.");
     private static final Bool SHARE_SEED = new Bool(COMMON, "network.shareSeedWithClients", true,
@@ -189,6 +193,7 @@ public final class Config {
     public static final Int CLOUD_HEIGHT = new Int(CLIENT, "clouds.cloudBaseY", 1100, 64, 30000, "Cloud base height (Y).");
 
     public static boolean deltaStorage() { return DELTA_STORAGE.get(); }
+    public static boolean netherMatchesOverworld() { return NETHER_MATCHES.get(); }
     public static int maxDeltaBlocks() { return MAX_DELTA_BLOCKS.get(); }
     public static boolean localWeather() { return LOCAL_WEATHER.get(); }
     public static boolean showers() { return SHOWERS.get(); }

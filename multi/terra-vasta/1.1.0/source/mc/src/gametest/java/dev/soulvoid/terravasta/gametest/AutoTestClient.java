@@ -234,6 +234,140 @@ public final class AutoTestClient {
             }
             return;
         }
+        if (cur.name.startsWith("17")) {
+            // deep cavern with spawning on: monsters must show up around the player thousands of blocks down
+            final var server = mc.getSingleplayerServer();
+            final var dim = mc.level.dimension();
+            if (sceneTick == 20) {
+                cmd("difficulty normal");
+                cmd("gamerule doMobSpawning true");
+                cmd("gamerule spawn_mobs true");
+            }
+            if (sceneTick == 220 || sceneTick == 820) {
+                final int t = sceneTick;
+                final net.minecraft.world.phys.Vec3 at = mc.player.position();
+                server.execute(() -> {
+                    final var lvl = server.getLevel(dim);
+                    final var box = new net.minecraft.world.phys.AABB(at, at).inflate(128);
+                    final var mobs = lvl.getEntitiesOfClass(net.minecraft.world.entity.monster.Monster.class, box);
+                    int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+                    final java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+                    for (final var e : mobs) {
+                        lo = Math.min(lo, e.getBlockY());
+                        hi = Math.max(hi, e.getBlockY());
+                        kinds.merge(e.getType().getDescriptionId(), 1, Integer::sum);
+                    }
+                    final var biome = lvl.getBiome(net.minecraft.core.BlockPos.containing(at)).unwrapKey().map(Object::toString).orElse("?");
+                    LOG.info("[TV auto] deep spawn @{}: player y {}, biome {}, {} monsters within 128 (y {}..{}) {}",
+                        t, (int) at.y, biome, mobs.size(), mobs.isEmpty() ? 0 : lo, mobs.isEmpty() ? 0 : hi, kinds);
+                });
+            }
+            if (sceneTick == 830) {
+                cmd("gamerule doMobSpawning false");
+                cmd("gamerule spawn_mobs false");
+                cmd("kill @e[type=!player]");
+                cmd("difficulty peaceful");
+            }
+            if (sceneTick == 840) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
+        if (cur.name.startsWith("18")) {
+            // go to the nether under this overworld spot: its biomes must be the overworld's map at 1:8
+            final var server = mc.getSingleplayerServer();
+            final int nx = cur.where[0] / 8, nz = cur.where[1] / 8;
+            if (sceneTick == 20)
+                cmd("execute in minecraft:the_nether run tp @p " + nx + " 100 " + nz + " -90 20");
+            if (sceneTick == 400) {
+                PENDING.add(() -> shot(cur.name));
+                server.execute(() -> {
+                    final var nether = server.getLevel(net.minecraft.world.level.Level.NETHER);
+                    final var link = ((dev.soulvoid.terravasta.worldgen.NetherBiomes.Linked) nether.getChunkSource().getGenerator().getBiomeSource()).terravasta$linked();
+                    if (link == null) {
+                        LOG.warn("[TV auto] nether: not linked to the overworld");
+                        return;
+                    }
+                    int checked = 0, same = 0;
+                    final java.util.Map<String, Integer> counts = new java.util.TreeMap<>();
+                    final StringBuilder samples = new StringBuilder();
+                    for (int dx = -160; dx <= 160; dx += 16)
+                        for (int dz = -160; dz <= 160; dz += 16) {
+                            final int bx = nx + dx, bz = nz + dz;
+                            final var c = nether.getChunkSource().getChunkNow(bx >> 4, bz >> 4);
+                            if (c == null)
+                                continue;
+                            final var inChunk = c.getNoiseBiome(bx >> 2, 64 >> 2, bz >> 2);
+                            final var want = link.biome(bx >> 2, bz >> 2);
+                            checked++;
+                            if (inChunk.equals(want))
+                                same++;
+                            final String n = inChunk.unwrapKey().map(k -> k.location().getPath()).orElse("?");
+                            counts.merge(n, 1, Integer::sum);
+                            if (samples.length() < 900 && (dx % 80 == 0) && (dz % 80 == 0))
+                                samples.append(' ').append(link.overworldFor(bx >> 2, bz >> 2).unwrapKey().map(k -> k.location().getPath()).orElse("?"))
+                                    .append("->").append(n);
+                        }
+                    LOG.info("[TV auto] nether: {} loaded spots checked, {} match the overworld map; biomes {}; samples{}", checked, same, counts, samples);
+                });
+            }
+            if (sceneTick == 420)
+                cmd("execute in minecraft:overworld run tp @p " + cur.where[0] + " 300 " + cur.where[1]);
+            if (sceneTick == 520) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
+        if (cur.name.startsWith("19")) {
+            // Create: a rope pulley and an elevator pulley must reach the bottom of the world
+            final var server = mc.getSingleplayerServer();
+            final var dim = mc.level.dimension();
+            if (sceneTick == 40) {
+                final net.minecraft.core.BlockPos at = mc.player.blockPosition().above(20);
+                server.execute(() -> {
+                    final var lvl = server.getLevel(dim);
+                    try {
+                        for (final String id : new String[] {"create:rope_pulley", "create:elevator_pulley"}) {
+                            final var block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(id)).orElse(null);
+                            if (block == null) {
+                                LOG.info("[TV auto] create: {} not found (Create not installed?)", id);
+                                continue;
+                            }
+                            final net.minecraft.core.BlockPos p = id.contains("elevator") ? at.east(3) : at;
+                            lvl.setBlock(p, block.defaultBlockState(), 3);
+                            final var be = lvl.getBlockEntity(p);
+                            java.lang.reflect.Method range = null;
+                            for (Class<?> k = be.getClass(); k != null && range == null; k = k.getSuperclass())
+                                for (final var mm : k.getDeclaredMethods())
+                                    if (mm.getName().equals("getExtensionRange") && mm.getParameterCount() == 0)
+                                        range = mm;
+                            range.setAccessible(true);
+                            LOG.info("[TV auto] create: {} at y {} reaches {} blocks down (world bottom {} blocks below)",
+                                id, p.getY(), range.invoke(be), p.getY() - 1 - lvl.getMinBuildHeight());
+                        }
+                        final Object kinetics = Class.forName("com.simibubi.create.infrastructure.config.AllConfigs").getMethod("server").invoke(null);
+                        final Object k = kinetics.getClass().getField("kinetics").get(kinetics);
+                        final Object rope = k.getClass().getField("maxRopeLength").get(k);
+                        LOG.info("[TV auto] create: maxRopeLength now {}", rope.getClass().getMethod("get").invoke(rope));
+                    } catch (final ReflectiveOperationException | RuntimeException e) {
+                        LOG.error("[TV auto] create: check failed", e);
+                    }
+                });
+            }
+            if (sceneTick == 80) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
         if (cur.name.startsWith("16")) {
             // the user's repro: on land, teleport a few thousand up, come back, walk away in one direction, look around
             if (sceneTick == 200) cmd("execute as @p at @s run tp @s ~ ~3000 ~");
@@ -506,12 +640,15 @@ public final class AutoTestClient {
             if (deep != null) {
                 SCENES.add(new Scene("11_deep", "time set 6000", deep, 0f, 10f, deepY - Math.max(ground, 63), false));
                 SCENES.add(new Scene("15_reload", "time set 6000", deep, 0f, 10f, deepY - Math.max(ground, 63), false));
+                SCENES.add(new Scene("17_deepspawn", "time set 6000", deep, 0f, 10f, deepY - Math.max(ground, 63), false));
             }
             else
                 LOG.warn("[TV auto] no deep cavern found for 11_deep");
         }
         SCENES.add(new Scene("14_flyjump", "time set 6000", new int[] {coast[0] - 1200, coast[1] - 6000}, -90f, 30f, 3, false));
         SCENES.add(new Scene("16_tpwalk", "time set 6000", new int[] {coast[0] + 2500, coast[1] - 9000}, -90f, 25f, 3, false));
+        SCENES.add(new Scene("18_nether", "time set 6000", new int[] {coast[0] + 4000, coast[1] + 4000}, -90f, 20f, 3, false));
+        SCENES.add(new Scene("19_create", "time set 6000", coast, -90f, 20f, 3, false));
         SCENES.add(new Scene("13_still", "time set 6000", new int[] {coast[0], coast[1] + 4000}, 0f, 30f, 3, false));
         SCENES.add(new Scene("12_vjump", "time set 6000", coast, 0f, 30f, 3, false));
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));

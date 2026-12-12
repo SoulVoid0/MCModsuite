@@ -36,6 +36,8 @@
     "ChunkBiomeMixin",
     "EntityChunkLoadMixin",
     "ServerPlayerTickMixin",
+    "NetherBiomeSourceMixin",
+    "compat.CreateRopeLengthMixin",
     "LevelCollisionMixin",
     "ServerChunkCacheMixin",
     "ServerChunkCacheAccessor",
