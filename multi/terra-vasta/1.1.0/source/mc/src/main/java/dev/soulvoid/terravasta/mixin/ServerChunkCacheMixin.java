@@ -43,14 +43,14 @@ public abstract class ServerChunkCacheMixin {
     @Inject(method = "hasChunk", at = @At("HEAD"), cancellable = true, require = 0)
     private void terravasta$completeOnly(final int x, final int z, final CallbackInfoReturnable<Boolean> cir) {
         // getChunkNow only answers on the server thread; other threads keep the vanilla answer
-        if (Thread.currentThread() == mainThread && DeltaStorage.isTerraVasta(level))
+        if (Thread.currentThread() == mainThread && DeltaStorage.inTerraVastaWorld(level))
             cir.setReturnValue(getChunkNow(x, z) != null);
     }
 
     @Inject(method = "getChunk", at = @At("HEAD"), cancellable = true, require = 0)
     private void terravasta$noWait(final int x, final int z, final ChunkStatus status, final boolean load,
         final CallbackInfoReturnable<ChunkAccess> cir) {
-        if (load || status != ChunkStatus.FULL || Thread.currentThread() != mainThread || !DeltaStorage.isTerraVasta(level))
+        if (load || status != ChunkStatus.FULL || Thread.currentThread() != mainThread || !DeltaStorage.inTerraVastaWorld(level))
             return;
         cir.setReturnValue(getChunkNow(x, z));
     }

@@ -26,7 +26,7 @@ import dev.soulvoid.terravasta.delta.DeltaStorage;
 public abstract class LevelReadyReadsMixin {
 
     private boolean terravasta$generating(final BlockPos pos) {
-        if (!((Object) this instanceof ServerLevel sl) || !DeltaStorage.isTerraVasta(sl))
+        if (!((Object) this instanceof ServerLevel sl) || !DeltaStorage.inTerraVastaWorld(sl))
             return false;
         final net.minecraft.server.level.ServerChunkCache cache = sl.getChunkSource();
         final int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;

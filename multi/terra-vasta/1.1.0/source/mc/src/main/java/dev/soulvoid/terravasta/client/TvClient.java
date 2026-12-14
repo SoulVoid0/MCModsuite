@@ -40,6 +40,7 @@ public final class TvClient {
 
     public static void loggedOut() {
         TvClientState.clear();
+        dev.soulvoid.terravasta.net.TvClientBuilds.clear();
         TvRenderer.INSTANCE.reset();
     }
 

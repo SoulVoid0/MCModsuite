@@ -46,6 +46,10 @@ public final class AutoTestClient {
     private static final List<Runnable> PENDING = new ArrayList<>();
     private static long frames, frameNanos, lastFrame;
 
+    private static int[] bopTarget;
+    private static boolean buildsReopened;
+    private static volatile int buildStep;
+
     record Scene(String name, String setup, int[] where, float yaw, float pitch, double above, boolean spooky) {}
 
     private static final List<Scene> SCENES = new ArrayList<>();
@@ -368,6 +372,151 @@ public final class AutoTestClient {
             }
             return;
         }
+        if (cur.name.startsWith("20")) {
+            // Biomes O' Plenty: its biomes must show up on the Terra Vasta map, with their own ground blocks
+            final var server = mc.getSingleplayerServer();
+            final int px = cur.where[0], pz = cur.where[1];
+            if (sceneTick == 20)
+                server.execute(() -> {
+                    final var ow = server.overworld();
+                    final var gen = ow.getChunkSource().getGenerator();
+                    final var sampler = ow.getChunkSource().randomState().sampler();
+                    final TerrainModel tm = dev.soulvoid.terravasta.worldgen.TerraWorlds.model(ow);
+                    final java.util.Map<String, Integer> ns = new java.util.TreeMap<>(), bop = new java.util.TreeMap<>();
+                    int[] best = null;
+                    long bestD = Long.MAX_VALUE;
+                    for (int gx = -40; gx < 40; gx++)
+                        for (int gz = -40; gz < 40; gz++) {
+                            final int x = px + gx * 384, z = pz + gz * 384;
+                            final float h = tm.height(x, z);
+                            final int y = (int) Math.max(h, tm.settings.seaLevel() - 1);
+                            final var b = gen.getBiomeSource().getNoiseBiome(x >> 2, y >> 2, z >> 2, sampler);
+                            final var key = b.unwrapKey().map(k -> k.location()).orElse(null);
+                            if (key == null) continue;
+                            ns.merge(key.getNamespace(), 1, Integer::sum);
+                            if (key.getNamespace().equals("biomesoplenty")) {
+                                bop.merge(key.getPath(), 1, Integer::sum);
+                                final long d = (long) gx * gx + (long) gz * gz + (key.getPath().equals("volcanic_plains") ? 0 : 1_000_000L);
+                                if (h > tm.settings.seaLevel() + 4 && d < bestD) { bestD = d; best = new int[] {x, z, (int) h}; }
+                            }
+                        }
+                    LOG.info("[TV auto] bop: surface biomes by mod {} ; BOP biomes {}", ns, bop);
+                    bopTarget = best;
+                });
+            if (sceneTick == 40) {
+                if (bopTarget == null) {
+                    LOG.warn("[TV auto] bop: no Biomes O' Plenty land biome found");
+                    sceneTick = 1000;
+                } else
+                    cmd("tp @p " + bopTarget[0] + " " + (bopTarget[2] + 30) + " " + bopTarget[1] + " -90 35");
+            }
+            if (sceneTick == 400 && bopTarget != null) {
+                PENDING.add(() -> shot(cur.name));
+                final var dim = mc.level.dimension();
+                server.execute(() -> {
+                    final var lvl = server.getLevel(dim);
+                    final java.util.Map<String, Integer> tops = new java.util.TreeMap<>();
+                    int cols = 0;
+                    for (int dx = -48; dx <= 48; dx += 2)
+                        for (int dz = -48; dz <= 48; dz += 2) {
+                            final int x = bopTarget[0] + dx, z = bopTarget[1] + dz;
+                            final var c = lvl.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                            if (c == null) continue;
+                            final int y = c.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR_WG, x & 15, z & 15);
+                            final var s = c.getBlockState(new net.minecraft.core.BlockPos(x, y, z));
+                            cols++;
+                            tops.merge(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
+                        }
+                    final var biome = lvl.getBiome(new net.minecraft.core.BlockPos(bopTarget[0], bopTarget[2], bopTarget[1])).unwrapKey().map(k -> k.location().toString()).orElse("?");
+                    LOG.info("[TV auto] bop: at {},{} biome {}; ground blocks in {} loaded columns {}", bopTarget[0], bopTarget[1], biome, cols, tops);
+                });
+            }
+            if (sceneTick == 1000) chunkCheck(cur.name);
+            if (sceneTick == 1010) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
+        if (cur.name.startsWith("21")) {
+            // player builds in the far terrain: build a tower the way a player places blocks, save, look from afar;
+            // reopened (TV_WORLD), the saved tower must come back on its own
+            final var server = mc.getSingleplayerServer();
+            final var dim = mc.level.dimension();
+            if (sceneTick == 1) { cmd("gamemode creative @p"); mc.player.getAbilities().flying = true; }
+            if (buildStep > 0 && sceneTick == buildStep + 90) mc.player.getAbilities().flying = true;
+            final var dimId = dim.location();
+            if (sceneTick == 200) {
+                final int known = dev.soulvoid.terravasta.net.TvClientBuilds.blockCount(dimId);
+                LOG.info("[TV auto] builds: client knows {} built blocks at the start", known);
+                buildsReopened = known > 0;
+                buildStep = buildsReopened ? 200 : 0;
+                if (!buildsReopened) {
+                    final net.minecraft.core.BlockPos base = mc.player.blockPosition().east(40);
+                    server.execute(() -> {
+                        final var lvl = server.getLevel(dim);
+                        final var player = server.getPlayerList().getPlayers().get(0);
+                        lvl.getChunk(base.getX() >> 4, base.getZ() >> 4);
+                        final int gy = lvl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, base.getX(), base.getZ());
+                        int placed = 0;
+                        for (int y = 0; y < 41; y++)
+                            for (int dx = -4; dx <= 4; dx++)
+                                for (int dz = -4; dz <= 4; dz++) {
+                                    final boolean wall = Math.abs(dx) == 4 || Math.abs(dz) == 4;
+                                    if (!wall && y < 40)
+                                        continue;
+                                    final net.minecraft.world.item.Item item = y == 40 ? net.minecraft.world.item.Items.RED_WOOL
+                                        : (y % 6 == 3 && Math.abs(dx) < 3 && Math.abs(dz) < 3) ? net.minecraft.world.item.Items.GLASS
+                                        : net.minecraft.world.item.Items.STONE_BRICKS;
+                                    final net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(base.getX() + dx, gy + y, base.getZ() + dz);
+                                    final var ctx = new net.minecraft.world.item.context.BlockPlaceContext(player, net.minecraft.world.InteractionHand.MAIN_HAND,
+                                        new net.minecraft.world.item.ItemStack(item),
+                                        new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(p), net.minecraft.core.Direction.UP, p, false));
+                                    if (((net.minecraft.world.item.BlockItem) item).place(ctx).consumesAction())
+                                        placed++;
+                                }
+                        // one block broken by the player again
+                        player.gameMode.destroyBlock(new net.minecraft.core.BlockPos(base.getX() + 4, gy + 1, base.getZ()));
+                        final var rec = dev.soulvoid.terravasta.builds.Builds.of(lvl);
+                        buildStep = -1;
+                        LOG.info("[TV auto] builds: placed {} blocks at {} {} {}, record holds {}", placed, base.getX(), gy, base.getZ(), rec == null ? -1 : rec.count());
+                    });
+                }
+            }
+            if (buildStep == -1) {
+                buildStep = sceneTick;
+                final var srv = mc.getSingleplayerServer();
+                srv.execute(() -> srv.saveEverything(false, false, true));
+            }
+            if (buildStep > 0 && sceneTick == buildStep + 80) {
+                final var known = dev.soulvoid.terravasta.net.TvClientBuilds.chunks(dimId);
+                long sx = 0, sz = 0;
+                int n = 0;
+                for (final long k : known.keySet()) { sx += (int) (k >> 32); sz += (int) k; n++; }
+                LOG.info("[TV auto] builds: client knows {} built blocks in {} chunks after the save", dev.soulvoid.terravasta.net.TvClientBuilds.blockCount(dimId), n);
+                final java.nio.file.Path f = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("terravasta/builds/minecraft_overworld.dat");
+                LOG.info("[TV auto] builds: file {} exists {} ({} bytes)", f, java.nio.file.Files.exists(f), f.toFile().length());
+                if (n > 0) {
+                    final int tx = (int) (sx / n) * 16 + 8, tz = (int) (sz / n) * 16 + 8;
+                    final TerrainModel tm = TvClientState.model(dimId);
+                    final int vx = tx - 320, vy = Math.max((int) tm.height(tx, tz), 63) + 60;
+                    cmd("tp @p " + vx + " " + vy + " " + tz + " -90 " + (int) Math.toDegrees(Math.atan2(40, 320)));
+                }
+            }
+            if (buildStep > 0 && sceneTick == buildStep + 460) {
+                PENDING.add(() -> shot(cur.name + (buildsReopened ? "-reopened" : "")));
+                LOG.info("[TV auto] builds: {} cubes drawn in the far terrain", dev.soulvoid.terravasta.client.TvRenderer.INSTANCE.farBuildsDrawn());
+            }
+            if ((buildStep > 0 && sceneTick == buildStep + 480) || sceneTick == 4000) {
+                scene++;
+                sceneTick = 0;
+                if (scene >= SCENES.size()) { LOG.info("[TV auto] done"); mc.stop(); return; }
+                startScene(SCENES.get(scene));
+            }
+            return;
+        }
         if (cur.name.startsWith("16")) {
             // the user's repro: on land, teleport a few thousand up, come back, walk away in one direction, look around
             if (sceneTick == 200) cmd("execute as @p at @s run tp @s ~ ~3000 ~");
@@ -649,6 +798,8 @@ public final class AutoTestClient {
         SCENES.add(new Scene("16_tpwalk", "time set 6000", new int[] {coast[0] + 2500, coast[1] - 9000}, -90f, 25f, 3, false));
         SCENES.add(new Scene("18_nether", "time set 6000", new int[] {coast[0] + 4000, coast[1] + 4000}, -90f, 20f, 3, false));
         SCENES.add(new Scene("19_create", "time set 6000", coast, -90f, 20f, 3, false));
+        SCENES.add(new Scene("21_builds", "time set 6000", coast, -90f, 20f, 3, false));
+        SCENES.add(new Scene("20_bop", "time set 6000", coast, -90f, 20f, 3, false));
         SCENES.add(new Scene("13_still", "time set 6000", new int[] {coast[0], coast[1] + 4000}, 0f, 30f, 3, false));
         SCENES.add(new Scene("12_vjump", "time set 6000", coast, 0f, 30f, 3, false));
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));

@@ -83,10 +83,14 @@ public final class TerraVastaNeoForge implements Platform {
         TerraVasta.init(this);
         DENSITY_TYPES.register(modBus);
 //#if MC >= 12005
-        modBus.addListener(RegisterPayloadHandlersEvent.class, e ->
+        modBus.addListener(RegisterPayloadHandlersEvent.class, e -> {
             // optional: vanilla clients / servers without the mod still connect
-            e.registrar("1").optional().playToClient(WorldInfo.TYPE, WorldInfo.CODEC,
-                (payload, ctx) -> ctx.enqueueWork(() -> TvClientState.accept(payload))));
+            final var r = e.registrar("1").optional();
+            r.playToClient(WorldInfo.TYPE, WorldInfo.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> TvClientState.accept(payload)));
+            r.playToClient(dev.soulvoid.terravasta.net.FarBuildsPayload.TYPE, dev.soulvoid.terravasta.net.FarBuildsPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> dev.soulvoid.terravasta.net.TvClientBuilds.accept(payload)));
+        });
 //#else
 //$$        modBus.addListener(net.neoforged.neoforge.network.event.RegisterPayloadHandlerEvent.class, e ->
 //$$            e.registrar(TerraVasta.MOD_ID).versioned("1").optional().play(WorldInfo.ID, Legacy::read,
@@ -127,6 +131,14 @@ public final class TerraVastaNeoForge implements Platform {
 //#else
 //$$        if (player.connection != null && player.connection.isConnected(WorldInfo.ID))
 //$$            PacketDistributor.PLAYER.with(player).send(new Legacy(info));
+//#endif
+    }
+
+    @Override
+    public void sendFarBuilds(final ServerPlayer player, final dev.soulvoid.terravasta.net.FarBuildsPayload builds) {
+//#if MC >= 12005
+        if (player.connection != null && player.connection.hasChannel(dev.soulvoid.terravasta.net.FarBuildsPayload.TYPE))
+            PacketDistributor.sendToPlayer(player, builds);
 //#endif
     }
 

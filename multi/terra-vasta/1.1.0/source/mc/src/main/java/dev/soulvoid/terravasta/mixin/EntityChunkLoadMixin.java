@@ -22,7 +22,7 @@ public abstract class EntityChunkLoadMixin {
     @Redirect(method = "setPosRaw", require = 0,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getChunk(II)Lnet/minecraft/world/level/chunk/LevelChunk;"))
     private LevelChunk terravasta$noBlockingLoad(final Level level, final int x, final int z) {
-        if (level instanceof ServerLevel sl && DeltaStorage.isTerraVasta(sl))
+        if (level instanceof ServerLevel sl && DeltaStorage.inTerraVastaWorld(sl))
             return null;
         return level.getChunk(x, z);
     }
@@ -36,7 +36,7 @@ public abstract class EntityChunkLoadMixin {
     @Redirect(method = "move", require = 0,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;clip(Lnet/minecraft/world/level/ClipContext;)Lnet/minecraft/world/phys/BlockHitResult;"))
     private net.minecraft.world.phys.BlockHitResult terravasta$noBlockingClip(final Level level, final net.minecraft.world.level.ClipContext ctx) {
-        if (level instanceof ServerLevel sl && DeltaStorage.isTerraVasta(sl)) {
+        if (level instanceof ServerLevel sl && DeltaStorage.inTerraVastaWorld(sl)) {
             final net.minecraft.world.phys.Vec3 from = ctx.getFrom(), to = ctx.getTo();
             final var cache = sl.getChunkSource();
             if (cache.getChunkNow(net.minecraft.util.Mth.floor(from.x) >> 4, net.minecraft.util.Mth.floor(from.z) >> 4) == null
@@ -70,7 +70,7 @@ public abstract class EntityChunkLoadMixin {
 //$$        final ServerLevel level = p.getLevel();
 //#endif
 //#endif
-        if (DeltaStorage.isTerraVasta(level)
+        if (DeltaStorage.inTerraVastaWorld(level)
             && level.getChunkSource().getChunkNow(net.minecraft.util.Mth.floor(p.getX()) >> 4, net.minecraft.util.Mth.floor(p.getZ()) >> 4) == null) {
             // nothing to collide with yet (collisions see the chunk as empty too): follow the move as is, so the server
             // stays where the client is and does not pull it back as "moved wrongly"
@@ -83,7 +83,7 @@ public abstract class EntityChunkLoadMixin {
     @Redirect(method = "updateFluidOnEyes", require = 0,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getFluidState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/material/FluidState;"))
     private net.minecraft.world.level.material.FluidState terravasta$noBlockingEyes(final Level level, final net.minecraft.core.BlockPos pos) {
-        if (level instanceof ServerLevel sl && DeltaStorage.isTerraVasta(sl)
+        if (level instanceof ServerLevel sl && DeltaStorage.inTerraVastaWorld(sl)
             && sl.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null)
             return net.minecraft.world.level.material.Fluids.EMPTY.defaultFluidState();
         return level.getFluidState(pos);

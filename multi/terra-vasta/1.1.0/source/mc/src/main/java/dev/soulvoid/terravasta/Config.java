@@ -151,6 +151,9 @@ public final class Config {
         "Nether biomes follow the overworld map at 1:8, so a portal leads to a matching place: hot dry land",
         "becomes basalt deltas, jungles and swamps crimson forest, forests warped forest, cold land soul sand",
         "valley, the rest nether wastes. Affects newly generated nether chunks.");
+    private static final Bool RECORD_BUILDS = new Bool(COMMON, "farTerrain.recordBuilds", true,
+        "Remember the blocks players place, so the far terrain shows what was built. Sent to players each time",
+        "the world is saved and when they join (saved in <world>/terravasta/builds).");
     private static final Bool STEP_UP = new Bool(COMMON, "player.stepUpFullBlocks", true,
         "Players walk up full blocks without jumping (not while sneaking). Needs the mod on the server too.");
     private static final Bool SHARE_SEED = new Bool(COMMON, "network.shareSeedWithClients", true,
@@ -169,6 +172,8 @@ public final class Config {
         "Trees and biome colours in the far terrain, read from the world's real biomes (singleplayer / LAN host).");
     public static final Bool LOD_STRUCTURES = new Bool(CLIENT, "farTerrain.structures", true,
         "Villages and other surface structures in the far terrain (singleplayer / LAN host).");
+    public static final Bool LOD_BUILDS = new Bool(CLIENT, "farTerrain.builds", true,
+        "What players have built, drawn in the far terrain block by block (updated when the world is saved).");
     public static final Int LOD_DETAIL = new Int(CLIENT, "farTerrain.ringResolution", 128, 64, 256,
         "Cells per side of each detail ring (more = finer far terrain, more GPU work).");
     public static final Bool LOD_WITH_SHADERPACK = new Bool(CLIENT, "farTerrain.drawWithShaderpack", false,
@@ -194,6 +199,7 @@ public final class Config {
 
     public static boolean deltaStorage() { return DELTA_STORAGE.get(); }
     public static boolean netherMatchesOverworld() { return NETHER_MATCHES.get(); }
+    public static boolean recordBuilds() { return RECORD_BUILDS.get(); }
     public static int maxDeltaBlocks() { return MAX_DELTA_BLOCKS.get(); }
     public static boolean localWeather() { return LOCAL_WEATHER.get(); }
     public static boolean showers() { return SHOWERS.get(); }

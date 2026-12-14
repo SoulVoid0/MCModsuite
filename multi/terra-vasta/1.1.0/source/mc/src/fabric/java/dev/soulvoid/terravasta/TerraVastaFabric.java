@@ -44,8 +44,10 @@ public final class TerraVastaFabric implements ModInitializer, Platform {
 //#if MC >= 12005
 //#if MC >= 260100
         PayloadTypeRegistry.clientboundPlay().register(WorldInfo.TYPE, WorldInfo.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(dev.soulvoid.terravasta.net.FarBuildsPayload.TYPE, dev.soulvoid.terravasta.net.FarBuildsPayload.CODEC);
 //#else
 //$$        PayloadTypeRegistry.playS2C().register(WorldInfo.TYPE, WorldInfo.CODEC);
+//$$        PayloadTypeRegistry.playS2C().register(dev.soulvoid.terravasta.net.FarBuildsPayload.TYPE, dev.soulvoid.terravasta.net.FarBuildsPayload.CODEC);
 //#endif
 //#endif
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> TvNetwork.send(handler.player));
@@ -83,6 +85,14 @@ public final class TerraVastaFabric implements ModInitializer, Platform {
 //$$            info.write(buf);
 //$$            ServerPlayNetworking.send(player, WorldInfo.ID, buf);
 //$$        }
+//#endif
+    }
+
+    @Override
+    public void sendFarBuilds(final ServerPlayer player, final dev.soulvoid.terravasta.net.FarBuildsPayload builds) {
+//#if MC >= 12005
+        if (ServerPlayNetworking.canSend(player, dev.soulvoid.terravasta.net.FarBuildsPayload.TYPE))
+            ServerPlayNetworking.send(player, builds);
 //#endif
     }
 

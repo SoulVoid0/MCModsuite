@@ -36,11 +36,13 @@ public final class NetherBiomes {
     private final Climate.Sampler sampler;
     private final TerrainModel model;
     private final Holder<Biome> wastes, crimson, warped, soul, basalt;
+    /** Biomes O' Plenty's nether biomes (null when it is not installed). */
+    private final Holder<Biome> inferno, chasm, undergrowth, heap, abyss;
     private final ThreadLocal<Long2ObjectOpenHashMap<Holder<Biome>>> cache = ThreadLocal.withInitial(Long2ObjectOpenHashMap::new);
 
     private NetherBiomes(final BiomeSource overworld, final Climate.Sampler sampler, final TerrainModel model,
                          final Holder<Biome> wastes, final Holder<Biome> crimson, final Holder<Biome> warped,
-                         final Holder<Biome> soul, final Holder<Biome> basalt) {
+                         final Holder<Biome> soul, final Holder<Biome> basalt, final java.util.Map<String, Holder<Biome>> bop) {
         this.overworld = overworld;
         this.sampler = sampler;
         this.model = model;
@@ -49,6 +51,11 @@ public final class NetherBiomes {
         this.warped = warped;
         this.soul = soul;
         this.basalt = basalt;
+        this.inferno = bop.get("erupting_inferno");
+        this.chasm = bop.get("crystalline_chasm");
+        this.undergrowth = bop.get("undergrowth");
+        this.heap = bop.get("visceral_heap");
+        this.abyss = bop.get("withered_abyss");
     }
 
     /** Called once the levels exist: links the nether to the overworld when the overworld is Terra Vasta terrain. */
@@ -64,8 +71,11 @@ public final class NetherBiomes {
         }
         // the nether's own biomes, from its source (no registry lookups: the same on every version)
         Holder<Biome> wastes = null, crimson = null, warped = null, soul = null, basalt = null;
+        final java.util.Map<String, Holder<Biome>> bop = new java.util.HashMap<>();
         for (final Holder<Biome> h : src.possibleBiomes()) {
             final ResourceKey<Biome> k = h.unwrapKey().orElse(null);
+            if (k != null && k.location().getNamespace().equals("biomesoplenty"))
+                bop.put(k.location().getPath(), h);
             if (Biomes.NETHER_WASTES.equals(k)) wastes = h;
             else if (Biomes.CRIMSON_FOREST.equals(k)) crimson = h;
             else if (Biomes.WARPED_FOREST.equals(k)) warped = h;
@@ -78,7 +88,7 @@ public final class NetherBiomes {
             return;
         }
         ((Linked) src).terravasta$link(new NetherBiomes(ow.getChunkSource().getGenerator().getBiomeSource(),
-            ow.getChunkSource().randomState().sampler(), model, wastes, crimson, warped, soul, basalt));
+            ow.getChunkSource().randomState().sampler(), model, wastes, crimson, warped, soul, basalt, bop));
         dev.soulvoid.terravasta.TerraVasta.LOGGER.info("[Terra Vasta] nether biomes follow the overworld at 1:8");
     }
 
@@ -113,6 +123,17 @@ public final class NetherBiomes {
         final float t = ow.value().getBaseTemperature();
         if (has(path, "ocean", "river", "beach", "shore"))
             return wastes;
+        // Biomes O' Plenty: its own nether biomes under its own overworld biomes
+        if (inferno != null && has(path, "volcan"))
+            return inferno;
+        if (chasm != null && has(path, "crag", "jade", "cliff"))
+            return chasm;
+        if (undergrowth != null && has(path, "fungal", "mystic", "mushroom"))
+            return undergrowth;
+        if (heap != null && has(path, "bog", "bayou", "marsh", "wetland", "muskeg", "floodplain"))
+            return heap;
+        if (abyss != null && has(path, "dead", "wasteland"))
+            return abyss;
         if (t >= 1.5f || has(path, "desert", "badlands", "mesa", "savanna", "dune"))
             return basalt;
         if (has(path, "jungle", "swamp", "mangrove", "bamboo", "rainforest", "marsh", "bayou"))

@@ -33,6 +33,8 @@ public abstract class ServerPlayerTickMixin {
 //$$        final net.minecraft.server.level.ServerLevel level = self.getLevel();
 //#endif
 //#endif
-        return self.isSpectator() || DeltaStorage.isTerraVasta(level) && self.touchingUnloadedChunk();
+        // every dimension of a Terra Vasta world: going through a portal the nether is generated behind a long queue
+        // of tall overworld chunks, and NeoForge's water push check reads through blocking loads too
+        return self.isSpectator() || DeltaStorage.inTerraVastaWorld(level) && self.touchingUnloadedChunk();
     }
 }

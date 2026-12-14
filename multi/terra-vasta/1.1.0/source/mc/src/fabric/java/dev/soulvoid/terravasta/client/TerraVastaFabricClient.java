@@ -27,6 +27,8 @@ public final class TerraVastaFabricClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> TvClient.loggedOut());
 //#if MC >= 12005
         ClientPlayNetworking.registerGlobalReceiver(WorldInfo.TYPE, (payload, ctx) -> ctx.client().execute(() -> TvClientState.accept(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(dev.soulvoid.terravasta.net.FarBuildsPayload.TYPE,
+            (payload, ctx) -> ctx.client().execute(() -> dev.soulvoid.terravasta.net.TvClientBuilds.accept(payload)));
 //#else
 //$$        ClientPlayNetworking.registerGlobalReceiver(WorldInfo.ID, (client, handler, buf, sender) -> {
 //$$            final WorldInfo info = WorldInfo.read(buf);

@@ -53,6 +53,25 @@ public final class DeltaStorage {
         return Config.deltaStorage() && isTerraVasta(level);
     }
 
+    private record World(ServerLevel level, boolean active) {}
+
+    private static volatile World lastWorld;
+
+    /**
+     * Any dimension of a world whose overworld is Terra Vasta terrain (the nether and the end too: their chunks are
+     * generated behind the queue of tall overworld chunks, so they wait just as long).
+     */
+    public static boolean inTerraVastaWorld(final ServerLevel level) {
+        final World w = lastWorld;
+        if (w != null && w.level == level)
+            return w.active;
+        final var server = level.getServer();
+        final ServerLevel ow = server != null ? server.overworld() : null;
+        final boolean a = isTerraVasta(level) || ow != null && ow != level && isTerraVasta(ow);
+        lastWorld = new World(level, a);
+        return a;
+    }
+
     public static boolean isTerraVasta(final ServerLevel level) {
         return ACTIVE.computeIfAbsent(level, l -> TerraWorlds.model(l) != null);
     }

@@ -33,6 +33,9 @@ public final class TvNetwork {
             ? new WorldInfo(level.dimension().location(), true, model.seed, model.settings, LocalWeather.enabled())
             : new WorldInfo(level.dimension().location(), false, 0L, TerrainSettings.DEFAULT, false);
         TerraVasta.platform().sendWorldInfo(player, info);
+        final dev.soulvoid.terravasta.builds.Builds builds = share ? dev.soulvoid.terravasta.builds.Builds.of(level) : null;
+        if (builds != null)
+            builds.sendTo(player);
     }
 
     private TvNetwork() {}

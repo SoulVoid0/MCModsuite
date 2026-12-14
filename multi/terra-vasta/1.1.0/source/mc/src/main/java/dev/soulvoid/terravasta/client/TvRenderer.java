@@ -37,7 +37,8 @@ public final class TvRenderer {
     private final Clouds cloudGrid = new Clouds();
     private final ChunkMask mask = new ChunkMask();
     private final FarBiomes biomes = new FarBiomes();
-    private Program sky, lod, tree, composite, clouds, cloudUp, post;
+    private final FarBuilds farBuilds = new FarBuilds();
+    private Program sky, lod, tree, builds, composite, clouds, cloudUp, post;
     private boolean broken;
 
     // per frame
@@ -114,6 +115,7 @@ public final class TvRenderer {
         sky = new Program("sky", "fullscreen.vsh", "sky.fsh");
         lod = new Program("lod", "lod.vsh", "lod.fsh");
         tree = new Program("tree", "tree.vsh", "lod.fsh");
+        builds = new Program("builds", "builds.vsh", "lod.fsh");
         composite = new Program("composite", "fullscreen.vsh", "composite.fsh");
         clouds = new Program("clouds", "fullscreen.vsh", "clouds.fsh");
         cloudUp = new Program("cloudup", "fullscreen.vsh", "cloudup.fsh");
@@ -214,6 +216,17 @@ public final class TvRenderer {
                     .f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
                 tree.m4("uProj", lodProj).m4("uView", view).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
                 far.drawTrees(tree, biomes, camX, camY, camZ);
+                lod.use();
+            }
+            // what players have built, finer than the terrain around it
+            if (Config.get(Config.LOD_BUILDS, true)) {
+                builds.use();
+                commonUniforms(builds);
+                far.ringUniforms(builds, camX, camZ, 4);
+                builds.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
+                builds.m4("uProj", lodProj).m4("uView", view).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
+                farBuilds.draw(builds, level.dimension().location(), camX, camY, camZ,
+                    Minecraft.getInstance().options.getEffectiveRenderDistance(), distance);
                 lod.use();
             }
             // water surfaces over the sea floor
@@ -370,6 +383,12 @@ public final class TvRenderer {
     public void reset() {
         far.invalidate();
         biomes.shutdown();
+        farBuilds.free();
+    }
+
+    /** Built-block cubes drawn in the far terrain last frame (diagnostics). */
+    public int farBuildsDrawn() {
+        return farBuilds.drawnLast();
     }
 
     @SuppressWarnings("unused")

@@ -21,7 +21,7 @@ import dev.soulvoid.terravasta.delta.DeltaStorage;
 public abstract class LevelCollisionMixin {
     @Inject(method = "getChunkForCollisions", at = @At("HEAD"), cancellable = true)
     private void terravasta$readyOnly(final int x, final int z, final CallbackInfoReturnable<BlockGetter> cir) {
-        if ((Object) this instanceof ServerLevel sl && DeltaStorage.isTerraVasta(sl))
+        if ((Object) this instanceof ServerLevel sl && DeltaStorage.inTerraVastaWorld(sl))
             cir.setReturnValue(sl.getChunkSource().getChunkNow(x, z));
     }
 }
