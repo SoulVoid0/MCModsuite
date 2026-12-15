@@ -85,7 +85,11 @@ public final class BlockLook {
 //#endif
             if (state.is(BlockTags.LEAVES) && tint == foliageDefault)
                 return new Face(avg, TINT_FOLIAGE << 24);
+//#if MC >= 11904
             if (tint == net.minecraft.world.level.GrassColor.getDefaultColor())
+//#else
+//$$            if (tint == net.minecraft.world.level.GrassColor.get(0.5, 1.0))
+//#endif
                 return new Face(avg, TINT_GRASS << 24);
             if (state.is(BlockTags.LEAVES) || state.is(net.minecraft.world.level.block.Blocks.VINE))
                 return new Face(avg, (TINT_FIXED << 24) | (tint & 0xFFFFFF));

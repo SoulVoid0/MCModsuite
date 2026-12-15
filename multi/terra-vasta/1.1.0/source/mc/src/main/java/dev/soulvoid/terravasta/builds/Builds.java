@@ -83,8 +83,10 @@ public final class Builds {
     public static boolean shown(final BlockState s) {
 //#if MC >= 260300
 //$$        if (s.isAir() || !s.getFluidState().isEmpty() && !s.isSolid())
+//#elseif MC >= 12000
+//$$        if (s.isAir() || !s.getFluidState().isEmpty() && !s.blocksMotion())
 //#else
-        if (s.isAir() || !s.getFluidState().isEmpty() && !s.blocksMotion())
+//$$        if (s.isAir() || !s.getFluidState().isEmpty() && !s.getMaterial().blocksMotion())
 //#endif
             return false;
         try {
@@ -224,7 +226,11 @@ public final class Builds {
         try {
             Files.createDirectories(file.getParent());
             final Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+//#if MC >= 12003
             NbtIo.writeCompressed(root, tmp);
+//#else
+//$$            NbtIo.writeCompressed(root, tmp.toFile());
+//#endif
             Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (final IOException | RuntimeException ex) {
             TerraVasta.LOGGER.warn("[Terra Vasta] could not save the far builds of {}: {}", level.dimension().location(), ex.toString());
@@ -235,7 +241,11 @@ public final class Builds {
         if (!Files.isRegularFile(file))
             return;
         try {
+//#if MC >= 12003
             final CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+//#else
+//$$            final CompoundTag root = NbtIo.readCompressed(file.toFile());
+//#endif
             final Tag pt = root.get("palette"), ct = root.get("chunks");
             if (!(pt instanceof ListTag palette) || !(ct instanceof IntArrayTag chunkTag))
                 return;
