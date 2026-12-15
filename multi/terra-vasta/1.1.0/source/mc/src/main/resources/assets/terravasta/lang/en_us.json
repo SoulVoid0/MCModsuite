@@ -3,5 +3,7 @@
   "key.terravasta.spooky": "Toggle Spooky Mode",
   "key.categories.terravasta": "Terra Vasta",
   "terravasta.configuration.title": "Terra Vasta",
-  "generator.terravasta.vast": "Terra Vasta Tall"
+  "generator.terravasta.vast": "Terra Vasta Tall",
+  "subtitles.terravasta.ambient.ocean": "The ocean stirs",
+  "subtitles.terravasta.ambient.ice_sing": "Ice sings"
 }

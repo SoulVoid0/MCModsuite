@@ -31,6 +31,7 @@ public final class TvClient {
     public static void tick() {
         ClientWeather.tick();
         DynamicLights.tick();
+        OceanSounds.tick();
         while (SPOOKY_KEY.consumeClick()) {
             final boolean on = !Config.SPOOKY.get();
             Config.SPOOKY.set(on);

@@ -1,0 +1,27 @@
+{
+  "ambient.ocean": {
+    "subtitle": "subtitles.terravasta.ambient.ocean",
+    "sounds": [
+      {"name": "minecraft:ambient/underwater/additions/dark1", "volume": 0.7},
+      {"name": "minecraft:ambient/underwater/additions/dark2", "volume": 0.7},
+      {"name": "minecraft:ambient/underwater/additions/dark3", "volume": 0.7},
+      {"name": "minecraft:ambient/underwater/additions/dark4", "volume": 0.7},
+      {"name": "minecraft:ambient/underwater/additions/bass_whale1", "volume": 0.8},
+      {"name": "minecraft:ambient/underwater/additions/bass_whale2", "volume": 0.8},
+      {"name": "minecraft:ambient/underwater/additions/animal1", "volume": 0.6},
+      {"name": "minecraft:ambient/underwater/additions/animal2", "volume": 0.6},
+      {"name": "minecraft:ambient/underwater/additions/earth_crack", "volume": 0.6},
+      {"name": "minecraft:ambient/underwater/additions/water1", "volume": 0.6},
+      {"name": "minecraft:ambient/underwater/additions/water2", "volume": 0.6}
+    ]
+  },
+  "ambient.ice_sing": {
+    "subtitle": "subtitles.terravasta.ambient.ice_sing",
+    "sounds": [
+      "terravasta:ambient/ice/sing1",
+      "terravasta:ambient/ice/sing2",
+      "terravasta:ambient/ice/sing3",
+      "terravasta:ambient/ice/sing4"
+    ]
+  }
+}
