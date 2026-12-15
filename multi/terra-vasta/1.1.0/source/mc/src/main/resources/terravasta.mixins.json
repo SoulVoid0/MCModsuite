@@ -71,6 +71,7 @@
     "client.ClientChunkDirtyMixin",
     "client.DynamicLightMixin",
     "client.EntityDynamicLightMixin",
+    "client.LightTextureMixin",
 //#if MC >= 12100
     "client.ClientLightQueueMixin",
 //#endif
