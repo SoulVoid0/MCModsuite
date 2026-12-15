@@ -69,6 +69,23 @@ public final class TerrainModel {
         final Column[] cols = new Column[1 << BITS];
         final boolean[] valid = new boolean[1 << BITS];
         final Noise.Sample tmp = new Noise.Sample();
+        // shape 2: the column being computed, a column for lake rim samples, and lakes per cell
+        final Scratch scratch = new Scratch(), rimScratch = new Scratch();
+        final Column rim = new Column();
+        final Lake[] lakes = new Lake[64];
+    }
+
+    /** Values of a shape-2 column the climate needs after the lakes are applied. */
+    private static final class Scratch {
+        int xi, zi;
+        float xf, zf, hillN, plat, inland;
+    }
+
+    /** A lake (or pond) of one lake cell. */
+    private static final class Lake {
+        int grid, cx, cz, lx, lz;
+        boolean present, levelDone;
+        float radius, depth, level;
     }
 
     /** Full computation (no cache). Mirrored in GLSL. */
@@ -78,6 +95,13 @@ public final class TerrainModel {
         out.z = z;
         out.cavStrength = Float.NaN;
         out.cavLayer = Integer.MIN_VALUE;
+        out.lakeLevel = Float.NaN;
+        out.rock = 0;
+        out.rockWeight = 0f;
+        if (ts.continental()) {
+            computeContinental(x, z, out, tmp);
+            return;
+        }
 
         // --- domain warp (integer + fraction keeps CPU and GPU exact far from the origin)
         final float wx = fbm(sub(s, 1), x, 0f, z, 0f, 8192, 3, 0.5f) * 1100f
@@ -186,6 +210,343 @@ public final class TerrainModel {
         out.weirdness = sign * mag;
     }
 
+    // ---------------------------------------------------------------- shape 2: continents (Terra Vasta 1.6)
+
+    /** Random 0..1 for a cell, value k. Mirrored in GLSL (tv_rnd). */
+    static float rnd(final int seed, final int cx, final int cz, final int k) {
+        return (Noise.hash2(sub(seed, k), cx, cz) >>> 8) * 0x1.0p-24f;
+    }
+
+    /**
+     * Ridged noise with one axis stretched three times (alongX: ridges run along x), for fold mountains: long parallel
+     * ridges. Integer division keeps it exact on the GPU.
+     */
+    private static float ridgedStretch(final int seed, final int xi, final float xf, final int zi, final float zf, final int period,
+                                       final int octaves, final boolean alongX, final Noise.Sample tmp) {
+        if (alongX)
+            return ridged(seed, Math.floorDiv(xi, 3), (Math.floorMod(xi, 3) + xf) / 3f, zi, zf, period, octaves, tmp);
+        return ridged(seed, xi, xf, Math.floorDiv(zi, 3), (Math.floorMod(zi, 3) + zf) / 3f, period, octaves, tmp);
+    }
+
+    /** Volcano cone profile 0..1 at normalised distance d from the vent (pow = flank shape), with a summit crater. */
+    private static float cone(final float d, final float pow) {
+        final float cr = 0.07f;
+        if (d < cr) {
+            final float q = d / cr;
+            return (float) Math.pow(1f - cr, pow) - 0.10f * (1f - q * q);
+        }
+        return (float) Math.pow(1f - d, pow);
+    }
+
+    private void computeContinental(final int x, final int z, final Column out, final Noise.Sample tmp) {
+        final TerrainSettings ts = settings;
+        final Cache cc = cache.get();
+        final Scratch sc = cc.scratch;
+        continentalBase(x, z, out, tmp, sc);
+        final boolean lake = lakes(x, z, out, tmp, cc);
+
+        final float height = clamp(out.height, ts.floorY(), ts.ceilingY());
+        out.height = height;
+        out.elevation = height - ts.seaLevel();
+        if (!lake)
+            out.roughness = out.elevation > 8f ? 4f + 28f * out.mountain * out.ridge : 2f;
+
+        // --- climate (as shape 1)
+        final int xi = sc.xi, zi = sc.zi;
+        final float xf = sc.xf, zf = sc.zf, c = out.continent, M = out.mountain, R = out.ridge;
+        float t = fbm(sub(s, 40), xi, xf, zi, zf, tPeriod, 2, 0.4f) * 1.3f;
+        t -= Math.max(0f, out.elevation - 300f) / 800f;
+        out.temperature = clamp(t, -1f, 1f);
+        out.humidity = clamp(fbm(sub(s, 41), xi, xf, zi, zf, hPeriod, 2, 0.4f) * 1.3f, -1f, 1f);
+        final float cp;
+        if (c < 0f) {
+            if (out.elevation < 0f) {
+                final float depth = -out.elevation;
+                cp = depth > 400f ? lerp(-0.6f, -0.95f, smoothstep(400f, 1800f, depth)) : (depth > 25f ? -0.32f : -0.17f);
+            } else {
+                final boolean mushroom = fbm(sub(s, 44), xi, xf, zi, zf, 8192, 1, 0.5f) > 0.62f;
+                cp = mushroom ? -1.1f : (out.elevation < 5f ? -0.15f : 0.05f);
+            }
+        } else if (c < 0.02f && out.elevation < 6f) {
+            cp = -0.15f;
+        } else {
+            cp = lerp(-0.10f, 0.95f, smoothstep(0.02f, 0.4f, c));
+        }
+        out.continentalness = cp;
+        final float er = 0.55f - 1.5f * M * (0.4f + 0.6f * R) - 0.35f * (sc.hillN * 0.5f + 0.5f) * sc.inland
+            + 0.2f * fbm(sub(s, 42), xi, xf, zi, zf, 4096, 2, 0.5f) - sc.plat * 0.5f;
+        out.erosion = clamp(er, -1f, 1f);
+        final float sign = fbm(sub(s, 43), xi, xf, zi, zf, wPeriod, 2, 0.5f) >= 0f ? 1f : -1f;
+        final float ridge01 = clamp(M * R * 1.3f + (sc.hillN * 0.5f + 0.5f) * 0.35f, 0f, 1f);
+        float mag = Math.max(0.12f, 0.6667f * ridge01);
+        mag *= 1f - clamp(out.river * 1.5f, 0f, 1f);
+        out.weirdness = sign * mag;
+    }
+
+    /**
+     * Shape 2 without lakes: continents a few hundred thousand blocks across in a world ocean, archipelagos and
+     * volcanic islands, and mountain provinces of five kinds. Writes height (not clamped), elevation, continent,
+     * mountain, ridge, river and rock. Mirrored in GLSL (tv_base2).
+     */
+    private void continentalBase(final int x, final int z, final Column out, final Noise.Sample tmp, final Scratch sc) {
+        final TerrainSettings ts = settings;
+        final float wx = fbm(sub(s, 1), x, 0f, z, 0f, 8192, 3, 0.5f) * 1100f
+            + fbm(sub(s, 3), x, 0f, z, 0f, 1024, 2, 0.5f) * 140f;
+        final float wz = fbm(sub(s, 2), x, 0f, z, 0f, 8192, 3, 0.5f) * 1100f
+            + fbm(sub(s, 4), x, 0f, z, 0f, 1024, 2, 0.5f) * 140f;
+        final float fwx = (float) Math.floor(wx);
+        final float fwz = (float) Math.floor(wz);
+        final int xi = x + (int) fwx;
+        final int zi = z + (int) fwz;
+        final float xf = wx - fwx;
+        final float zf = wz - fwz;
+        sc.xi = xi;
+        sc.zi = zi;
+        sc.xf = xf;
+        sc.zf = zf;
+
+        // continents, with bays, peninsulas and offshore islets along the coasts
+        final float c = fbm(sub(s, 10), xi, xf, zi, zf, ts.continentPeriod(), 6, 0.5f) * 1.35f + ts.landBias()
+            + fbm(sub(s, 14), xi, xf, zi, zf, 6144, 4, 0.55f) * 0.10f;
+        final float inland = smoothstep(0f, 0.35f, c);
+        final float mh = ts.mountainHeight();
+        final int ms = ts.mountainScale();
+
+        // the volcano of this cell, if any (a cone on land, a volcanic island at sea)
+        final int vc = 4096 * ms;
+        final int vcx = Math.floorDiv(x, vc), vcz = Math.floorDiv(z, vc);
+        float vd = 2f, vh = 0f;
+        if (rnd(s, vcx, vcz, 110) < 0.14f) {
+            final float vr = (650f + 850f * rnd(s, vcx, vcz, 111)) * ms;
+            vh = (0.3f + 0.45f * rnd(s, vcx, vcz, 112)) * mh;
+            final int px = vcx * vc + (int) (vr + rnd(s, vcx, vcz, 113) * (vc - 2f * vr));
+            final int pz = vcz * vc + (int) (vr + rnd(s, vcx, vcz, 114) * (vc - 2f * vr));
+            final float dx = x - px, dz = z - pz;
+            vd = (float) Math.sqrt(dx * dx + dz * dz) / vr;
+        }
+
+        float eOcean = 0f, eLand = 0f, hillN = 0f, M = 0f, ridge = 0f, plat = 0f, river = 0f, rockW = 0f;
+        int rock = 0;
+
+        if (c < 0.02f) {
+            final float slopeT = smoothstep(0.03f, 0.09f, -c);
+            float depth = lerp(3f, 160f, smoothstep(0f, 0.03f, -c));
+            depth = lerp(depth, ts.oceanDepth(), slopeT);
+            depth -= slopeT * 45f * fbm(sub(s, 11), xi, xf, zi, zf, 2048, 3, 0.5f);
+            final float sm = ridged(sub(s, 12), xi, xf, zi, zf, 4096, 3, tmp);
+            final float chain = smoothstep(0.2f, 0.6f, fbm(sub(s, 13), xi, xf, zi, zf, 16384, 2, 0.5f));
+            eOcean = -depth + smoothstep(0.72f, 1f, sm) * slopeT * chain * ts.oceanDepth() * 0.8f;
+            // archipelagos: clusters of small islands out at sea
+            final float arch = smoothstep(0.2f, 0.55f, fbm(sub(s, 16), xi, xf, zi, zf, 24576, 2, 0.5f)) * smoothstep(0.005f, 0.04f, -c);
+            if (arch > 0f) {
+                final float isl = fbm(sub(s, 15), xi, xf, zi, zf, 2304, 3, 0.5f) + (arch - 1f) * 0.8f;
+                if (isl > 0.18f) {
+                    final float top = 5f + 60f * smoothstep(0.55f, 0.85f, isl) * (0.6f + 0.4f * fbm(sub(s, 17), xi, xf, zi, zf, 384, 2, 0.5f));
+                    final float pedestal = lerp(eOcean, -24f, smoothstep(0.18f, 0.42f, isl));
+                    eOcean = Math.max(eOcean, lerp(pedestal, top, smoothstep(0.42f, 0.62f, isl)));
+                }
+            }
+            if (vd < 1f)
+                eOcean = Math.max(eOcean, lerp(eOcean, vh * 0.3f, cone(vd, 0.9f)));
+        }
+        if (c > -0.02f) {
+            final float landT = smoothstep(0f, 0.03f, c);
+            hillN = fbm(sub(s, 21), xi, xf, zi, zf, 1536, 4, 0.5f);
+            final float h01 = hillN * 0.5f + 0.5f;
+            final float lowland = 2f + inland * 110f + h01 * h01 * 70f * (0.35f + inland) * landT
+                + fbm(sub(s, 22), xi, xf, zi, zf, 256, 3, 0.5f) * 5f;
+            final float mm = fbm(sub(s, 23), xi, xf, zi, zf, 12288 * ms, 3, 0.5f);
+            M = smoothstep(-0.08f, 0.30f, mm) * smoothstep(-0.01f, 0.12f, c);
+            float relief = 0f;
+            if (M > 0f) {
+                // what kind of mountains this province has
+                final float pa = smoothstep(-0.12f, 0.12f, fbm(sub(s, 50), xi, xf, zi, zf, 32768 * ms, 2, 0.5f));
+                final float pb = smoothstep(-0.12f, 0.12f, fbm(sub(s, 51), xi, xf, zi, zf, 32768 * ms, 2, 0.5f));
+                final float wFold = pa * pb, wFault = pa * (1f - pb), wDome = (1f - pa) * pb, wPlat = (1f - pa) * (1f - pb);
+                final float m12 = (float) Math.pow(M, 1.2);
+                if (wFold > 0f) {
+                    // fold mountains: long parallel ridges, the ridge noise stretched along the strike
+                    final float o = smoothstep(-0.15f, 0.15f, fbm(sub(s, 52), xi, xf, zi, zf, 65536 * ms, 1, 0.5f));
+                    final int oct = ms > 1 ? 8 : 7;
+                    float rf = 0f;
+                    if (o > 0f)
+                        rf += o * ridgedStretch(sub(s, 24), xi, xf, zi, zf, 4096 * ms, oct, true, tmp);
+                    if (o < 1f)
+                        rf += (1f - o) * ridgedStretch(sub(s, 24), xi, xf, zi, zf, 4096 * ms, oct, false, tmp);
+                    final float rangeVar = 0.7f + 0.45f * (fbm(sub(s, 25), xi, xf, zi, zf, 16384 * ms, 2, 0.5f) * 0.5f + 0.5f);
+                    final float rn = smoothstep(0.12f, 0.62f, rf);
+                    relief += wFold * (m12 * mh * (float) Math.pow(rn, 1.4) * rangeVar + M * 140f * rf);
+                    ridge += wFold * rf;
+                }
+                if (wFault > 0f) {
+                    // fault-block ranges: tilted blocks, a long gentle back slope and a steep scarp, side by side
+                    final int p = 2400 * ms;
+                    final float sh = fbm(sub(s, 53), xi, xf, zi, zf, 6144 * ms, 2, 0.5f) * p * 0.8f;
+                    final float fsh = (float) Math.floor(sh);
+                    final int u = xi + (int) fsh;
+                    final float t = (Math.floorMod(u, p) + xf + (sh - fsh)) / p;
+                    final int blk = Math.floorDiv(u, p);
+                    final float hb = 0.55f + 0.45f * (fbm(sub(s, 54), blk * 977, 0f, zi, zf, 8192 * ms, 2, 0.5f) * 0.5f + 0.5f);
+                    final float prof = smoothstep(0f, 0.8f, t) * (1f - smoothstep(0.86f, 1f, t));
+                    relief += wFault * (m12 * mh * 0.6f * hb * prof + M * 40f * fbm(sub(s, 58), xi, xf, zi, zf, 512, 2, 0.5f));
+                    ridge += wFault * (0.35f + 0.5f * prof);
+                }
+                if (wDome > 0f) {
+                    // domes: broad, rounded uplifts
+                    final float dv = smoothstep(-0.05f, 0.55f, fbm(sub(s, 55), xi, xf, zi, zf, 5120 * ms, 2, 0.4f));
+                    relief += wDome * m12 * mh * 0.5f * (1f - (1f - dv) * (1f - dv));
+                    ridge += wDome * 0.2f;
+                }
+                if (wPlat > 0f) {
+                    // plateaus: flat-topped mesas in steps, cut by canyons
+                    final float v = smoothstep(-0.15f, 0.35f, fbm(sub(s, 56), xi, xf, zi, zf, 4096 * ms, 3, 0.5f)) * 4f;
+                    final float fl = (float) Math.floor(v);
+                    final float terr = (fl + smoothstep(0.72f, 1f, v - fl)) * 0.25f;
+                    final float canyon = 1f - smoothstep(0f, 0.045f, Math.abs(fbm(sub(s, 57), xi, xf, zi, zf, 3072 * ms, 3, 0.5f)));
+                    relief += wPlat * m12 * mh * 0.42f * terr * (1f - 0.85f * canyon);
+                    ridge += wPlat * 0.6f;
+                    plat = wPlat * M;
+                }
+                float wMax = wFold;
+                rock = 1;
+                if (wFault > wMax) { wMax = wFault; rock = 2; }
+                if (wDome > wMax) { wMax = wDome; rock = 3; }
+                if (wPlat > wMax) { wMax = wPlat; rock = 4; }
+                rockW = M * wMax;
+            }
+            eLand = lowland + relief;
+            if (vd < 1f) {
+                final float p = cone(vd, 1.7f) * (0.92f + 0.08f * fbm(sub(s, 62), xi, xf, zi, zf, 128, 2, 0.5f));
+                final float v = lowland + vh * p;
+                if (v > eLand) {
+                    eLand = v;
+                    rock = 5;
+                    rockW = smoothstep(0f, 0.25f, p);
+                }
+                M = Math.max(M, smoothstep(0f, 0.3f, p));
+                ridge = Math.max(ridge, 0.4f * smoothstep(0f, 0.3f, p));
+            }
+
+            // rivers, as shape 1
+            final float rv = Math.abs(fbm(sub(s, 30), xi, xf, zi, zf, 6144, 3, 0.5f));
+            final float w = 0.010f + 0.008f * inland;
+            final float channel = 1f - smoothstep(0f, w, rv);
+            final float valley = 1f - smoothstep(0f, w * 7f, rv);
+            final float k = (1f - smoothstep(0.25f, 0.6f, M)) * smoothstep(0.01f, 0.05f, c);
+            final float valleyBed = Math.min(eLand, Math.max(-2f, eLand * 0.3f));
+            eLand = lerp(eLand, valleyBed, valley * k);
+            eLand = lerp(eLand, -6f, channel * k);
+            river = channel * k;
+        } else if (vd < 1f) {
+            rock = 5;
+            rockW = smoothstep(0.6f, 0.9f, cone(vd, 0.9f));
+        }
+
+        final float e;
+        if (c <= -0.02f) e = eOcean;
+        else if (c >= 0.02f) e = eLand;
+        else e = lerp(eOcean, eLand, smoothstep(-0.02f, 0.02f, c));
+
+        out.height = ts.seaLevel() + e;
+        out.elevation = e;
+        out.continent = c;
+        out.mountain = M;
+        out.ridge = clamp(ridge, 0f, 1f);
+        out.river = river;
+        out.rock = rock;
+        out.rockWeight = rockW;
+        sc.hillN = hillN;
+        sc.plat = plat;
+        sc.inland = inland;
+    }
+
+    // lakes and ponds: grid cell size, chance, radius range, depth
+    private static final int[] LAKE_CELL = {3072, 512};
+    private static final float[] LAKE_CHANCE = {0.45f, 0.35f}, LAKE_R0 = {140f, 10f}, LAKE_R1 = {520f, 30f};
+    private static final float[] RIM_X = {1f, 0.70710677f, 0f, -0.70710677f, -1f, -0.70710677f, 0f, 0.70710677f};
+    private static final float[] RIM_Z = {0f, 0.70710677f, 1f, 0.70710677f, 0f, -0.70710677f, -1f, -0.70710677f};
+
+    /**
+     * Puts the column into the lake or pond whose shore it is near (shape 2): water level, lake bed, banks. Returns
+     * whether it did.
+     */
+    private boolean lakes(final int x, final int z, final Column out, final Noise.Sample tmp, final Cache cc) {
+        for (int g = 0; g < 2; g++) {
+            final int cell = LAKE_CELL[g];
+            final int cx = Math.floorDiv(x, cell), cz = Math.floorDiv(z, cell);
+            if (rnd(s, cx, cz, 100 + 10 * g) >= LAKE_CHANCE[g])
+                continue;
+            final float r = LAKE_R0[g] + LAKE_R1[g] * rnd(s, cx, cz, 101 + 10 * g);
+            final int lx = cx * cell + (int) (1.5f * r + rnd(s, cx, cz, 102 + 10 * g) * (cell - 3f * r));
+            final int lz = cz * cell + (int) (1.5f * r + rnd(s, cx, cz, 103 + 10 * g) * (cell - 3f * r));
+            final float dx = x - lx, dz = z - lz;
+            final float d = (float) Math.sqrt(dx * dx + dz * dz);
+            if (d >= 1.45f * r)
+                continue;
+            final Lake lake = lake(g, cx, cz, lx, lz, r, tmp, cc);
+            if (!lake.present)
+                continue;
+            final float q = d / (r * (0.85f + 0.25f * fbm(sub(s, 104 + 10 * g), x, 0f, z, 0f, g == 0 ? 256 : 48, 2, 0.5f)));
+            if (q >= 1.3f)
+                continue;
+            final float level = lake.level;
+            final float base = out.height;
+            float h;
+            if (q < 1f) {
+                final float bed = level + 1.5f - (lake.depth + 1.5f) * Math.min(1f, (1f - q * q) * 2.5f);
+                h = Math.min(base, bed);
+                out.lakeLevel = level;
+            } else {
+                // banks: a gentle shore down to the water, and a bank that holds the water in where the land is lower
+                h = level + 1.5f + (base - level - 1.5f) * smoothstep(1f, 1.3f, q);
+            }
+            out.height = h;
+            out.elevation = h - settings.seaLevel();
+            out.river = 0f;
+            out.roughness = 0f;
+            return true;
+        }
+        return false;
+    }
+
+    /** The lake of cell (g, cx, cz): absent unless its centre is low land with a shore all round (cached per thread). */
+    private Lake lake(final int g, final int cx, final int cz, final int lx, final int lz, final float r, final Noise.Sample tmp,
+                      final Cache cc) {
+        final int slot = (Noise.hash2(g, cx, cz) >>> 26) & 63;
+        Lake k = cc.lakes[slot];
+        if (k == null)
+            k = cc.lakes[slot] = new Lake();
+        if (k.levelDone && k.grid == g && k.cx == cx && k.cz == cz)
+            return k;
+        k.grid = g;
+        k.cx = cx;
+        k.cz = cz;
+        k.lx = lx;
+        k.lz = lz;
+        k.radius = r;
+        k.levelDone = true;
+        k.present = false;
+        final Column col = cc.rim;
+        final int sea = settings.seaLevel();
+        continentalBase(lx, lz, col, tmp, cc.rimScratch);
+        if (col.continent < 0.03f || col.mountain > 0.45f || col.rock == 5 || col.river > 0.02f || col.height < sea + 4f)
+            return k;
+        final float centre = col.height;
+        float level = Float.MAX_VALUE;
+        for (int i = 0; i < 8; i++) {
+            continentalBase(lx + (int) Math.floor(RIM_X[i] * 1.15f * r + 0.5f), lz + (int) Math.floor(RIM_Z[i] * 1.15f * r + 0.5f), col,
+                tmp, cc.rimScratch);
+            level = Math.min(level, col.height);
+        }
+        level = (float) Math.floor(level) - 1f;
+        if (level < sea + 3f || centre > level + 10f + 0.08f * r)
+            return k;
+        k.level = level;
+        k.depth = g == 0 ? 5f + 0.05f * r : 2f + 0.1f * r;
+        k.present = true;
+        return k;
+    }
+
     // ---------------------------------------------------------------- 3D density (server only)
 
     /**
@@ -213,7 +574,7 @@ public final class TerrainModel {
 
     private double caves(final int x, final int y, final int z, final double depthBelow, final Column col) {
         // entrances stay rare: fade caves out near the surface, and keep them well away from sea floors
-        final double fadeDepth = col.elevation < 0f ? 40.0 : 10.0;
+        final double fadeDepth = col.elevation < 0f || !Float.isNaN(col.lakeLevel) ? 40.0 : 10.0;
         final double fade = Math.max(0.0, fadeDepth - depthBelow) * 0.25 + Math.max(0.0, depthBelow - 200.0) * 0.05;
         // spaghetti tunnels
         final float a = grad3(sub(s, 70), x / 70.0, y / 40.0, z / 70.0);
@@ -232,25 +593,44 @@ public final class TerrainModel {
      * weak). Set by the server config.
      */
     public static volatile boolean massiveCaves = true;
+    /** Layer spacing of shape 1 worlds; shape 2 layers are closer together ({@link #cavSpacing}). */
     public static final int CAV_SPACING = 640;
     /** Highest a layer's band reaches above its centre: cavern (1.25 x half height) plus the tunnels around it. */
     private static final float CAV_MAX_HALF = 90f, CAV_TUNNELS = 60f, CAV_WOBBLE = 40f;
 
     private float cavBase() {
-        return settings.minY() + 200f;
+        return settings.continental() ? settings.minY() + 130f : settings.minY() + 200f;
+    }
+
+    /** Blocks between cavern layers. */
+    public int cavSpacing() {
+        return settings.continental() ? 380 : CAV_SPACING;
+    }
+
+    /**
+     * How much bigger layer k's caverns are than those just under the surface (shape 2): they grow the deeper they lie,
+     * up to 2.5 times as tall and wide 1600 blocks under sea level and further down.
+     */
+    private float cavGrow(final int k) {
+        if (!settings.continental())
+            return 1f;
+        final float depth = settings.seaLevel() - (cavBase() + k * cavSpacing());
+        return 1f + Math.min(1.5f, Math.max(0f, depth) / 1600f) * 1.0f;
     }
 
     /** Fills col.cav* for layer k under this column; false when that layer has no cavern here. */
     private boolean cavernLayer(final int x, final int z, final int k, final Column col) {
         if (col.cavLayer != k || Float.isNaN(col.cavStrength)) {
-            final float st = fbm(sub(s, 80 + (k % 13)), x + k * 10007, 0f, z - k * 7001, 0f, 900, 2, 0.5f);
-            col.cavY = cavBase() + k * CAV_SPACING + CAV_WOBBLE * fbm(sub(s, 84), x + k * 3307, 0f, z, 0f, 700, 2, 0.5f);
-            col.cavHalf = 20f + (CAV_MAX_HALF - 20f) * smoothstep(0.08f, 0.45f, st);
+            final float g = cavGrow(k);
+            final float st = fbm(sub(s, 80 + (k % 13)), x + k * 10007, 0f, z - k * 7001, 0f, Math.round(900 * g), 2, 0.5f);
+            col.cavY = cavBase() + k * cavSpacing() + CAV_WOBBLE * fbm(sub(s, 84), x + k * 3307, 0f, z, 0f, 700, 2, 0.5f);
+            col.cavHalf = (20f + (CAV_MAX_HALF - 20f) * smoothstep(0.08f, 0.45f, st)) * g;
             col.cavStrength = st;
             col.cavLayer = k;
         }
         // never close to the surface: a cavern band must stay sealed under at least ~120 blocks of rock
-        return col.cavStrength >= -0.12f && col.cavY + 1.25f * col.cavHalf + CAV_TUNNELS < col.height - 120f;
+        return col.cavStrength >= (settings.continental() ? -0.22f : -0.12f)
+            && col.cavY + 1.25f * col.cavHalf + CAV_TUNNELS < col.height - 120f;
     }
 
     /**
@@ -262,7 +642,7 @@ public final class TerrainModel {
             return 0;
         final Column col = column(x, z);
         int n = 0;
-        for (int k = 0; k < 64 && cavBase() + k * CAV_SPACING - CAV_WOBBLE < col.height - 120f; k++)
+        for (int k = 0; k < 64 && cavBase() + k * cavSpacing() - CAV_WOBBLE < col.height - 120f; k++)
             if (cavernLayer(x, z, k, col)) {
                 out[2 * n] = col.cavY;
                 out[2 * n + 1] = col.cavHalf;
@@ -282,8 +662,12 @@ public final class TerrainModel {
     }
 
     private double caverns(final int x, final int y, final int z, final Column col) {
-        final int k = Math.round((y - cavBase()) / CAV_SPACING);
-        if (k < 0 || Math.abs(y - (cavBase() + k * CAV_SPACING)) > 1.25f * CAV_MAX_HALF + CAV_TUNNELS + CAV_WOBBLE)
+        final int spacing = cavSpacing();
+        final int k = Math.round((y - cavBase()) / spacing);
+        if (k < 0)
+            return 64.0;
+        final float g = cavGrow(k);
+        if (Math.abs(y - (cavBase() + k * spacing)) > 1.25f * CAV_MAX_HALF * g + CAV_TUNNELS + CAV_WOBBLE)
             return 64.0;
         if (!cavernLayer(x, z, k, col))
             return 64.0;
@@ -296,10 +680,11 @@ public final class TerrainModel {
         double out = (Math.abs(a) + Math.abs(b) - 0.08) * 14.0 + Math.max(0.0, dy - col.cavHalf) * 0.12;
         final float v = dy / col.cavHalf;
         if (v <= 1.25f) {
-            final float n = 0.35f * grad3(sub(s, 81), x / 220.0, y / 90.0, z / 220.0)
+            final float n = 0.35f * grad3(sub(s, 81), x / (220.0 * g), y / (90.0 * g), z / (220.0 * g))
                 + 0.14f * grad3(sub(s, 82), x / 50.0, y / 30.0, z / 50.0)
                 + 0.06f * grad3(sub(s, 85), x / 16.0, y / 12.0, z / 16.0);
-            double cav = (v * v - 1.0 + (0.28 - col.cavStrength) * 3.0 - n) * 14.0;
+            final double open = settings.continental() ? (0.36 - col.cavStrength) * 2.6 : (0.28 - col.cavStrength) * 3.0;
+            double cav = (v * v - 1.0 + open - n) * 14.0;
             // pillars and stalactite columns, so a cavern reads as a cave and not an empty void
             final float pil = Math.abs(grad3(sub(s, 83), x / 40.0, y / 300.0, z / 40.0));
             cav = Math.max(cav, (0.06 - pil) * 40.0);

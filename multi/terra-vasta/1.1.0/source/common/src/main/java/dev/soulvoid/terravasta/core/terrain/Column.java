@@ -18,6 +18,12 @@ public final class Column {
     /** Overhang/cliff amplitude for the 3D noise near the surface. */
     public float roughness;
 
+    /** Water surface of the lake this column lies in (shape 2), NaN = no lake. */
+    public float lakeLevel = Float.NaN;
+    /** Kind of mountain (shape 2): 0 none, 1 fold, 2 fault-block, 3 dome, 4 plateau, 5 volcanic; and how much of it (0..1). */
+    public int rock;
+    public float rockWeight;
+
     // Vanilla multi-noise climate parameters (same ranges as vanilla), so any mod's biomes keep working.
     public float temperature, humidity, continentalness, erosion, weirdness;
 

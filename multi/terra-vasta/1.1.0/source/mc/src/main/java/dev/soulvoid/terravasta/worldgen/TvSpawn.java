@@ -28,15 +28,35 @@ public final class TvSpawn {
             return null;
         final long t0 = System.nanoTime();
         final int sea = m.settings.seaLevel();
-        int bx = 0, bz = 0;
-        boolean found = good(m, 0, 0, sea);
+        // continental worlds are mostly ocean: first find the nearest continent with a coarse search (a few thousand
+        // samples), then look for a good spot from there
+        int ox = 0, oz = 0;
+        if (m.settings.continental() && m.column(0, 0).continent < 0.06f) {
+            final int coarse = 2048;
+            search:
+            for (int r = coarse; r <= 2_000_000; r += coarse) {
+                final int n = Math.max(8, (int) Math.ceil(2 * Math.PI * r / coarse));
+                for (int k = 0; k < n; k++) {
+                    final double a = k * 2 * Math.PI / n;
+                    final int x = (int) Math.round(Math.cos(a) * r), z = (int) Math.round(Math.sin(a) * r);
+                    final dev.soulvoid.terravasta.core.terrain.Column c = m.column(x, z);
+                    if (c.continent > 0.06f && c.elevation > 3f && c.elevation < 320f) {
+                        ox = x;
+                        oz = z;
+                        break search;
+                    }
+                }
+            }
+        }
+        int bx = ox, bz = oz;
+        boolean found = good(m, ox, oz, sea);
         final int step = 96;
         for (int r = step; !found && r <= 200_000; r += step) {
             final int n = Math.max(8, (int) Math.ceil(2 * Math.PI * r / step));
             final double a0 = (r * 0.618034) % 1.0;
             for (int k = 0; k < n; k++) {
                 final double a = (k + a0) * 2 * Math.PI / n;
-                final int x = (int) Math.round(Math.cos(a) * r), z = (int) Math.round(Math.sin(a) * r);
+                final int x = ox + (int) Math.round(Math.cos(a) * r), z = oz + (int) Math.round(Math.sin(a) * r);
                 if (good(m, x, z, sea)) {
                     bx = x;
                     bz = z;

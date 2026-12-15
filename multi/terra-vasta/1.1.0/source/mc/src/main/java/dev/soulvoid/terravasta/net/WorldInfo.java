@@ -29,18 +29,23 @@ public record WorldInfo(ResourceLocation dimension, boolean terraVasta, long see
         b.writeBoolean(s.caves()).writeInt(s.mountainScale());
         b.writeBoolean(localWeather);
         b.writeBoolean(dev.soulvoid.terravasta.TallWorlds.tall());
+        b.writeVarInt(s.shape());
     }
 
     public static WorldInfo read(final FriendlyByteBuf b) {
         final ResourceLocation dim = b.readResourceLocation();
         final boolean tv = b.readBoolean();
         final long seed = b.readVarLong();
-        final TerrainSettings s = new TerrainSettings(b.readInt(), b.readInt(), b.readInt(), b.readInt(), b.readFloat(), b.readFloat(),
-            b.readFloat(), b.readFloat(), b.readBoolean(), b.readInt());
+        final int sea = b.readInt(), minY = b.readInt(), maxY = b.readInt(), period = b.readInt();
+        final float ocean = b.readFloat(), mountains = b.readFloat(), biomes = b.readFloat(), land = b.readFloat();
+        final boolean caves = b.readBoolean();
+        final int mountainScale = b.readInt();
         final boolean localWeather = b.readBoolean();
         // switch the block position packing right here, on the network thread, before any later packet is decoded
         if (b.isReadable())
             dev.soulvoid.terravasta.TallWorlds.use(b.readBoolean());
+        final int shape = b.isReadable() ? b.readVarInt() : 1;
+        final TerrainSettings s = new TerrainSettings(sea, minY, maxY, period, ocean, mountains, biomes, land, caves, mountainScale, shape);
         return new WorldInfo(dim, tv, seed, s, localWeather);
     }
 

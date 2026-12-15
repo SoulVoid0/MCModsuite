@@ -47,7 +47,8 @@ public final class FarTerrain {
             n = nn;
             rings = r;
             tex = n + 2;
-            heightArray = array(GL30.GL_R32F, GL30.GL_RED, GL11.GL_FLOAT);
+            // height, water surface (sea or lake), mountain kind + weight
+            heightArray = array(GL30.GL_RGBA32F, GL11.GL_RGBA, GL11.GL_FLOAT);
             colorArray = array(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE);
             genFbo = GlState.genFramebuffer();
             java.util.Arrays.fill(valid, false);
@@ -128,6 +129,7 @@ public final class FarTerrain {
         p.f4("uTerrainF", s.oceanDepth(), s.mountainHeight(), s.landBias(), s.mountainScale());
         p.i3("uClimateP", Math.max(64, Math.round(40960 * s.biomeScale())), Math.max(64, Math.round(32768 * s.biomeScale())),
             Math.max(64, Math.round(16384 * s.biomeScale())));
+        p.i("uShape", s.shape());
     }
 
     /** Uniforms of common.glsl's ring sampling (rings relative to the camera). */

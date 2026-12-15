@@ -109,9 +109,9 @@ public final class DeepRock {
                         final long key = ((long) (vx & 0x1FFFFF) << 42) | ((long) (vy & 0x1FFFFF) << 21) | (vz & 0x1FFFFF);
                         blobs = cache.get(key);
                         if (blobs == null)
-                            cache.put(key, blobs = blobs(model, vx, vy, vz));
+                            cache.put(key, blobs = sharedBlobs(model, vx, vy, vz));
                     } else
-                        blobs = blobs(model, vx, vy, vz);
+                        blobs = sharedBlobs(model, vx, vy, vz);
                     for (final Blob b : blobs)
                         if (b.kind.patch) {
                             if (near(b.x, b.y, b.z, 4, bx, by, bz))
@@ -125,6 +125,46 @@ public final class DeepRock {
     /** A cache for {@link #decorate} shared by the sections of one chunk. */
     public static it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Blob[]> blobCache() {
         return new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+    }
+
+    /**
+     * Worms and blobs are pure functions of the seed and their cell, but every chunk around a cell asks for it (a
+     * 128-block worm cell is wanted by some 576 chunks), so the worldgen threads share one direct-mapped cache of
+     * them. Entries are immutable and published whole, so racing threads at worst compute a cell twice.
+     */
+    private record Shared(long seed, dev.soulvoid.terravasta.core.terrain.TerrainSettings settings, long key, Object value) {}
+
+    private static final int SHARED_BITS = 13;
+    private static final Shared[] WORM_CACHE = new Shared[1 << SHARED_BITS], BLOB_CACHE = new Shared[1 << SHARED_BITS];
+
+    private static long cellKey(final int x, final int y, final int z) {
+        return ((long) (x & 0x1FFFFF) << 42) | ((long) (y & 0x1FFFFF) << 21) | (z & 0x1FFFFF);
+    }
+
+    private static int slot(final long key) {
+        return (int) (it.unimi.dsi.fastutil.HashCommon.mix(key) >>> (64 - SHARED_BITS));
+    }
+
+    private static float[][] sharedWorms(final TerrainModel model, final int x, final int y, final int z) {
+        final long key = cellKey(x, y, z);
+        final int i = slot(key);
+        final Shared e = WORM_CACHE[i];
+        if (e != null && e.key == key && e.seed == model.seed && e.settings.equals(model.settings))
+            return (float[][]) e.value;
+        final float[][] v = worms(model, x, y, z);
+        WORM_CACHE[i] = new Shared(model.seed, model.settings, key, v);
+        return v;
+    }
+
+    private static Blob[] sharedBlobs(final TerrainModel model, final int x, final int y, final int z) {
+        final long key = cellKey(x, y, z);
+        final int i = slot(key);
+        final Shared e = BLOB_CACHE[i];
+        if (e != null && e.key == key && e.seed == model.seed && e.settings.equals(model.settings))
+            return (Blob[]) e.value;
+        final Blob[] v = blobs(model, x, y, z);
+        BLOB_CACHE[i] = new Shared(model.seed, model.settings, key, v);
+        return v;
     }
 
     /** The blobs that start in 16-block cube (vx, vy, vz). */
@@ -170,6 +210,10 @@ public final class DeepRock {
         final BlockState[] s = new BlockState[4096];
         final int[] stamp = new int[4096];
         final long[] dirty = new long[64];
+        // rebuild scratch, reused (only the entries a rebuild writes are read back)
+        final BlockState[] pal = new BlockState[256];
+        final int[] count = new int[256];
+        final short[] ids = new short[4096];
         int gen;
         LevelChunkSection src;
         boolean shared;
@@ -248,11 +292,12 @@ public final class DeepRock {
 //#else
 //$$        final net.minecraft.core.IdMap<BlockState> reg = net.minecraft.world.level.block.Block.BLOCK_STATE_REGISTRY;
 //$$        // palette: the old block first (id 0, so untouched blocks are all-zero bits), then each new kind
-//$$        final BlockState[] pal = new BlockState[256];
-//$$        final int[] count = new int[256];
+//$$        final BlockState[] pal = g.pal;
+//$$        final int[] count = g.count;
+//$$        java.util.Arrays.fill(count, 0);
 //$$        pal[0] = g.base;
 //$$        int k = 1, changed = 0;
-//$$        final short[] ids = new short[4096];
+//$$        final short[] ids = g.ids;
 //$$        for (int w = 0; w < 64; w++) {
 //$$            long word = g.dirty[w];
 //$$            while (word != 0) {
@@ -462,8 +507,16 @@ public final class DeepRock {
 
     /** Worm caves start this far under the local surface (the surface band above has vanilla's own noise caves). */
     public static final int WORM_DEPTH = 320;
-    private static final int CELL = 64, MAX_LEN = 56;
+    private static final int MAX_LEN = 56;
     private static final float[][] NONE = new float[0][];
+
+    /**
+     * Cell size of the worm caves: 64 in shape 1 worlds (short worms), 128 in shape 2 worlds, whose tunnels run for
+     * hundreds of blocks.
+     */
+    private static int cell(final TerrainModel model) {
+        return model.settings.continental() ? 128 : 64;
+    }
 
     /**
      * Winding tunnels and the odd chamber in the deep rock, a few per 64-block cell. Like the ores they are a pure
@@ -475,6 +528,7 @@ public final class DeepRock {
     private static int carveWorms(final TerrainModel model, final Grid sec, final int sx, final int sy, final int sz,
         final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<float[][]> cache) {
         final int bx = sx << 4, by = sy << 4, bz = sz << 4;
+        final int CELL = cell(model);
         final int cx = Math.floorDiv(bx, CELL), cy = Math.floorDiv(by, CELL), cz = Math.floorDiv(bz, CELL);
         final BlockState air = Blocks.AIR.defaultBlockState();
         final int floor = model.settings.minY() + 8;
@@ -486,7 +540,7 @@ public final class DeepRock {
                     final long key = ((long) (x & 0x1FFFFF) << 42) | ((long) (y & 0x1FFFFF) << 21) | (z & 0x1FFFFF);
                     float[][] worms = cache.get(key);
                     if (worms == null) {
-                        worms = worms(model, x, y, z);
+                        worms = sharedWorms(model, x, y, z);
                         cache.put(key, worms);
                     }
                     for (final float[] w : worms) {
@@ -521,6 +575,9 @@ public final class DeepRock {
     }
 
     private static float[][] worms(final TerrainModel model, final int cx, final int cy, final int cz) {
+        if (model.settings.continental())
+            return tunnels(model, cx, cy, cz);
+        final int CELL = 64;
         final int ox = cx * CELL, oy = cy * CELL, oz = cz * CELL;
         final float surface = model.height(ox + CELL / 2, oz + CELL / 2);
         if (surface - (oy + CELL / 2f) < WORM_DEPTH || oy < model.settings.minY() + 2 * CELL)
@@ -566,6 +623,85 @@ public final class DeepRock {
         if (chamber) {
             final float x = ox + CELL * r.nextFloat(), y = oy + 16 + (CELL - 32) * r.nextFloat(), z = oz + CELL * r.nextFloat();
             final float rad = 4f + 4f * r.nextFloat();
+            out[n] = new float[] {x - rad, y - rad, z - rad, x + rad, y + rad, z + rad, x, y, z, rad};
+        }
+        return out;
+    }
+
+    /**
+     * Shape 2 worm caves: one or two long tunnels per 128-block cell (90 to 300 blocks), wider the deeper they run, now
+     * and then opening into a chamber. A tunnel turns back when it would leave the cells around its own, so the 27-cell
+     * neighbourhood a section looks at still holds every tunnel that can reach it.
+     */
+    private static float[][] tunnels(final TerrainModel model, final int cx, final int cy, final int cz) {
+        final int cell = 128;
+        final int ox = cx * cell, oy = cy * cell, oz = cz * cell;
+        final float surface = model.height(ox + cell / 2, oz + cell / 2);
+        if (surface - (oy + cell / 2f) < 240f || oy < model.settings.minY() + cell)
+            return NONE;
+        final Rng r = new Rng();
+        r.seed(model.seed ^ 0x6A09E667F3BCC909L, cx, cy, cz);
+        final int n = 1 + (r.nextFloat() < 0.45f ? 1 : 0);
+        final boolean chamber = r.nextFloat() < 0.25f;
+        final float[][] out = new float[n + (chamber ? 1 : 0)][];
+        final float depth = Math.max(0f, model.settings.seaLevel() - (oy + cell / 2f));
+        final float grow = 1f + Math.min(0.8f, depth / 3000f);
+        final float m = 8f; // margin kept from the edge of the reachable box
+        final float x0b = ox - cell + m, x1b = ox + 2 * cell - m, y0b = oy - cell + m, y1b = oy + 2 * cell - m;
+        final float z0b = oz - cell + m, z1b = oz + 2 * cell - m;
+        for (int k = 0; k < n; k++) {
+            float x = ox + cell * r.nextFloat(), y = oy + cell * r.nextFloat(), z = oz + cell * r.nextFloat();
+            float yaw = (float) (Math.PI * 2 * r.nextFloat()), pitch = (r.nextFloat() - 0.5f) * 0.4f;
+            final int len = 90 + r.nextInt(211);
+            final float r0 = (1.8f + 1.9f * r.nextFloat()) * grow;
+            final float[] w = new float[6 + 4 * len];
+            float bx0 = Float.MAX_VALUE, by0 = Float.MAX_VALUE, bz0 = Float.MAX_VALUE;
+            float bx1 = -Float.MAX_VALUE, by1 = -Float.MAX_VALUE, bz1 = -Float.MAX_VALUE;
+            for (int i = 0; i < len; i++) {
+                // wider and narrower stretches along the way, tapering at both ends
+                final float rad = r0 * (0.55f + 0.45f * (float) Math.sin(Math.PI * i / len)) * (0.85f + 0.3f * (float) Math.sin(i * 0.13f + k));
+                w[6 + 4 * i] = x;
+                w[7 + 4 * i] = y;
+                w[8 + 4 * i] = z;
+                w[9 + 4 * i] = rad;
+                bx0 = Math.min(bx0, x - rad);
+                by0 = Math.min(by0, y - rad);
+                bz0 = Math.min(bz0, z - rad);
+                bx1 = Math.max(bx1, x + rad);
+                by1 = Math.max(by1, y + rad);
+                bz1 = Math.max(bz1, z + rad);
+                float nx = x + (float) (Math.cos(yaw) * Math.cos(pitch));
+                float nz = z + (float) (Math.sin(yaw) * Math.cos(pitch));
+                float ny = y + (float) Math.sin(pitch);
+                if (nx < x0b || nx > x1b) {
+                    yaw = (float) Math.PI - yaw;
+                    nx = x;
+                }
+                if (nz < z0b || nz > z1b) {
+                    yaw = -yaw;
+                    nz = z;
+                }
+                if (ny < y0b || ny > y1b) {
+                    pitch = -pitch;
+                    ny = y;
+                }
+                x = nx;
+                y = ny;
+                z = nz;
+                yaw += (r.nextFloat() - 0.5f) * 0.3f;
+                pitch = pitch * 0.9f + (r.nextFloat() - 0.5f) * 0.14f;
+            }
+            w[0] = bx0;
+            w[1] = by0;
+            w[2] = bz0;
+            w[3] = bx1;
+            w[4] = by1;
+            w[5] = bz1;
+            out[k] = w;
+        }
+        if (chamber) {
+            final float x = ox + cell * r.nextFloat(), y = oy + 24 + (cell - 48) * r.nextFloat(), z = oz + cell * r.nextFloat();
+            final float rad = (6f + 7f * r.nextFloat()) * grow;
             out[n] = new float[] {x - rad, y - rad, z - rad, x + rad, y + rad, z + rad, x, y, z, rad};
         }
         return out;

@@ -176,7 +176,9 @@ public final class TvRenderer {
         }
 
         // far terrain
-        final boolean lodOn = Config.get(Config.LOD_ENABLED, true) && model != null && (!pack || Config.get(Config.LOD_WITH_SHADERPACK, false));
+        // under water nothing past the water fog can be seen (client.Underwater): no far terrain
+        final boolean lodOn = Config.get(Config.LOD_ENABLED, true) && model != null && (!pack || Config.get(Config.LOD_WITH_SHADERPACK, false))
+            && !e.underFluid();
         if (lodOn) {
             far.configure(model, Config.get(Config.LOD_DETAIL, 128), distance);
             far.update(camX, camZ, far.ready() ? 1 : FarTerrain.MAX_RINGS);
@@ -276,7 +278,7 @@ public final class TvRenderer {
     }
 
     private void afterWeather(final Frame e) {
-        if (!frameOk || !cloudsActive())
+        if (!frameOk || !cloudsActive() || e.underFluid())
             return;
         final Minecraft mc = Minecraft.getInstance();
         final ClientLevel level = mc.level;

@@ -8,7 +8,7 @@
           "type": "minecraft:multi_noise",
           "preset": "minecraft:overworld"
         },
-        "settings": "terravasta:vast"
+        "settings": "terravasta:vast_continental"
       }
     },
     "minecraft:the_end": {

@@ -70,6 +70,8 @@ public final class DeepFill {
                 final float h = c.height, a = c.roughness;
                 lo = Math.min(lo, (int) Math.floor(h - (caves ? 264f : a + 10f)));
                 hi = Math.max(hi, (int) Math.ceil(h + 1.6f * a + 4f));
+                if (c.lakeLevel == c.lakeLevel) // a lake: its water is placed by the fill (TvAquifer)
+                    hi = Math.max(hi, (int) Math.ceil(c.lakeLevel + 2f));
                 wet |= h < sea;
             }
         lo = Math.max(minY, Math.floorDiv(lo - cellH, 16) * 16);

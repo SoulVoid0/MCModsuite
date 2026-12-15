@@ -44,7 +44,7 @@ public final class AutoTestClient {
     private static int scene = -1;
     private static int sceneTick;
     private static final List<Runnable> PENDING = new ArrayList<>();
-    private static long frames, frameNanos, lastFrame;
+    private static long frames, frameNanos, lastFrame, worstFrame, spikes;
 
     private static int[] bopTarget;
     private static boolean buildsReopened;
@@ -156,6 +156,8 @@ public final class AutoTestClient {
         if (lastFrame != 0) {
             frames++;
             frameNanos += now - lastFrame;
+            worstFrame = Math.max(worstFrame, now - lastFrame);
+            if (now - lastFrame > 50_000_000L) spikes++;
         }
         lastFrame = now;
     }
@@ -215,7 +217,7 @@ public final class AutoTestClient {
             mc.setScreen(null); // focus loss can pause the game, and a paused singleplayer server sends nothing
         if (sceneTick == 0 && Math.abs(mc.player.getX() - cur.where[0]) + Math.abs(mc.player.getZ() - cur.where[1]) > 64)
             return; // wait for the teleport to arrive
-        if (sceneTick == 0) { frames = 0; frameNanos = 0; lastFrame = 0; }
+        if (sceneTick == 0) { frames = 0; frameNanos = 0; lastFrame = 0; worstFrame = 0; spikes = 0; }
         sceneTick++;
         if (cur.name.startsWith("14")) {
             // fly fast over new land for 15 s, jump 1100 up and back, then watch whether everything arrives
@@ -689,7 +691,7 @@ public final class AutoTestClient {
         if (sceneTick == 400) {
             final Scene s = SCENES.get(scene);
             final double fps = frames == 0 ? 0 : frames / (frameNanos / 1e9);
-            LOG.info("[TV auto] scene {}: {} fps over {} frames", s.name, String.format("%.1f", fps), frames);
+            LOG.info("[TV auto] scene {}: {} fps over {} frames, worst {} ms, {} frames over 50 ms", s.name, String.format("%.1f", fps), frames, worstFrame / 1_000_000, spikes);
             PENDING.add(() -> shot(s.name));
             if (scene == 0 || scene == 6)
                 PENDING.add(() -> gpuCheck(m));
@@ -707,6 +709,8 @@ public final class AutoTestClient {
             }
             final var dim = mc.level.dimension();
             mc.getSingleplayerServer().execute(() -> oreCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, pz));
+            if (s.name.startsWith("42"))
+                mc.getSingleplayerServer().execute(() -> mineLog(mc.getSingleplayerServer().getLevel(dim), px, pz));
             if (s.name.startsWith("11")) {
                 final int py = mc.player.getBlockY();
                 mc.getSingleplayerServer().execute(() -> deepCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, py, pz));
@@ -740,16 +744,22 @@ public final class AutoTestClient {
     }
 
     private static void planScenes(final TerrainModel m) {
-        // a big mountain, a coast and an ocean near the origin
+        // a big mountain, a coast and an ocean near the spawn (continental worlds spawn on the nearest continent)
+        final Minecraft mc0 = Minecraft.getInstance();
+        final int sx = (int) mc0.player.getX(), sz = (int) mc0.player.getZ();
         int[] peak = null, coast = null;
         float best = 0;
-        for (int x = -30000; x <= 30000; x += 500)
-            for (int z = -30000; z <= 30000; z += 500) {
+        for (int x = sx - 30000; x <= sx + 30000; x += 500)
+            for (int z = sz - 30000; z <= sz + 30000; z += 500) {
                 final Column c = m.column(x, z);
                 if (c.elevation > best) { best = c.elevation; peak = new int[] {x, z}; }
-                if (coast == null && c.elevation > 2 && c.elevation < 10 && Math.abs(x) + Math.abs(z) > 3000) coast = new int[] {x, z};
+                if (coast == null && c.elevation > 2 && c.elevation < 10 && Math.abs(x - sx) + Math.abs(z - sz) > 3000) coast = new int[] {x, z};
             }
-        LOG.info("[TV auto] tallest peak within 30k: {} at {},{}", best, peak[0], peak[1]);
+        if (coast == null)
+            coast = new int[] {sx, sz};
+        LOG.info("[TV auto] spawn {},{} shape {}; tallest peak within 30k: {} at {},{}", sx, sz, m.settings.shape(), best, peak[0], peak[1]);
+        if (m.settings.continental())
+            planContinental(m, sx, sz);
         SCENES.add(new Scene("01_mountain_morning", "time set 1500", new int[] {peak[0] - 2500, peak[1] - 2500}, -45f, 8f, 250, false));
         SCENES.add(new Scene("02_valley_godrays", "time set 23300", new int[] {peak[0] - 1200, peak[1]}, -90f, -4f, 40, false));
         SCENES.add(new Scene("03_coast_noon", "time set 6000", coast, 30f, 20f, 180, false));
@@ -805,6 +815,84 @@ public final class AutoTestClient {
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));
     }
 
+    /** 1.6 scenes: coast, island, lake, the five mountain kinds, and the ocean at four depths. */
+    private static void planContinental(final TerrainModel m, final int sx, final int sz) {
+        int[] coast = null, island = null, lake = null, volcano = null, deep = null;
+        final int[][] kind = new int[5][];
+        float deepest = 1e9f;
+        int land = 0, n = 0, lakes = 0;
+        final long t0 = System.nanoTime();
+        for (int r = 0; r <= 120000; r += 1500)
+            for (int i = -r; i <= r; i += 1500)
+                for (int k = 0; k < 4; k++) {
+                    if (r > 0 && Math.abs(i) == r && (k & 1) == 1) continue; // corners once
+                    final int x = sx + (k == 0 ? i : k == 1 ? r : k == 2 ? -i : -r);
+                    final int z = sz + (k == 0 ? -r : k == 1 ? i : k == 2 ? r : -i);
+                    if (r == 0 && k > 0) continue;
+                    final Column c = m.column(x, z);
+                    n++;
+                    if (c.height > 63) land++;
+                    if (!Float.isNaN(c.lakeLevel)) { lakes++; if (lake == null && c.height < c.lakeLevel - 2) lake = new int[] {x, z}; }
+                    if (coast == null && c.height > 64 && c.height < 70 && c.continent > 0) coast = new int[] {x, z};
+                    if (island == null && c.continent < -0.03f && c.height > 66) island = new int[] {x, z};
+                    if (c.rock == 5 && c.rockWeight > 0.9f && volcano == null) volcano = new int[] {x, z};
+                    if (c.rock >= 1 && c.rock <= 4 && c.rockWeight > 0.6f && c.height > 400 && kind[c.rock] == null) kind[c.rock] = new int[] {x, z};
+                    if (c.height < deepest) { deepest = c.height; deep = new int[] {x, z}; }
+                }
+        LOG.info("[TV auto] continental survey: {} columns in {} ms, land {}%, lake columns {}, deepest floor y {}; coast {} island {} lake {} volcano {} fold {} fault {} dome {} plateau {}",
+            n, (System.nanoTime() - t0) / 1_000_000, 100 * land / Math.max(1, n), lakes, (int) deepest, str(coast), str(island), str(lake), str(volcano),
+            str(kind[1]), str(kind[2]), str(kind[3]), str(kind[4]));
+        if (coast != null)
+            SCENES.add(new Scene("30_coastline", "time set 6000", new int[] {coast[0] - 1500, coast[1]}, -90f, 35f, 1500, false));
+        if (island != null)
+            SCENES.add(new Scene("31_island", "time set 6000", new int[] {island[0] - 600, island[1]}, -90f, 8f, 60, false));
+        if (lake != null) {
+            // stand back from the shore, a little above the water
+            SCENES.add(new Scene("32_lake", "time set 6000", new int[] {lake[0] - 250, lake[1]}, -90f, 10f, 40, false));
+            final Column lc = m.column(lake[0], lake[1]);
+            LOG.info("[TV auto] lake at {},{}: level {} bed {}", lake[0], lake[1], lc.lakeLevel, lc.height);
+        }
+        if (volcano != null)
+            SCENES.add(new Scene("33_volcano", "time set 6000", new int[] {volcano[0] - 4000, volcano[1]}, -90f, 4f, 400, false));
+        final String[] names = {null, "34_fold", "35_fault", "36_dome", "37_plateau"};
+        for (int k = 1; k <= 4; k++)
+            if (kind[k] != null)
+                SCENES.add(new Scene(names[k], "time set 6000", new int[] {kind[k][0] - 3000, kind[k][1]}, -90f, 6f, 300, false));
+        if (deep != null && deepest < 63 - 200) {
+            final int floor = (int) deepest;
+            final int[] depths = {20, 150, 500, 1100};
+            final String[] ids = {"38", "39", "40", "41"};
+            for (int i = 0; i < 4; i++)
+                if (63 - depths[i] > floor + 4)
+                    SCENES.add(new Scene(ids[i] + "_underwater_" + depths[i], "time set 6000", deep, -90f, -5f, -depths[i], false));
+        }
+        SCENES.add(new Scene("42_mines", "time set 6000", coast != null ? coast : new int[] {sx, sz}, -90f, 20f, 3, false));
+    }
+
+    private static String str(final int[] p) {
+        return p == null ? "none" : p[0] + "," + p[1];
+    }
+
+    /** Mineshaft starts in the chunks around the player: how deep they reach (the 1.6 deep mineshafts). */
+    private static void mineLog(final net.minecraft.server.level.ServerLevel level, final int px, final int pz) {
+        final StringBuilder sb = new StringBuilder();
+        int count = 0, deepest = Integer.MAX_VALUE;
+        for (int dx = -10; dx <= 10; dx++)
+            for (int dz = -10; dz <= 10; dz++) {
+                final var ch = level.getChunkSource().getChunkNow((px >> 4) + dx, (pz >> 4) + dz);
+                if (ch == null) continue;
+                for (final var e : ch.getAllStarts().entrySet()) {
+                    final var key = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).getKey(e.getKey());
+                    if (key == null || !key.getPath().contains("mineshaft") || !e.getValue().isValid()) continue;
+                    final var bb = e.getValue().getBoundingBox();
+                    count++;
+                    deepest = Math.min(deepest, bb.minY());
+                    if (sb.length() < 600) sb.append(' ').append(key.getPath()).append('@').append(bb.minY()).append("..").append(bb.maxY());
+                }
+            }
+        LOG.info("[TV auto] mineshafts within 10 chunks: {} starts, deepest y {}{}", count, count == 0 ? "-" : String.valueOf(deepest), sb);
+    }
+
     private static int[] findStructure(final TerrainModel m) {
         final Minecraft mc = Minecraft.getInstance();
         final dev.soulvoid.terravasta.client.FarBiomes.Sampler sampler = dev.soulvoid.terravasta.client.FarBiomes.samplerFor(mc.level.dimension());
@@ -843,6 +931,8 @@ public final class AutoTestClient {
         frames = 0;
         frameNanos = 0;
         lastFrame = 0;
+        worstFrame = 0;
+        spikes = 0;
         LOG.info("[TV auto] scene {} at {},{},{} (ground {})", s.name, s.where[0], (int) y, s.where[1], (int) h);
     }
 

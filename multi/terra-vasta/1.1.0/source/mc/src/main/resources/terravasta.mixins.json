@@ -49,6 +49,9 @@
     "ChunkGeneratorStatsMixin",
     "HeightRangePlacementMixin",
     "ModernFixPrefetchMixin",
+//#if MC >= 11903
+    "MineshaftStructureMixin",
+//#endif
 //#if MC < 12102
     "PalettedContainerPackMixin",
 //#endif
@@ -65,6 +68,7 @@
 //#endif
     "client.LevelRendererMixin",
     "client.FogRendererMixin",
+    "client.ClientChunkDirtyMixin",
 //#if MC >= 12100
     "client.ClientLightQueueMixin",
 //#endif

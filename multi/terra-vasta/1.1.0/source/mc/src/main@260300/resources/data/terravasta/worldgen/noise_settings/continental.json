@@ -1,0 +1,84 @@
+{
+  "default_block": "minecraft:stone",
+  "default_fluid": "minecraft:water",
+  "disable_mob_generation": false,
+  "legacy_random_source": false,
+  "material_rule": "minecraft:overworld",
+  "noise": {
+    "min_y": -2032,
+    "height": 4064
+  },
+  "noise_router": {
+    "temperature": {
+      "type": "terravasta:terrain",
+      "output": "temperature",
+      "seed_noise": "terravasta:seed",
+      "shape": 2,
+      "continent_period": 393216,
+      "land_bias": -0.15
+    },
+    "vegetation": {
+      "type": "terravasta:terrain",
+      "output": "vegetation",
+      "seed_noise": "terravasta:seed",
+      "shape": 2,
+      "continent_period": 393216,
+      "land_bias": -0.15
+    },
+    "continents": {
+      "type": "terravasta:terrain",
+      "output": "continents",
+      "seed_noise": "terravasta:seed",
+      "shape": 2,
+      "continent_period": 393216,
+      "land_bias": -0.15
+    },
+    "erosion": {
+      "type": "terravasta:terrain",
+      "output": "erosion",
+      "seed_noise": "terravasta:seed",
+      "shape": 2,
+      "continent_period": 393216,
+      "land_bias": -0.15
+    },
+    "depth": {
+      "type": "terravasta:terrain",
+      "output": "depth",
+      "seed_noise": "terravasta:seed",
+      "shape": 2,
+      "continent_period": 393216,
+      "land_bias": -0.15
+    },
+    "ridges": {
+      "type": "terravasta:terrain",
+      "output": "ridges",
+      "seed_noise": "terravasta:seed",
+      "shape": 2,
+      "continent_period": 393216,
+      "land_bias": -0.15
+    },
+    "chunk_surface_level": {
+      "type": "terravasta:terrain",
+      "output": "surface",
+      "seed_noise": "terravasta:seed",
+      "shape": 2,
+      "continent_period": 393216,
+      "land_bias": -0.15
+    },
+    "final_density": {
+      "type": "minecraft:interpolated",
+      "cell_size_xz": 4,
+      "cell_size_y": 8,
+      "input": {
+        "type": "terravasta:terrain",
+        "output": "final",
+        "seed_noise": "terravasta:seed",
+      "shape": 2,
+      "continent_period": 393216,
+      "land_bias": -0.15
+      }
+    }
+  },
+  "sea_level": 63,
+  "spawn_target": []
+}

@@ -104,7 +104,12 @@ void main() {
         return;
     }
     float h = cov ? uVanillaFloor : hAt(i, j);
-    bool water = hAt(i, j) < uSea - 0.5;
+    // ring data: height, water surface (sea or a lake above it), mountain kind + weight
+    vec4 hd = texelFetch(uHeights, ivec3(i + 1, j + 1, uRing), 0);
+    float wl = hd.g != 0.0 ? hd.g : uSea;
+    int rk = int(floor(hd.b));
+    float rw = hd.b - floor(hd.b);
+    bool water = hAt(i, j) < wl - 0.5;
     if (uPass == 1 && (!water || f != 0)) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
@@ -124,17 +129,24 @@ void main() {
 
     vec3 col;
     vec3 rock = vec3(0.47, 0.46, 0.45);
+    // each kind of mountain has its own look, so ranges can be told apart from far away
+    if (rk == 5) rock = mix(rock, vec3(0.20, 0.19, 0.20), rw);                         // volcanic: dark basalt and ash
+    else if (rk == 4) rock = mix(rock, mix(vec3(0.70, 0.40, 0.26), vec3(0.82, 0.64, 0.46),
+        step(0.5, fract(floor(h + 0.5) / 23.0))), rw);                                // plateau: banded sandstone cliffs
+    else if (rk == 3) rock = mix(rock, vec3(0.66, 0.62, 0.58), rw);                    // dome: pale granite
+    else if (rk == 2) rock = mix(rock, vec3(0.52, 0.48, 0.44), rw);                    // fault-block: bare brown scarps
+    float rockSlope = rk == 5 ? 0.0 : (rk == 2 || rk == 4 ? 0.12 : 0.3);
     vec3 snowC = vec3(0.93, 0.95, 0.98);
     if (uPass == 1) {
-        float depth = uSea - h;
+        float depth = wl - h;
         vec3 wc = known ? pal(b, 2).rgb : vec3(0.15, 0.35, 0.65);
         // tint like vanilla water over a bright floor, darker the deeper it gets
         col = mix(wc * 0.55, wc * vec3(0.16, 0.22, 0.32), smoothstep(3.0, 50.0, depth));
         vAlpha = mix(0.55, 0.95, 1.0 - exp(-depth / 12.0));
         vWater = 1.0;
-        bool frozen = known && pal(b, 2).a > 0.5 && uSea >= snowLine(pal(b, 0).a);
+        bool frozen = known && pal(b, 2).a > 0.5 && wl >= snowLine(pal(b, 0).a);
         if (frozen) { col = vec3(0.62, 0.74, 0.92); vAlpha = 0.97; vWater = 0.0; }
-        top = floor(uSea + 0.5) - 0.12;
+        top = floor(wl + 0.5) - 0.12;
     } else if (known) {
         vec4 t0 = pal(b, 0);
         col = water ? pal(b, 1).rgb : t0.rgb;
@@ -144,7 +156,7 @@ void main() {
                 float canopy = pal(b, 1).a;
                 col = mix(col, pal(b, 3).rgb * 0.82, canopy);
             }
-            col = mix(col, rock, smoothstep(0.3, 0.5, slope));
+            col = mix(col, rock, max(smoothstep(0.3, 0.5, slope), rw * smoothstep(rockSlope, rockSlope + 0.2, slope)));
             bool precip = pal(b, 2).a > 0.5;
             float sl = snowLine(t0.a) + (float((hv >> 8) & 15u) - 7.5);
             if (precip && top >= sl) col = mix(col, snowC, 1.0 - smoothstep(0.55, 0.8, slope));
@@ -152,7 +164,7 @@ void main() {
     } else {
         col = cdata.rgb;
         if (!water) {
-            col = mix(col, rock, smoothstep(0.25, 0.45, slope));
+            col = mix(col, rock, max(smoothstep(0.25, 0.45, slope), rw * smoothstep(rockSlope, rockSlope + 0.2, slope)));
             float snowy = smoothstep(-0.38, -0.5, T) * (1.0 - smoothstep(0.45, 0.7, slope));
             col = mix(col, snowC, snowy);
         }

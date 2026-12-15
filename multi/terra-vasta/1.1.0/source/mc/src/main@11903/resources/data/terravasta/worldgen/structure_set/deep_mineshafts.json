@@ -1,0 +1,16 @@
+{
+  "placement": {
+    "type": "minecraft:random_spread",
+    "frequency": 0.035,
+    "frequency_reduction_method": "default",
+    "salt": 2061917,
+    "separation": 0,
+    "spacing": 1
+  },
+  "structures": [
+    {
+      "structure": "terravasta:deep_mineshaft",
+      "weight": 1
+    }
+  ]
+}

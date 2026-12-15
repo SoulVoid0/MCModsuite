@@ -58,9 +58,17 @@ public final class TvAquifer implements Aquifer {
                 return DEEPSLATE;
             return (Noise.hash3(model.s ^ 0xdee, x, y, z) & 7) >= y ? DEEPSLATE : null;
         }
-        if (y >= sea)
-            return AIR;
         final int x = bx, z = bz;
+        if (y >= sea) {
+            // lakes and ponds above sea level (shape 2 worlds): still water up to the lake's level, and in any pocket
+            // just under its bed so the bed never leaks into a cave
+            if (model.settings.continental()) {
+                final dev.soulvoid.terravasta.core.terrain.Column c = model.column(x, z);
+                if (y <= c.lakeLevel && y > c.height - 12f)
+                    return WATER;
+            }
+            return AIR;
+        }
         final float h = model.height(x, z);
         if (y > h || (h < sea + 2 && y > h - 48f))
             return WATER;

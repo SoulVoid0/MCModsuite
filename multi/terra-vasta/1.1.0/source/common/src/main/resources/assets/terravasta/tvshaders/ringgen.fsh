@@ -3,11 +3,12 @@
 #include terrain.glsl
 uniform ivec2 uOrigin;   // world min corner of texel 0
 uniform int uCell;
-layout(location = 0) out float oHeight;
+layout(location = 0) out vec4 oHeight; // height, water level, rock kind + weight
 layout(location = 1) out vec4 oColor;
 
 vec3 tv_biomeColor(TvColumn c) {
     float T = c.temperature, H = c.humidity;
+    if (c.lakeLevel > c.height) return vec3(0.14, 0.34, 0.50);
     if (c.elevation < 0.0) {
         float depth = -c.elevation;
         if (c.river > 0.3) return vec3(0.16, 0.36, 0.52);
@@ -38,6 +39,7 @@ void main() {
     int x = uOrigin.x + t.x * uCell + uCell / 2;
     int z = uOrigin.y + t.y * uCell + uCell / 2;
     TvColumn c = tv_column(x, z);
-    oHeight = c.height;
+    float water = c.lakeLevel > c.height ? c.lakeLevel : float(uTerrainI.x);
+    oHeight = vec4(c.height, water, float(c.rock) + min(c.rockWeight, 0.99), 0.0);
     oColor = vec4(tv_biomeColor(c), clamp(c.temperature * 0.5 + 0.5, 0.0, 1.0));
 }
