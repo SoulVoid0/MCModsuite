@@ -53,6 +53,14 @@ public final class Mc {
         return p.getMinBlockZ() >> 4;
     }
 
+    public static long packChunk(final int x, final int z) {
+//#if MC >= 260100
+        return net.minecraft.world.level.ChunkPos.pack(x, z);
+//#else
+//$$        return net.minecraft.world.level.ChunkPos.asLong(x, z);
+//#endif
+    }
+
     public static long packChunk(final net.minecraft.world.level.ChunkPos p) {
 //#if MC >= 260100
         return p.pack();

@@ -67,7 +67,11 @@ public abstract class NaturalSpawnerMixin {
     @Inject(method = "mobsAt", at = @At("HEAD"))
     private static void terravasta$rememberLevel(final ServerLevel level, final net.minecraft.world.level.StructureManager structures,
                                                  final net.minecraft.world.level.chunk.ChunkGenerator generator, final net.minecraft.world.entity.MobCategory category,
+//#if MC >= 260300
+//$$                                                 final BlockPos pos,
+//#else
                                                  final BlockPos pos, final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome,
+//#endif
                                                  final org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<?> cir) {
         terravasta$level.set(level);
         terravasta$pos.set(pos);
@@ -78,6 +82,23 @@ public abstract class NaturalSpawnerMixin {
      * hundred blocks nothing spawned at all. Below the depth where vanilla has deep dark (y -64), monsters use the
      * ordinary cave list (zombies, skeletons, spiders, creepers...) there. Vanilla-depth deep dark keeps its rule.
      */
+//#if MC >= 260300
+//$$    // 26.3 reads the mob list from the biome's environment attributes inside ChunkGenerator.getMobsAt: swap the list here
+//$$    @Inject(method = "mobsAt", at = @At("RETURN"), cancellable = true)
+//$$    private static void terravasta$deepCaveMobs263(final ServerLevel level, final net.minecraft.world.level.StructureManager structures,
+//$$                                                   final net.minecraft.world.level.chunk.ChunkGenerator generator,
+//$$                                                   final net.minecraft.world.entity.MobCategory category, final BlockPos pos,
+//$$                                                   final CallbackInfoReturnable<net.minecraft.util.random.WeightedList<net.minecraft.world.level.biome.MobSpawnSettings.SpawnerData>> cir) {
+//$$        if (pos.getY() >= -64 || TerraWorlds.model(level) == null || !level.getBiome(pos).is(net.minecraft.world.level.biome.Biomes.DEEP_DARK))
+//$$            return;
+//$$        level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME)
+//$$            .get(net.minecraft.world.level.biome.Biomes.DRIPSTONE_CAVES)
+//$$            .ifPresent(h -> cir.setReturnValue(h.value().getAttributes()
+//$$                .applyModifier(net.minecraft.world.attribute.EnvironmentAttributes.NATURAL_MOB_SPAWNS,
+//$$                    net.minecraft.world.level.biome.MobSpawnSettings.EMPTY).getMobsToSpawn(category)));
+//$$    }
+//$$
+//#endif
     @org.spongepowered.asm.mixin.injection.ModifyArg(method = "mobsAt", index = 0, require = 0,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/ChunkGenerator;getMobsAt(Lnet/minecraft/core/Holder;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/entity/MobCategory;Lnet/minecraft/core/BlockPos;)"
 //#if MC >= 12105

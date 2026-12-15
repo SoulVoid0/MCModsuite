@@ -82,7 +82,7 @@ public final class TvConfigScreen extends Screen {
     @Override
     public void onClose() {
         Config.saveAll();
-//#if MC >= 260300
+//#if MC >= 260200
         net.minecraft.client.Minecraft.getInstance().setScreenAndShow(parent);
 //#else
 //$$        net.minecraft.client.Minecraft.getInstance().setScreen(parent);

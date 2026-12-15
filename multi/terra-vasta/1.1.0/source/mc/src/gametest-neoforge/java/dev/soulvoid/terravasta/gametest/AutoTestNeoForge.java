@@ -28,19 +28,19 @@ public final class AutoTestNeoForge {
 
     // chunk life on both sides, for AutoTestClient.chunkCheck
     @SubscribeEvent
-    public static void sent(final net.neoforged.neoforge.event.level.ChunkWatchEvent.Sent e) { AutoTestClient.trace(e.getPos().x, e.getPos().z, "sent"); }
+    public static void sent(final net.neoforged.neoforge.event.level.ChunkWatchEvent.Sent e) { AutoTestClient.trace(dev.soulvoid.terravasta.Mc.chunkX(e.getPos()), dev.soulvoid.terravasta.Mc.chunkZ(e.getPos()), "sent"); }
 
     @SubscribeEvent
-    public static void unwatch(final net.neoforged.neoforge.event.level.ChunkWatchEvent.UnWatch e) { AutoTestClient.trace(e.getPos().x, e.getPos().z, "unwatch"); }
+    public static void unwatch(final net.neoforged.neoforge.event.level.ChunkWatchEvent.UnWatch e) { AutoTestClient.trace(dev.soulvoid.terravasta.Mc.chunkX(e.getPos()), dev.soulvoid.terravasta.Mc.chunkZ(e.getPos()), "unwatch"); }
 
     @SubscribeEvent
     public static void load(final net.neoforged.neoforge.event.level.ChunkEvent.Load e) {
-        if (e.getLevel().isClientSide()) AutoTestClient.trace(e.getChunk().getPos().x, e.getChunk().getPos().z, "cload");
+        if (e.getLevel().isClientSide()) AutoTestClient.trace(dev.soulvoid.terravasta.Mc.chunkX(e.getChunk().getPos()), dev.soulvoid.terravasta.Mc.chunkZ(e.getChunk().getPos()), "cload");
     }
 
     @SubscribeEvent
     public static void unload(final net.neoforged.neoforge.event.level.ChunkEvent.Unload e) {
-        if (e.getLevel().isClientSide()) AutoTestClient.trace(e.getChunk().getPos().x, e.getChunk().getPos().z, "cunload");
+        if (e.getLevel().isClientSide()) AutoTestClient.trace(dev.soulvoid.terravasta.Mc.chunkX(e.getChunk().getPos()), dev.soulvoid.terravasta.Mc.chunkZ(e.getChunk().getPos()), "cunload");
     }
 //#else
 //$$    @SubscribeEvent

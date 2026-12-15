@@ -33,7 +33,7 @@ public abstract class LevelReadyReadsMixin {
         // off the server thread getChunkNow answers null: leave those reads to vanilla
         if (Thread.currentThread() != sl.getServer().getRunningThread() || cache.getChunkNow(cx, cz) != null)
             return false;
-        return ((ServerChunkCacheAccessor) cache).terravasta$holder(net.minecraft.world.level.ChunkPos.asLong(cx, cz)) != null;
+        return ((ServerChunkCacheAccessor) cache).terravasta$holder(dev.soulvoid.terravasta.Mc.packChunk(cx, cz)) != null;
     }
 
     @Inject(method = "getBlockState", at = @At("HEAD"), cancellable = true)

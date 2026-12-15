@@ -29,9 +29,15 @@ public abstract class HeightRangePlacementMixin {
     private static final int VANILLA_MIN = -64, VANILLA_SURFACE = 64, PERIOD = 384;
     @Shadow @Final private HeightProvider height;
 
+//#if MC >= 260300
+//$$    @Inject(method = "modify", at = @At("HEAD"), cancellable = true)
+//$$    private void terravasta$relative(final PlacementContext ctx, final RandomSource random, final BlockPos pos,
+//$$        final java.util.function.Consumer<BlockPos> output, final org.spongepowered.asm.mixin.injection.callback.CallbackInfo cir) {
+//#else
     @Inject(method = "getPositions", at = @At("HEAD"), cancellable = true)
     private void terravasta$relative(final PlacementContext ctx, final RandomSource random, final BlockPos pos,
         final CallbackInfoReturnable<Stream<BlockPos>> cir) {
+//#endif
         final net.minecraft.server.level.ServerLevel lvl = ctx.getLevel().getLevel();
         final dev.soulvoid.terravasta.core.terrain.TerrainModel model = lvl == null ? null : TerraWorlds.model(lvl);
         if (model == null)
@@ -54,8 +60,13 @@ public abstract class HeightRangePlacementMixin {
             out.add(new BlockPos(x, yy, z));
         // sculk patches spread hundreds of blocks each and are by far the most expensive feature: one layer only.
         // Ores and rock patches: DeepRock already has them at every depth.
+//#if MC >= 260300
+//$$        final boolean heavy = ctx.topFeature().map(f -> f.feature().value() instanceof net.minecraft.world.level.levelgen.feature.SculkPatchFeature
+//$$            || f.feature().value() instanceof net.minecraft.world.level.levelgen.feature.AbstractOreFeature).orElse(false);
+//#else
         final boolean heavy = ctx.topFeature().map(f -> f.feature().value().feature() instanceof net.minecraft.world.level.levelgen.feature.SculkPatchFeature
             || f.feature().value().config() instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration).orElse(false);
+//#endif
         // the other underground features (dungeons, geodes, dripstone, lava pools...) once more around every massive
         // cavern layer further down, centred on it
         final dev.soulvoid.terravasta.worldgen.CavernLayerCache lc = dev.soulvoid.terravasta.worldgen.CavernLayerCache.CURRENT.get();
@@ -75,6 +86,11 @@ public abstract class HeightRangePlacementMixin {
             if (ly > floor && Math.abs(ly - c) <= dev.soulvoid.terravasta.core.terrain.TerrainModel.cavernReach(lc.layers[2 * i + 1]))
                 out.add(new BlockPos(x, ly, z));
         }
+//#if MC >= 260300
+//$$        out.build().forEach(output);
+//$$        cir.cancel();
+//#else
         cir.setReturnValue(out.build());
+//#endif
     }
 }

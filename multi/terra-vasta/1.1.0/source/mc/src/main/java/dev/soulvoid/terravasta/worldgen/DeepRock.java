@@ -431,7 +431,7 @@ public final class DeepRock {
         final boolean tracked = ((DeltaChunk) chunk).terravasta$tracked();
         d.terravasta$setTracking(false);
         try {
-            decorate(model, sec, chunk.getPos().x, chunk.getSectionYFromSectionIndex(index), chunk.getPos().z, changed::add);
+            decorate(model, sec, dev.soulvoid.terravasta.Mc.chunkX(chunk.getPos()), chunk.getSectionYFromSectionIndex(index), dev.soulvoid.terravasta.Mc.chunkZ(chunk.getPos()), changed::add);
         } finally {
             d.terravasta$setTracking(tracked);
         }
@@ -456,7 +456,7 @@ public final class DeepRock {
         final TerrainModel model = TerraWorlds.model(level);
         if (model == null)
             return;
-        final int cx = chunk.getPos().x, cz = chunk.getPos().z;
+        final int cx = dev.soulvoid.terravasta.Mc.chunkX(chunk.getPos()), cz = dev.soulvoid.terravasta.Mc.chunkZ(chunk.getPos());
         send(level, chunk, index, materialize(model, chunk, index));
         send(level, chunk, index - 1, materialize(model, chunk, index - 1));
         send(level, chunk, index + 1, materialize(model, chunk, index + 1));
@@ -475,7 +475,7 @@ public final class DeepRock {
             return true;
         if (!level.getServer().isSameThread())
             return false;
-        final int cx = chunk.getPos().x, cz = chunk.getPos().z;
+        final int cx = dev.soulvoid.terravasta.Mc.chunkX(chunk.getPos()), cz = dev.soulvoid.terravasta.Mc.chunkZ(chunk.getPos());
         final int[][] side = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (final int[] s : side) {
             final LevelChunk n = level.getChunkSource().getChunkNow(cx + s[0], cz + s[1]);

@@ -147,7 +147,11 @@ public final class BiomeLook {
             try {
                 final PlacedFeature p = pf.value();
                 final List<Tree> kinds = new ArrayList<>();
-                p.feature().value().getFeatures().forEach(cf -> {
+//#if MC >= 260100
+                p.getFeatures().map(Holder::value).forEach(cf -> {
+//#else
+//$$                p.feature().value().getFeatures().forEach(cf -> {
+//#endif
                     final Tree t = tree(cf, pf);
                     if (t != null && kinds.size() < 8)
                         kinds.add(t);
@@ -188,11 +192,20 @@ public final class BiomeLook {
 
 //#if MC < 260300
 
+    /** A block from a feature's provider; there is no world here, so one that needs it throws and the feature is skipped. */
+    private static BlockState state(final net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider p, final RandomSource r) {
+//#if MC >= 260100
+        return p.getState(null, r, BlockPos.ZERO);
+//#else
+//$$        return p.getState(r, BlockPos.ZERO);
+//#endif
+    }
+
     private static Tree tree(final ConfiguredFeature<?, ?> cf, final Holder<PlacedFeature> pf) {
         final RandomSource r = RandomSource.create(0x7eeL);
         if (cf.config() instanceof TreeConfiguration tc) {
-            final BlockState log = tc.trunkProvider.getState(r, BlockPos.ZERO);
-            final BlockState leaves = tc.foliageProvider.getState(r, BlockPos.ZERO);
+            final BlockState log = state(tc.trunkProvider, r);
+            final BlockState leaves = state(tc.foliageProvider, r);
             float h = 0f, rad = 0f;
             for (int i = 0; i < 8; i++) {
                 final int th = tc.trunkPlacer.getTreeHeight(r);
@@ -206,7 +219,11 @@ public final class BiomeLook {
             return new Tree(log, leaves, Math.max(3f, h + 1f), Math.max(1f, rad + (tp.contains("fancy") ? 1f : 0f)), shape, 0);
         }
         if (cf.config() instanceof HugeMushroomFeatureConfiguration hm)
-            return new Tree(hm.stemProvider.getState(r, BlockPos.ZERO), hm.capProvider.getState(r, BlockPos.ZERO), 7f, 3f, SHAPE_FLAT, 0);
+//#if MC >= 260100
+            return new Tree(state(hm.stemProvider(), r), state(hm.capProvider(), r), 7f, 3f, SHAPE_FLAT, 0);
+//#else
+//$$            return new Tree(state(hm.stemProvider, r), state(hm.capProvider, r), 7f, 3f, SHAPE_FLAT, 0);
+//#endif
         final ResourceLocation fk = BuiltInRegistries.FEATURE.getKey(cf.feature());
         final String key = (fk == null ? "" : fk.getPath()) + pf.unwrapKey().map(k -> k.location().getPath()).orElse("");
         if (key.contains("tree") && !key.contains("fallen"))

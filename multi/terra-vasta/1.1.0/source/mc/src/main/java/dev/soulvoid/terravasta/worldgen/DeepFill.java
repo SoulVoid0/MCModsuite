@@ -133,7 +133,7 @@ public final class DeepFill {
         if (p.cavern[i])
             carve(model, sec, cp, y0);
         if (!sec.hasOnlyAir())
-            sec = DeepRock.generate(model, sec, cp.x, sy, cp.z, p.worming && y1 <= p.lo && y0 > p.minY ? worms : null, blobs);
+            sec = DeepRock.generate(model, sec, dev.soulvoid.terravasta.Mc.chunkX(cp), sy, dev.soulvoid.terravasta.Mc.chunkZ(cp), p.worming && y1 <= p.lo && y0 > p.minY ? worms : null, blobs);
         return sec;
     }
 

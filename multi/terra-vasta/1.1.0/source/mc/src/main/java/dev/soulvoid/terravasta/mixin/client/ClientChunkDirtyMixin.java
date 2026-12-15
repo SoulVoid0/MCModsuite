@@ -58,15 +58,26 @@ public abstract class ClientChunkDirtyMixin {
         final BitSet d = terravasta$dirty;
         if (d.isEmpty())
             return;
-        final net.minecraft.client.renderer.LevelRenderer lr = Minecraft.getInstance().levelRenderer;
+//#if MC >= 260200
+        final ClientLevel level = Minecraft.getInstance().level;
         for (int a = d.nextSetBit(0); a >= 0; ) {
             final int b = d.nextClearBit(a) - 1;
-            for (int y = terravasta$base + a - 1; y <= terravasta$base + b + 1; y++)
-                for (int dz = -1; dz <= 1; dz++)
-                    for (int dx = -1; dx <= 1; dx++)
-                        lr.setSectionDirty(terravasta$x + dx, y, terravasta$z + dz);
+            if (level != null)
+                level.setSectionRangeDirty(terravasta$x - 1, terravasta$base + a - 1, terravasta$z - 1,
+                    terravasta$x + 1, terravasta$base + b + 1, terravasta$z + 1);
             a = d.nextSetBit(b + 1);
         }
+//#else
+//$$        final net.minecraft.client.renderer.LevelRenderer lr = Minecraft.getInstance().levelRenderer;
+//$$        for (int a = d.nextSetBit(0); a >= 0; ) {
+//$$            final int b = d.nextClearBit(a) - 1;
+//$$            for (int y = terravasta$base + a - 1; y <= terravasta$base + b + 1; y++)
+//$$                for (int dz = -1; dz <= 1; dz++)
+//$$                    for (int dx = -1; dx <= 1; dx++)
+//$$                        lr.setSectionDirty(terravasta$x + dx, y, terravasta$z + dz);
+//$$            a = d.nextSetBit(b + 1);
+//$$        }
+//#endif
         d.clear();
     }
 

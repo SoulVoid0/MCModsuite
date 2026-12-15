@@ -92,13 +92,13 @@ public final class AutoTestClient {
 //$$            try {
 //$$                final java.lang.reflect.Field c = net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.class.getDeclaredField("worldGenSettingsComponent");
 //$$                c.setAccessible(true);
-//$$                final Object comp = c.get(mc.screen);
+//$$                final Object comp = c.get(screen(mc));
 //$$                final java.lang.reflect.Field e = comp.getClass().getDeclaredField("seedEdit");
 //$$                e.setAccessible(true);
 //$$                ((net.minecraft.client.gui.components.EditBox) e.get(comp)).setValue("20261130");
 //$$                final java.lang.reflect.Method m = net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.class.getDeclaredMethod("createNewWorld");
 //$$                m.setAccessible(true);
-//$$                m.invoke(mc.screen);
+//$$                m.invoke(screen(mc));
 //$$            } catch (final ReflectiveOperationException e) {
 //$$                throw new IllegalStateException(e);
 //$$            }
@@ -162,12 +162,50 @@ public final class AutoTestClient {
         lastFrame = now;
     }
 
+    private static net.minecraft.client.gui.screens.Screen screen(final Minecraft mc) {
+//#if MC >= 260200
+        return mc.gui.screen();
+//#else
+//$$        return mc.screen;
+//#endif
+    }
+
+    private static net.minecraft.world.item.Item redWool() {
+//#if MC >= 260200
+        return net.minecraft.world.item.Items.WOOL.pick(net.minecraft.world.item.DyeColor.RED);
+//#else
+//$$        return net.minecraft.world.item.Items.RED_WOOL;
+//#endif
+    }
+
+    private static void clearScreen(final Minecraft mc) {
+//#if MC >= 260200
+        mc.gui.setScreen(null);
+//#else
+//$$        mc.setScreen(null);
+//#endif
+    }
+
+    private static boolean audited;
+
     public static void onTick() {
         if (!ON)
             return;
+        if (!audited && System.getenv("TV_MIXIN_AUDIT") != null) {
+            // apply every mixin now (Mixin loads each target class), so a broken target shows on the first tick
+            audited = true;
+            try {
+                org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment().audit();
+                LOG.info("[TV auto] mixin audit: all mixins applied");
+            } catch (final Throwable t) {
+                LOG.error("[TV auto] mixin audit failed", t);
+            }
+            Minecraft.getInstance().stop();
+            return;
+        }
         final Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null && mc.screen != null && System.getenv("TV_WORLD") != null)
-            confirmOpen(mc.screen); // an old save: accept the "are you sure / back up first" questions
+        if (mc.level == null && screen(mc) != null && System.getenv("TV_WORLD") != null)
+            confirmOpen(screen(mc)); // an old save: accept the "are you sure / back up first" questions
         if (mc.player == null || mc.level == null)
             return;
         if (!PENDING.isEmpty()) {
@@ -212,9 +250,9 @@ public final class AutoTestClient {
         final Scene cur = SCENES.get(scene);
         if (ticks % 100 == 0)
             LOG.info("[TV auto] progress: scene {} tick {} player {} {} {} screen {}", cur.name, sceneTick,
-                (int) mc.player.getX(), (int) mc.player.getY(), (int) mc.player.getZ(), mc.screen);
-        if (mc.screen instanceof net.minecraft.client.gui.screens.PauseScreen)
-            mc.setScreen(null); // focus loss can pause the game, and a paused singleplayer server sends nothing
+                (int) mc.player.getX(), (int) mc.player.getY(), (int) mc.player.getZ(), screen(mc));
+        if (screen(mc) instanceof net.minecraft.client.gui.screens.PauseScreen)
+            clearScreen(mc); // focus loss can pause the game, and a paused singleplayer server sends nothing
         if (sceneTick == 0 && Math.abs(mc.player.getX() - cur.where[0]) + Math.abs(mc.player.getZ() - cur.where[1]) > 64)
             return; // wait for the teleport to arrive
         if (sceneTick == 0) { frames = 0; frameNanos = 0; lastFrame = 0; worstFrame = 0; spikes = 0; }
@@ -382,7 +420,11 @@ public final class AutoTestClient {
                 server.execute(() -> {
                     final var ow = server.overworld();
                     final var gen = ow.getChunkSource().getGenerator();
+//#if MC >= 260300
+//$$                    final var resolver = gen.getBiomeSource().createUncachedResolver(ow.getChunkSource().randomState());
+//#else
                     final var sampler = ow.getChunkSource().randomState().sampler();
+//#endif
                     final TerrainModel tm = dev.soulvoid.terravasta.worldgen.TerraWorlds.model(ow);
                     final java.util.Map<String, Integer> ns = new java.util.TreeMap<>(), bop = new java.util.TreeMap<>();
                     int[] best = null;
@@ -392,7 +434,11 @@ public final class AutoTestClient {
                             final int x = px + gx * 384, z = pz + gz * 384;
                             final float h = tm.height(x, z);
                             final int y = (int) Math.max(h, tm.settings.seaLevel() - 1);
+//#if MC >= 260300
+//$$                            final var b = resolver.getNoiseBiome(x >> 2, y >> 2, z >> 2);
+//#else
                             final var b = gen.getBiomeSource().getNoiseBiome(x >> 2, y >> 2, z >> 2, sampler);
+//#endif
                             final var key = b.unwrapKey().map(k -> k.location()).orElse(null);
                             if (key == null) continue;
                             ns.merge(key.getNamespace(), 1, Integer::sum);
@@ -469,7 +515,7 @@ public final class AutoTestClient {
                                     final boolean wall = Math.abs(dx) == 4 || Math.abs(dz) == 4;
                                     if (!wall && y < 40)
                                         continue;
-                                    final net.minecraft.world.item.Item item = y == 40 ? net.minecraft.world.item.Items.RED_WOOL
+                                    final net.minecraft.world.item.Item item = y == 40 ? redWool()
                                         : (y % 6 == 3 && Math.abs(dx) < 3 && Math.abs(dz) < 3) ? net.minecraft.world.item.Items.GLASS
                                         : net.minecraft.world.item.Items.STONE_BRICKS;
                                     final net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(base.getX() + dx, gy + y, base.getZ() + dz);
@@ -574,7 +620,7 @@ public final class AutoTestClient {
                         for (int dz = -1; dz <= 1; dz++) {
                             final var n = lvl.getChunkSource().getChunkNow((p.getX() >> 4) + dx, (p.getZ() >> 4) + dz);
                             if (n != null)
-                                COLUMN_FP.put(net.minecraft.world.level.ChunkPos.asLong((p.getX() >> 4) + dx, (p.getZ() >> 4) + dz), columnPrint(n));
+                                COLUMN_FP.put(dev.soulvoid.terravasta.Mc.packChunk((p.getX() >> 4) + dx, (p.getZ() >> 4) + dz), columnPrint(n));
                         }
                     final var mid = lvl.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
                     final var secs = mid.getSections();
@@ -600,8 +646,10 @@ public final class AutoTestClient {
                     int chunks = 0, sections = 0, differ = 0;
                     final StringBuilder bad = new StringBuilder();
                     for (final var en : COLUMN_FP.entrySet()) {
-                        final net.minecraft.world.level.ChunkPos cp = new net.minecraft.world.level.ChunkPos(en.getKey());
-                        final var n = lvl.getChunkSource().getChunkNow(cp.x, cp.z);
+                        final long cpk = en.getKey();
+                        final int cpx = (int) cpk, cpz = (int) (cpk >>> 32);
+                        final String cp = cpx + "," + cpz;
+                        final var n = lvl.getChunkSource().getChunkNow(cpx, cpz);
                         if (n == null) {
                             bad.append(' ').append(cp).append(":not-loaded");
                             continue;
@@ -613,8 +661,8 @@ public final class AutoTestClient {
                             if (was[i] != is[i]) {
                                 differ++;
                                 if (bad.length() < 1200) {
-                                    bad.append(' ').append(cp.x).append(',').append(n.getSectionYFromSectionIndex(i)).append(',').append(cp.z);
-                                    if (MID_IDS != null && cp.x == p.getX() >> 4 && cp.z == p.getZ() >> 4) {
+                                    bad.append(' ').append(cpx).append(',').append(n.getSectionYFromSectionIndex(i)).append(',').append(cpz);
+                                    if (MID_IDS != null && cpx == p.getX() >> 4 && cpz == p.getZ() >> 4) {
                                         // which blocks: up to 4 of them
                                         final int[] now2 = sectionIds(n.getSections()[i]);
                                         bad.append('[');
@@ -939,7 +987,11 @@ public final class AutoTestClient {
     /** Render sections around the camera that vanilla has compiled, against the client chunks that exist. */
     private static void compiledCheck(final String name) {
         final Minecraft mc = Minecraft.getInstance();
-        final net.minecraft.core.BlockPos c = mc.gameRenderer.getMainCamera().getBlockPosition();
+//#if MC >= 12111
+        final net.minecraft.core.BlockPos c = net.minecraft.core.BlockPos.containing(dev.soulvoid.terravasta.client.ClientMc.cameraPos());
+//#else
+//$$        final net.minecraft.core.BlockPos c = mc.gameRenderer.getMainCamera().getBlockPosition();
+//#endif
         int compiled = 0, total = 0, chunks = 0, lit = 0, near = 0;
         for (int dx = -3; dx <= 3; dx++)
             for (int dz = -3; dz <= 3; dz++) {
@@ -950,7 +1002,13 @@ public final class AutoTestClient {
 //#endif
                 for (int dy = -3; dy <= 3; dy++) {
                     total++;
-                    if (mc.levelRenderer.isSectionCompiled(c.offset(dx * 16, dy * 16, dz * 16))) {
+//#if MC >= 260300
+//$$                    if (mc.levelRenderer.isSectionCompiledAndVisible(c.offset(dx * 16, dy * 16, dz * 16), 0L)) {
+//#elseif MC >= 12111
+                    if (mc.levelRenderer.isSectionCompiledAndVisible(c.offset(dx * 16, dy * 16, dz * 16))) {
+//#else
+//$$                    if (mc.levelRenderer.isSectionCompiled(c.offset(dx * 16, dy * 16, dz * 16))) {
+//#endif
                         compiled++;
                         if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && Math.abs(dz) <= 1) near++;
                     }
@@ -1073,7 +1131,7 @@ public final class AutoTestClient {
                     cliMissing++;
                     final net.minecraft.server.level.ServerPlayer sp = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
                     what = "cli-missing(view " + sp.getChunkTrackingView().contains(cx, cz) + " pending "
-                        + sp.connection.chunkSender.isPending(net.minecraft.world.level.ChunkPos.asLong(cx, cz)) + " trace "
+                        + sp.connection.chunkSender.isPending(dev.soulvoid.terravasta.Mc.packChunk(cx, cz)) + " trace "
                         + TRACE.getOrDefault(en.getKey(), new StringBuilder()).toString().trim() + holderInfo(sl, cx, cz) + ")";
                 }
                 else if (e[1] * 2 < e[0]) { cliEmpty++; what = "cli-empty " + e[1] + "/" + e[0]; }
@@ -1093,7 +1151,11 @@ public final class AutoTestClient {
                 for (final long p : pend.toLongArray()) {
                     final net.minecraft.server.level.ChunkHolder h = (net.minecraft.server.level.ChunkHolder) vis.invoke(sl.getChunkSource().chunkMap, p);
                     if (h == null || h.getTickingChunk() == null) notTicking++;
+//#if MC >= 12100
                     else if (h.getSendSyncFuture().isDone()) ready++;
+//#else
+//$$                    else if (true) ready++; // 1.20.6 has no send-sync future to wait on
+//#endif
                     else waitLight++;
                 }
                 final java.lang.reflect.Field lt = net.minecraft.server.level.ThreadedLevelLightEngine.class.getDeclaredField("lightTasks");
@@ -1135,14 +1197,14 @@ public final class AutoTestClient {
             final var cm = sl.getChunkSource().chunkMap;
             final java.lang.reflect.Method vis = net.minecraft.server.level.ChunkMap.class.getDeclaredMethod("getVisibleChunkIfPresent", long.class);
             vis.setAccessible(true);
-            final net.minecraft.server.level.ChunkHolder h = (net.minecraft.server.level.ChunkHolder) vis.invoke(cm, net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+            final net.minecraft.server.level.ChunkHolder h = (net.minecraft.server.level.ChunkHolder) vis.invoke(cm, dev.soulvoid.terravasta.Mc.packChunk(cx, cz));
             final java.lang.reflect.Method dm = net.minecraft.server.level.ChunkMap.class.getDeclaredMethod("getDistanceManager");
             dm.setAccessible(true);
             final net.minecraft.server.level.DistanceManager d = (net.minecraft.server.level.DistanceManager) dm.invoke(cm);
             final java.lang.reflect.Method td = net.minecraft.server.level.DistanceManager.class.getDeclaredMethod("getTicketDebugString", long.class);
             td.setAccessible(true);
             return " level " + (h == null ? "none" : h.getTicketLevel() + " " + h.getFullStatus())
-                + " tickets " + td.invoke(d, net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+                + " tickets " + td.invoke(d, dev.soulvoid.terravasta.Mc.packChunk(cx, cz));
         } catch (final ReflectiveOperationException e) {
             return " holder ?" + e;
         }

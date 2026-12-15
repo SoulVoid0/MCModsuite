@@ -88,7 +88,12 @@ public final class NetherBiomes {
             return;
         }
         ((Linked) src).terravasta$link(new NetherBiomes(ow.getChunkSource().getGenerator().getBiomeSource(),
-            ow.getChunkSource().randomState().sampler(), model, wastes, crimson, warped, soul, basalt, bop));
+//#if MC >= 260300
+//$$            ow.getChunkSource().randomState().createClimateSampler(net.minecraft.world.level.levelgen.densityfunction.SamplerContext.EMPTY_UNCACHED),
+//#else
+            ow.getChunkSource().randomState().sampler(),
+//#endif
+            model, wastes, crimson, warped, soul, basalt, bop));
         dev.soulvoid.terravasta.TerraVasta.LOGGER.info("[Terra Vasta] nether biomes follow the overworld at 1:8");
     }
 
@@ -115,7 +120,11 @@ public final class NetherBiomes {
     private Holder<Biome> surface(final int qx, final int qz) {
         final int x = (qx << 2) + 2, z = (qz << 2) + 2;
         final int y = (int) Math.floor(Math.max(model.height(x, z), model.settings.seaLevel() - 1));
+//#if MC >= 260300
+//$$        return overworld.createResolver(sampler).getNoiseBiome(qx, y >> 2, qz);
+//#else
         return overworld.getNoiseBiome(qx, y >> 2, qz, sampler);
+//#endif
     }
 
     private Holder<Biome> map(final Holder<Biome> ow) {

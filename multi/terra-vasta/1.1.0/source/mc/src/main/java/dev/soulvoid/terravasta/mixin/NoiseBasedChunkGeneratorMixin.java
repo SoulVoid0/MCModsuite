@@ -192,8 +192,8 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         for (int i = 0; i < n; i++) {
             if (vanilla[i]) {
                 if (!sections[i].hasOnlyAir())
-                    sections[i] = dev.soulvoid.terravasta.worldgen.DeepRock.generate(model, sections[i], cp.x,
-                        chunk.getSectionYFromSectionIndex(i), cp.z, null, blobs);
+                    sections[i] = dev.soulvoid.terravasta.worldgen.DeepRock.generate(model, sections[i], dev.soulvoid.terravasta.Mc.chunkX(cp),
+                        chunk.getSectionYFromSectionIndex(i), dev.soulvoid.terravasta.Mc.chunkZ(cp), null, blobs);
                 continue;
             }
             sections[i] = dev.soulvoid.terravasta.worldgen.DeepFill.deep(model, plan, i, cp, stone, sections[i], worms, blobs);

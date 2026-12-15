@@ -81,7 +81,11 @@ public final class Builds {
 
     /** Whether a block counts as built: something solid enough to see from afar (no flowers, torches, rails). */
     public static boolean shown(final BlockState s) {
+//#if MC >= 260300
+//$$        if (s.isAir() || !s.getFluidState().isEmpty() && !s.isSolid())
+//#else
         if (s.isAir() || !s.getFluidState().isEmpty() && !s.blocksMotion())
+//#endif
             return false;
         try {
             return !s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
