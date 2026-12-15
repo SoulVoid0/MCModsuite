@@ -176,6 +176,8 @@ public final class Config {
         "Light from torches, lanterns, lava buckets and other glowing items held or dropped, from burning and glowing mobs and from glow squids.");
     public static final Bool DEEP_GREY = new Bool(CLIENT, "lighting.deepSeaGrey", true,
         "Colours fade to grey in dark deep water (Terra Vasta worlds); where there is light, colour comes back.");
+    public static final Bool DEEP_DARK = new Bool(CLIENT, "lighting.deepCaveDark", true,
+        "Unlit caves get darker the deeper you go (Terra Vasta worlds): dim at y 0, pitch black near y -3000. Torches and other lights still light them.");
     public static final Bool LOD_BUILDS = new Bool(CLIENT,"farTerrain.builds", true,
         "What players have built, drawn in the far terrain block by block (updated when the world is saved).");
     public static final Int LOD_DETAIL = new Int(CLIENT, "farTerrain.ringResolution", 128, 64, 256,
