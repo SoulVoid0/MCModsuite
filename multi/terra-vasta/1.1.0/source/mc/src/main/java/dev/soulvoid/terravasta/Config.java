@@ -178,8 +178,8 @@ public final class Config {
         "Colours fade to grey in dark deep water (Terra Vasta worlds); where there is light, colour comes back.");
     public static final Bool DEEP_DARK = new Bool(CLIENT, "lighting.deepCaveDark", true,
         "Unlit caves get darker the deeper you go (Terra Vasta worlds): dim at y 0, pitch black near y -3000. Torches and other lights still light them.");
-    public static final Bool OCEAN_SOUNDS = new Bool(CLIENT, "sound.oceanNoises", true,
-        "Now and then, at sea, far sounds come out of the deep; on a frozen ocean the ice sometimes sings.");
+    public static final Bool AMBIENCE = new Bool(CLIENT, "sound.ambience", true,
+        "Terra Vasta ambience in place of vanilla cave noises: drips and echoes in caves, far whale song at sea, cracking ice on frozen oceans, wind on mountain tops, night and day sounds on land.");
     public static final Bool LOD_BUILDS = new Bool(CLIENT,"farTerrain.builds", true,
         "What players have built, drawn in the far terrain block by block (updated when the world is saved).");
     public static final Int LOD_DETAIL = new Int(CLIENT, "farTerrain.ringResolution", 128, 64, 256,
