@@ -17,7 +17,7 @@ public abstract class LevelWeatherMixin {
     /** Client: sky darkening, rain drawn around the player and rain sounds follow the local rain at the camera. */
     @Inject(method = "getRainLevel", at = @At("HEAD"), cancellable = true)
     private void terravasta$localRainLevel(final float delta, final org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Float> cir) {
-        if (LocalWeather.clientOverride && ((Level) (Object) this).isClientSide && LocalWeather.clientRain != null)
+        if (LocalWeather.clientOverride && ((Level) (Object) this).isClientSide() && LocalWeather.clientRain != null)
             cir.setReturnValue(LocalWeather.clientRain.get(delta));
     }
 

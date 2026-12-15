@@ -18,7 +18,7 @@ public final class Atmosphere {
     public float day, rain, stars, moonPhase, haze;
 
     public void update(final ClientLevel level, final float pt, final float spooky, final float localRain) {
-        final float a = level.getSunAngle(pt);
+        final float a = ClientMc.sunAngle(level, pt);
         sun.set(-Mth.sin(a), Mth.cos(a), 0.0f).normalize();
         // tilt the sun path a little so shadows are not exactly east-west
         sun.set(sun.x, sun.y, sun.y * 0.18f).normalize();
@@ -26,7 +26,7 @@ public final class Atmosphere {
         rain = localRain;
         day = smooth(-0.12f, 0.22f, sun.y);
         stars = (1f - smooth(-0.25f, 0.05f, sun.y));
-        moonPhase = level.getMoonPhase() / 8f;
+        moonPhase = ClientMc.moonPhase(level, pt) / 8f;
         if (sun.y > 0.0f) {
             light.set(sun);
         } else {

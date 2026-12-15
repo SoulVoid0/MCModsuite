@@ -5,7 +5,7 @@ import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import dev.soulvoid.terravasta.client.gl.GlState;
 
 import dev.soulvoid.terravasta.client.gl.Gl;
 import dev.soulvoid.terravasta.client.gl.Program;
@@ -21,7 +21,7 @@ public final class Clouds {
     public static final int N = 256;
     public static final int[] CELL = {32, 128, 512};
     public static final float VOXEL_Y = 32f;
-    public static final float MAX_TOP = 40f + 620f + 380f + 32f;
+    public static final float MAX_TOP = 120f + 1500f + 900f + 32f;
 
     private int tex = -1, fbo;
     private Program gen;
@@ -51,13 +51,13 @@ public final class Clouds {
             GL11.glTexParameteri(GL30.GL_TEXTURE_2D_ARRAY, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
             GL11.glTexParameteri(GL30.GL_TEXTURE_2D_ARRAY, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
             GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, 0);
-            fbo = GlStateManager.glGenFramebuffers();
+            fbo = GlState.genFramebuffer();
             gen = new Program("cloudgen", "fullscreen.vsh", "cloudgen.fsh");
         }
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
-        GlStateManager._viewport(0, 0, N, N);
-        GlStateManager._disableDepthTest();
-        GlStateManager._disableBlend();
+        GlState.bindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
+        GlState.viewport(0, 0, N, N);
+        GlState.depthTest(false);
+        GlState.blend(false);
         gen.use();
         weatherUniforms(gen, f, gameTime, pt, rain, thunder, showers);
         for (int L = 0; L < 3; L++) {
@@ -84,7 +84,7 @@ public final class Clouds {
     public void free() {
         if (tex >= 0) {
             GL11.glDeleteTextures(tex);
-            GlStateManager._glDeleteFramebuffers(fbo);
+            GlState.deleteFramebuffer(fbo);
             tex = -1;
         }
     }

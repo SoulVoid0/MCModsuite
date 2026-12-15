@@ -3,7 +3,7 @@
   "id": "terravasta",
   "version": "${mod_version}",
   "name": "Terra Vasta",
-  "description": "Realistic world generation (continents, ~2000-block-deep oceans, mountains close to 2000 blocks tall, 10 000+ block climate zones), delta saves, far terrain from the seed on the GPU, blocky volumetric clouds with local rain, built-in sky/sun-ray/shadow shaders and a spooky mode.",
+  "description": "Realistic world generation (continents, ~2000-block-deep oceans, mountains close to 2000 blocks tall, massive caverns), far terrain from the seed on the GPU out to the whole world with real biome colours, trees, villages and structures, volumetric clouds, sky/sun-ray/shadow shaders, delta saves, full-block step-up, in-game settings.",
   "authors": ["SoulVoid0"],
   "license": "AGPL-3.0-or-later",
   "environment": "*",

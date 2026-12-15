@@ -2,7 +2,10 @@
   "required": true,
   "minVersion": "0.8",
   "package": "dev.soulvoid.terravasta.mixin",
-  "compatibilityLevel": "JAVA_21",
+//#if FORGE && MC < 260300
+  "refmap": "terravasta.refmap.json",
+//#endif
+  "compatibilityLevel": "JAVA_17",
   "mixins": [
     "ChunkMapMixin",
     "ChunkSerializerMixin",
@@ -14,13 +17,77 @@
     "SurfaceSystemMixin",
     "WorldGenRegionMixin",
     "LevelWeatherAccess",
-    "MinecraftServerMixin"
+    "MinecraftServerMixin",
+    "BlockPosMixin",
+    "WorldBoundsMixin",
+    "WorldBorderMixin",
+    "NaturalSpawnerMixin",
+//#if MC < 260300
+    "ChunkAccessAccessor",
+    "RandomStateSeedMixin",
+//#endif
+//#if MC >= 260300
+    "RandomStateAccessor",
+    "NoiseChunkAccessor",
+//#endif
+    "NoiseBasedChunkGeneratorMixin",
+    "SectionSharingMixin",
+    "StepUpMixin",
+    "ChunkBiomeMixin",
+    "EntityChunkLoadMixin",
+    "ServerPlayerTickMixin",
+    "NetherBiomeSourceMixin",
+    "BuildPlaceMixin",
+    "BuildBreakMixin",
+    "BuildSaveMixin",
+    "compat.CreateRopeLengthMixin",
+    "LevelCollisionMixin",
+    "ServerChunkCacheMixin",
+    "ServerChunkCacheAccessor",
+    "LevelReadyReadsMixin",
+    "LevelChunkDeepRockMixin",
+    "ChunkGeneratorStatsMixin",
+    "HeightRangePlacementMixin",
+    "ModernFixPrefetchMixin",
+//#if MC >= 11903
+    "MineshaftStructureMixin",
+//#endif
+//#if MC < 12102
+    "PalettedContainerPackMixin",
+//#endif
+//#if MC < 12000
+    "ThreadedLevelLightEngineMixin",
+    "LevelLightEngineMixin",
+    "LevelChunkSectionAccessor",
+//#endif
+    "PalettedContainerAccessor"
   ],
   "client": [
+//#if MC < 12000
+    "client.ClientPacketListenerLightMixin",
+//#endif
     "client.LevelRendererMixin",
-    "client.ShaderInstanceAccessor",
     "client.FogRendererMixin",
+    "client.ClientChunkDirtyMixin",
+//#if MC >= 12100
+    "client.ClientLightQueueMixin",
+//#endif
+//#if MC >= 12102
+    "client.GameRendererMixin",
+    "client.ClientLevelMixin",
+    "client.CloudRendererMixin",
+//#endif
+//#if MC < 12102
+    "client.ShaderInstanceAccessor",
+//#endif
+//#if MC < 12105
+    "client.ViewAreaMixin",
+//#endif
+//#if MC >= 11904
     "client.WorldCreationUiStateMixin"
+//#else
+    "client.WorldGenSettingsComponentMixin"
+//#endif
   ],
   "injectors": {
     "defaultRequire": 1

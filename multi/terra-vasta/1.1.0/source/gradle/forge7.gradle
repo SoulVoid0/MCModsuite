@@ -1,0 +1,112 @@
+// Forge (MinecraftForge) 26.x targets, built with ForgeGradle 7 (Minecraft is unobfuscated: no reobf, no refmap).
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+minecraft {
+    runs {
+        configureEach {
+            systemProperty 'eventbus.api.strictRuntimeChecks', 'true'
+            args '--mixin.config', 'terravasta.mixins.json'
+            // Forge before 1.21.6 finds dev mods only when they are named (MOD_CLASSES)
+            mods { terravasta { source sourceSets.main } }
+            // Forge 1.20.2 reads the dev mod's folders only from MOD_CLASSES
+            if (rootProject.mcInt(project.minecraft_version) < 12003)
+                environment 'MOD_CLASSES', "terravasta%%${sourceSets.main.java.destinationDirectory.get().asFile}"
+        }
+        // FG7 takes the launch setup from the run's name, so the autotest is the client run with -Pautotest
+        register('client') {
+            if (project.hasProperty('autotest')) {
+                workingDir = layout.projectDirectory.dir('run-autotest')
+                systemProperty 'terravasta.autotest', 'true'
+                jvmArgs '-Xmx6G'
+            } else {
+                workingDir = layout.projectDirectory.dir('run')
+            }
+        }
+    }
+}
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${project.loader_version}")
+    if (rootProject.mcInt(project.minecraft_version) >= 12106) annotationProcessor 'net.minecraftforge:eventbus-validator:7.0.6'
+}
+jar {
+    manifest.attributes(['MixinConfigs': 'terravasta.mixins.json'])
+}
+configurations { gametestCompileOnly.extendsFrom compileOnly }
+// FG7 runs one mod source set: the autotest code is compiled into main and left out of the jar
+sourceSets.main.java.srcDir(layout.buildDirectory.dir('pp').map { it.dir('gametest/java') })
+sourceSets.main.resources.srcDir(layout.buildDirectory.dir('pp').map { it.dir('gametest/resources') })
+jar { exclude 'dev/soulvoid/terravasta/gametest/**' }
+// FML wants classes and resources of a mod in one folder
+sourceSets.main.output.resourcesDir = sourceSets.main.java.destinationDirectory
+
+// Forge before 1.20.5 runs on SRG names: the jar is renamed official -> SRG and mixins get a refmap (what ForgeGradle 6 did)
+if (rootProject.mcInt(project.minecraft_version) < 12005) {
+    configurations { art }
+    dependencies {
+        annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+        art 'net.minecraftforge:ForgeAutoRenamingTool:1.1.0:all'
+    }
+    def srgDir = layout.buildDirectory.dir('srg')
+    def tsrg2 = srgDir.map { it.file('map2srg.tsrg') }
+    def tsrg1 = srgDir.map { it.file('map2srg-v1.tsrg') }
+    def refmap = srgDir.map { it.file('terravasta.refmap.json') }
+    def mixinOut = srgDir.map { it.file('mixin-members.tsrg') }
+    def merged = srgDir.map { it.file('reobf.tsrg') }
+    def prepareSrg = tasks.register('prepareSrg') {
+        def mc = project.minecraft_version
+        outputs.files(tsrg2, tsrg1)
+        doLast {
+            def gz = fileTree(rootProject.file('.gradle/mavenizer/repo/net/minecraft/mappings_official')) {
+                include "${mc}-*/*-map2srg.tsrg.gz"
+            }.singleFile
+            def text = new java.util.zip.GZIPInputStream(gz.newInputStream()).getText('UTF-8')
+            tsrg2.get().asFile.text = text
+            // mixin's annotation processor reads TSRG v1: class / field / method lines without the v2 extras
+            def out = new StringBuilder()
+            text.eachLine { l ->
+                if (l.startsWith('tsrg2') || l.startsWith('\t\t')) return
+                if (l.startsWith('\t')) {
+                    def p = l.substring(1).split(' ')
+                    // methods keep their descriptor; tsrg2 may give fields one too, which v1 has no column for
+                    out << (p.length == 3 && p[1].startsWith('(') ? "\t${p[0]} ${p[1]} ${p[2]}\n" : "\t${p[0]} ${p[p.length - 1]}\n")
+                } else out << l << '\n'
+            }
+            tsrg1.get().asFile.text = out.toString()
+        }
+    }
+    tasks.named('compileJava', JavaCompile) {
+        dependsOn prepareSrg
+        // @Shadow members are not in the refmap: the processor lists them (outTsrgFile) and the rename below applies them
+        options.compilerArgs += ["-AreobfTsrgFile=${tsrg1.get().asFile}", "-AoutRefMapFile=${refmap.get().asFile}", "-AoutTsrgFile=${mixinOut.get().asFile}",
+                                 '-AdefaultObfuscationEnv=searge', '-AmappingTypes=tsrg']
+    }
+    tasks.named('jar', Jar) { from(refmap) }
+    tasks.register('reobfJar', JavaExec) {
+        dependsOn tasks.named('jar'), prepareSrg
+        def input = tasks.named('jar').flatMap { it.archiveFile }
+        def output = layout.buildDirectory.file('libs/terravasta-srg.jar')
+        inputs.file(input)
+        outputs.file(output)
+        classpath = configurations.art
+        mainClass = 'net.minecraftforge.fart.Main'
+        doFirst {
+            // the processor writes "owner name [desc] srgName" lines: regroup them as TSRG v1 classes
+            def byOwner = new LinkedHashMap<String, Set<String>>()
+            if (mixinOut.get().asFile.exists())
+                mixinOut.get().asFile.eachLine { l ->
+                    def p = l.trim().split(' ')
+                    if (p.length >= 3) byOwner.computeIfAbsent(p[0]) { new LinkedHashSet<String>() } << '\t' + p[1..-1].join(' ')
+                }
+            def extra = new StringBuilder()
+            byOwner.each { owner, members -> extra << "${owner} ${owner}\n"; members.each { extra << it << '\n' } }
+            merged.get().asFile.text = tsrg1.get().asFile.text + extra
+            def libs = configurations.compileClasspath.files.collectMany { ['--lib', it.absolutePath] }
+            args(['--input', input.get().asFile.absolutePath, '--output', output.get().asFile.absolutePath,
+                  '--names', merged.get().asFile.absolutePath] + libs)
+        }
+    }
+}

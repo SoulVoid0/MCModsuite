@@ -20,6 +20,18 @@ public final class TerraVasta {
         LocalWeather.init();
     }
 
+    public static net.minecraft.resources.ResourceLocation id(final String path) {
+        return id(MOD_ID, path);
+    }
+
+    public static net.minecraft.resources.ResourceLocation id(final String ns, final String path) {
+//#if MC >= 12100
+        return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(ns, path);
+//#else
+        return new net.minecraft.resources.ResourceLocation(ns, path);
+//#endif
+    }
+
     public static Platform platform() {
         return platform;
     }

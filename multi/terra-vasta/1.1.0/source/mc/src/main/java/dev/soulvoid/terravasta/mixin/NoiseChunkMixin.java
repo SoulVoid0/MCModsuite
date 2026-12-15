@@ -26,6 +26,27 @@ public abstract class NoiseChunkMixin {
                                        final DensityFunctions.BeardifierOrMarker beardifier, final NoiseGeneratorSettings settings,
                                        final Aquifer.FluidPicker fluidPicker, final Blender blender) {
         final TerrainModel model = TerraWorlds.model(random);
+        terravasta$model = model;
         return model != null ? new TvAquifer(model) : Aquifer.createDisabled(picker);
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private TerrainModel terravasta$model;
+
+    /**
+     * Vanilla scans the initial density from the top of the world down for every column (and needs a noise chunk
+     * spanning the full height to do it). The terrain model has the answer directly; same value as vanilla's scan.
+     */
+    @org.spongepowered.asm.mixin.injection.Inject(method = "preliminarySurfaceLevel", at = @At("HEAD"), cancellable = true)
+    private void terravasta$surface(final int x, final int z, final org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Integer> cir) {
+        final TerrainModel m = terravasta$model;
+        if (m == null)
+            return;
+        final int i = net.minecraft.core.QuartPos.toBlock(net.minecraft.core.QuartPos.fromBlock(x));
+        final int j = net.minecraft.core.QuartPos.toBlock(net.minecraft.core.QuartPos.fromBlock(z));
+        final float h = m.height(i, j);
+        final int below = (int) Math.ceil(h - 3.125f) - 1;
+        final int minY = m.settings.minY();
+        cir.setReturnValue(minY + Math.floorDiv(below - minY, 8) * 8);
     }
 }

@@ -9,4 +9,12 @@ public interface DeltaSection {
     long[] terravasta$changed();
 
     void terravasta$mark(int index);
+
+    /**
+     * True while the section is exactly what worldgen.DeepFill builds from the seed (set when it is built, cleared by
+     * the first block that changes in it). Such a section is not saved: loading builds it again (ColumnStorage).
+     */
+    boolean terravasta$pristine();
+
+    void terravasta$setPristine(boolean pristine);
 }

@@ -27,20 +27,31 @@ import dev.soulvoid.terravasta.worldgen.TerraWorlds;
 public abstract class SurfaceSystemMixin {
 
     @Unique
-    private static final int TERRAVASTA_SURFACE_DEPTH = 320;
+    private static final int TERRAVASTA_SURFACE_DEPTH = 128;
 
-    @Redirect(method = "buildSurface(Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/biome/BiomeManager;Lnet/minecraft/core/Registry;ZLnet/minecraft/world/level/levelgen/WorldGenerationContext;Lnet/minecraft/world/level/chunk/ChunkAccess;Lnet/minecraft/world/level/levelgen/NoiseChunk;Lnet/minecraft/world/level/levelgen/SurfaceRules$RuleSource;)V",
+    @Redirect(method = "buildSurface",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/ChunkAccess;getMinBuildHeight()I"))
+//#if MC >= 260200
     private int terravasta$surfaceBottom(final ChunkAccess chunk, final RandomState random, final BiomeManager biomes,
-                                         final Registry<Biome> registry, final boolean legacy, final WorldGenerationContext ctx,
-                                         final ChunkAccess sameChunk, final NoiseChunk noise, final SurfaceRules.RuleSource rule) {
+                                         final boolean legacy, final WorldGenerationContext ctx, final ChunkAccess sameChunk,
+                                         final NoiseChunk noise, final SurfaceRules.RuleSource rule,
+                                         final java.util.Set<net.minecraft.core.Holder<Biome>> possible) {
+//#else
+//$$    private int terravasta$surfaceBottom(final ChunkAccess chunk, final RandomState random, final BiomeManager biomes,
+//$$                                         final Registry<Biome> registry, final boolean legacy, final WorldGenerationContext ctx,
+//$$                                         final ChunkAccess sameChunk, final NoiseChunk noise, final SurfaceRules.RuleSource rule) {
+//#endif
         final int min = chunk.getMinBuildHeight();
-        if (TerraWorlds.model(random) == null)
+        if (TerraWorlds.model(random) == null) {
+            dev.soulvoid.terravasta.worldgen.SurfaceFloor.set(Integer.MIN_VALUE);
             return min;
+        }
         int lowest = Integer.MAX_VALUE;
         for (int x = 0; x < 16; x += 3)
             for (int z = 0; z < 16; z += 3)
                 lowest = Math.min(lowest, chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z));
-        return Math.max(min, lowest - TERRAVASTA_SURFACE_DEPTH);
+        final int floor = Math.max(min, lowest - TERRAVASTA_SURFACE_DEPTH);
+        dev.soulvoid.terravasta.worldgen.SurfaceFloor.set(floor);
+        return floor;
     }
 }

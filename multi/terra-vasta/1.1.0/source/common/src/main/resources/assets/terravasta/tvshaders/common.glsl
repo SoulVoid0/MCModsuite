@@ -2,9 +2,10 @@
 uniform sampler2DArray uHeights;   // ring heightfields (R32F), one layer per ring
 uniform int uRings;                // number of rings with data (0 = no Terra Vasta terrain)
 uniform int uTex;                  // ring texture size (cells + 2)
-uniform vec2 uRingOrigin[8];       // world min corner of texel 0 of each ring, relative to the camera (x, z)
-uniform float uRingCell[8];        // cell size of each ring (blocks)
+uniform vec2 uRingOrigin[20];       // world min corner of texel 0 of each ring, relative to the camera (x, z)
+uniform float uRingCell[20];        // cell size of each ring (blocks)
 uniform float uCamY;               // camera Y (absolute)
+uniform float uTopY;               // highest terrain (shadow rays above it are lit)
 uniform vec3 uSunDir;              // direction to the sun (moon at night), world space
 uniform vec3 uSunColor;
 uniform vec3 uFogColor;
@@ -12,9 +13,18 @@ uniform float uHaze;               // haze density per block at sea level
 uniform float uFar;                // far plane of the log depth
 uniform float uDay;                // 0 night .. 1 day
 uniform float uSpooky;             // 0..1
+uniform vec2 uDepthMode;           // x: vanilla depth reversed (1 = near), y: clip space z runs 0..1
+
+bool tv_vanillaSky(float d) {
+    return uDepthMode.x > 0.5 ? d <= 0.0 : d >= 1.0;
+}
+
+float tv_vanillaNdcZ(float d) {
+    return uDepthMode.y > 0.5 ? d : d * 2.0 - 1.0;
+}
 
 float tv_heightAt(vec2 rel) {
-    for (int L = 0; L < 8; L++) {
+    for (int L = 0; L < 20; L++) {
         if (L >= uRings) break;
         vec2 t = (rel - uRingOrigin[L]) / uRingCell[L];
         if (t.x > 1.0 && t.y > 1.0 && t.x < float(uTex) - 1.0 && t.y < float(uTex) - 1.0)
@@ -28,10 +38,10 @@ float tv_terrainShadow(vec3 rel) {
     if (uRings == 0 || uSunDir.y < 0.015) return 1.0;
     float t = 3.0;
     float lit = 1.0;
-    for (int k = 0; k < 26; k++) {
+    for (int k = 0; k < 32; k++) {
         vec3 p = rel + uSunDir * t;
         float y = p.y + uCamY;
-        if (y > 2100.0) break;
+        if (y > uTopY) break;
         float h = tv_heightAt(p.xz);
         if (h < -1e8) break;
         // the heightfield is bilinear over 8+ block cells, so it can sit a few blocks above the real surface:
@@ -48,10 +58,12 @@ vec3 tv_haze(vec3 col, vec3 rel, vec3 viewDir) {
     float d = length(rel);
     float hAbs = uCamY + rel.y * 0.5;
     float dens = uHaze * exp(-max(hAbs - 63.0, 0.0) / 1400.0);
-    float f = 1.0 - exp(-d * dens);
+    // aerial perspective: blue light scatters out (and in) sooner than red, so distance turns things bluer and
+    // paler step by step, which is how the eye judges how far away a mountain is
+    vec3 ext = exp(-d * dens * vec3(1.05, 1.3, 1.7));
     float sunAmt = pow(max(dot(viewDir, uSunDir), 0.0), 8.0) * uDay;
     vec3 fogC = mix(uFogColor, uSunColor, sunAmt * 0.45);
-    return mix(col, fogC, f);
+    return col * ext + fogC * (1.0 - ext);
 }
 
 float tv_logDepth(float w) {

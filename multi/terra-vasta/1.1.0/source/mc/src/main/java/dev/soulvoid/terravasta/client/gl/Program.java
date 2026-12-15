@@ -12,7 +12,6 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryStack;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 
 /** A raw GL program built from the mod's shader files (supports {@code #include name} of other files in the folder). */
 public final class Program {
@@ -70,7 +69,7 @@ public final class Program {
     }
 
     public void use() {
-        GlStateManager._glUseProgram(id);
+        GlState.useProgram(id);
     }
 
     public int loc(final String uniform) {

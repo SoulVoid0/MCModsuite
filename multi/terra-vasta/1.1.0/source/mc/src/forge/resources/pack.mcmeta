@@ -1,0 +1,10 @@
+{
+  "pack": {
+    "description": "Terra Vasta resources",
+//#if MC >= 12002
+    "pack_format": 18
+//#else
+    "pack_format": 15
+//#endif
+  }
+}

@@ -6,7 +6,7 @@ import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import dev.soulvoid.terravasta.client.gl.GlState;
 
 import dev.soulvoid.terravasta.client.gl.Gl;
 import dev.soulvoid.terravasta.client.gl.Program;
@@ -22,7 +22,7 @@ import dev.soulvoid.terravasta.core.terrain.TerrainSettings;
 public final class FarTerrain {
 
     public static final int BASE_CELL = 8;
-    public static final int MAX_RINGS = 8;
+    public static final int MAX_RINGS = 20;
 
     public int n = -1, tex, rings;
     public int heightArray, colorArray, genFbo;
@@ -47,9 +47,10 @@ public final class FarTerrain {
             n = nn;
             rings = r;
             tex = n + 2;
-            heightArray = array(GL30.GL_R32F, GL30.GL_RED, GL11.GL_FLOAT);
+            // height, water surface (sea or lake), mountain kind + weight
+            heightArray = array(GL30.GL_RGBA32F, GL11.GL_RGBA, GL11.GL_FLOAT);
             colorArray = array(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE);
-            genFbo = GlStateManager.glGenFramebuffers();
+            genFbo = GlState.genFramebuffer();
             java.util.Arrays.fill(valid, false);
         }
         if (model != this.model) {
@@ -107,13 +108,13 @@ public final class FarTerrain {
     }
 
     private void generate(final int L) {
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, genFbo);
+        GlState.bindFramebuffer(GL30.GL_FRAMEBUFFER, genFbo);
         GL30.glFramebufferTextureLayer(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, heightArray, 0, L);
         GL30.glFramebufferTextureLayer(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT1, colorArray, 0, L);
         GL20.glDrawBuffers(new int[] {GL30.GL_COLOR_ATTACHMENT0, GL30.GL_COLOR_ATTACHMENT1});
-        GlStateManager._viewport(0, 0, tex, tex);
-        GlStateManager._disableDepthTest();
-        GlStateManager._disableBlend();
+        GlState.viewport(0, 0, tex, tex);
+        GlState.depthTest(false);
+        GlState.blend(false);
         gen.use();
         terrainUniforms(gen, model);
         gen.i2("uOrigin", originX[L], originZ[L]).i("uCell", cell[L]);
@@ -125,9 +126,10 @@ public final class FarTerrain {
         final TerrainSettings s = m.settings;
         p.ui("uSeed", m.s);
         p.i4("uTerrainI", s.seaLevel(), s.floorY(), s.ceilingY(), s.continentPeriod());
-        p.f4("uTerrainF", s.oceanDepth(), s.mountainHeight(), s.landBias(), 0f);
+        p.f4("uTerrainF", s.oceanDepth(), s.mountainHeight(), s.landBias(), s.mountainScale());
         p.i3("uClimateP", Math.max(64, Math.round(40960 * s.biomeScale())), Math.max(64, Math.round(32768 * s.biomeScale())),
             Math.max(64, Math.round(16384 * s.biomeScale())));
+        p.i("uShape", s.shape());
     }
 
     /** Uniforms of common.glsl's ring sampling (rings relative to the camera). */
@@ -141,31 +143,62 @@ public final class FarTerrain {
         }
     }
 
-    /** Instanced draw of every ring. */
-    public void draw(final Program lod, final double camX, final double camY, final double camZ, final float inner) {
+    /** Instanced draw of every ring: pass 0 = ground, pass 1 = water surfaces. */
+    public void draw(final Program lod, final FarBiomes biomes, final double camX, final double camY, final double camZ, final int pass) {
+        lod.i("uPass", pass).i("uTexN", tex);
         for (int L = rings - 1; L >= 0; L--) {
             final int c = cell[L];
-            lod.i("uRing", L).i("uN", n).f("uCellF", c)
+            int hole = 0;
+            biomes.ringUniforms(lod, L, camX, camZ, 7, 8);
+            lod.i("uRing", L).i("uN", n).f("uCellF", c).i2("uOriginW", originX[L], originZ[L])
                 .f3("uOriginRel", (float) (originX[L] - camX), (float) -camY, (float) (originZ[L] - camZ));
             if (L > 0) {
                 final int fx = originX[L - 1] + cell[L - 1], fz = originZ[L - 1] + cell[L - 1]; // finer ring cell-0 corner
                 final int minI = (fx - (originX[L] + c)) / c, minJ = (fz - (originZ[L] + c)) / c;
-                lod.i4("uHole", minI, minJ, minI + n / 2, minJ + n / 2);
+                // clamp to the grid so the vertex shader's instance remap (which skips the hole) stays exact
+                final int hx0 = Math.max(0, Math.min(n, minI)), hz0 = Math.max(0, Math.min(n, minJ));
+                final int hx1 = Math.max(hx0, Math.min(n, minI + n / 2)), hz1 = Math.max(hz0, Math.min(n, minJ + n / 2));
+                lod.i4("uHole", hx0, hz0, hx1, hz1);
+                hole = (hx1 - hx0) * (hz1 - hz0);
             } else {
                 lod.i4("uHole", 1, 1, 0, 0);
             }
-            lod.f("uInner", inner);
-            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, 30, n * n);
+            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, pass == 0 ? 30 : 6, n * n - hole);
+        }
+    }
+
+    /** Far trees of the near rings (instances from FarBiomes). */
+    public void drawTrees(final Program tree, final FarBiomes biomes, final double camX, final double camY, final double camZ) {
+        tree.f("uCamYNeg", (float) -camY);
+        for (int L = Math.min(rings, FarBiomes.TREE_RINGS) - 1; L >= 0; L--) {
+            final int count = biomes.treeCount[L];
+            if (count <= 0)
+                continue;
+            final int c = cell[L];
+            tree.i("uRing", L).f("uCellF", c).i("uBoxes", L == 0 ? 3 : 2)
+                .f2("uTreeOrigin", (float) (biomes.treeOX[L] - camX), (float) (biomes.treeOZ[L] - camZ))
+                .f4("uDrawRect", (float) (originX[L] + c - camX), (float) (originZ[L] + c - camZ),
+                    (float) (originX[L] + (long) c * (n + 1) - camX), (float) (originZ[L] + (long) c * (n + 1) - camZ));
+            if (L > 0) {
+                final int f = cell[L - 1];
+                tree.f4("uFinerRect", (float) (originX[L - 1] + f - camX), (float) (originZ[L - 1] + f - camZ),
+                    (float) (originX[L - 1] + (long) f * (n + 1) - camX), (float) (originZ[L - 1] + (long) f * (n + 1) - camZ));
+            } else {
+                tree.f4("uFinerRect", 1f, 1f, 0f, 0f);
+            }
+            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, (L == 0 ? 3 : 2) * 30, count);
         }
     }
 
     /** Reads back ring 0 heights (for the GPU/CPU self check). */
     public float[] readRing(final int L) {
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, genFbo);
+        GlState.bindFramebuffer(GL30.GL_FRAMEBUFFER, genFbo);
         GL30.glFramebufferTextureLayer(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, heightArray, 0, L);
         GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
         final float[] out = new float[tex * tex];
+        final int[] pb = GlState.noPixelBuffers();
         GL11.glReadPixels(0, 0, tex, tex, GL30.GL_RED, GL11.GL_FLOAT, out);
+        GlState.restorePixelBuffers(pb);
         return out;
     }
 
@@ -174,7 +207,7 @@ public final class FarTerrain {
             return;
         GL11.glDeleteTextures(heightArray);
         GL11.glDeleteTextures(colorArray);
-        GlStateManager._glDeleteFramebuffers(genFbo);
+        GlState.deleteFramebuffer(genFbo);
         n = -1;
     }
 }

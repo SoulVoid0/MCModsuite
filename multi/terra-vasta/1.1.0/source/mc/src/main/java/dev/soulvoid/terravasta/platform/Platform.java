@@ -21,6 +21,9 @@ public interface Platform {
     /** Sends the world info to a player who has the mod (does nothing for vanilla clients). */
     void sendWorldInfo(ServerPlayer player, WorldInfo info);
 
+    /** Sends what players have built to a player who has the mod (loaders without it: nothing). */
+    default void sendFarBuilds(final ServerPlayer player, final dev.soulvoid.terravasta.net.FarBuildsPayload builds) {}
+
     /** A chunk was restored from a delta save: load loader-specific chunk data (attachments) and fire chunk-load events. */
     void deltaChunkLoaded(ServerLevel level, LevelChunk chunk, CompoundTag tag);
 }

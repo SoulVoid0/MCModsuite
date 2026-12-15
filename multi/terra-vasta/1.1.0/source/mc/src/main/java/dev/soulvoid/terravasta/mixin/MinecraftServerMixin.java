@@ -31,7 +31,7 @@ public abstract class MinecraftServerMixin {
         if (bonusChest)
             level.registryAccess().registry(Registries.CONFIGURED_FEATURE)
                 .flatMap(r -> r.getHolder(MiscOverworldFeatures.BONUS_CHEST))
-                .ifPresent(f -> f.value().place(level, level.getChunkSource().getGenerator(), level.random, pos));
+                .ifPresent(f -> f.value().place(level, level.getChunkSource().getGenerator(), level.getRandom(), pos));
         ci.cancel();
     }
 
@@ -43,5 +43,23 @@ public abstract class MinecraftServerMixin {
             if (pos != null)
                 level.setDefaultSpawnPos(pos, 0.0F);
         }
+    }
+
+    /** Picks the block position packing for this world before any of its levels exist (see TallWorlds). */
+    @Inject(method = "createLevels", at = @At("HEAD"))
+    private void terravasta$packing(final CallbackInfo ci) {
+        boolean wide = true;
+        for (final net.minecraft.world.level.dimension.LevelStem stem
+            : ((MinecraftServer) (Object) this).registryAccess().registryOrThrow(Registries.LEVEL_STEM)) {
+            final net.minecraft.world.level.dimension.DimensionType t = stem.type().value();
+            wide &= dev.soulvoid.terravasta.TallWorlds.fitsWide(t.minY(), t.height());
+        }
+        dev.soulvoid.terravasta.TallWorlds.use(!wide);
+    }
+
+    /** The nether's biomes follow the overworld's map (worldgen.NetherBiomes). */
+    @Inject(method = "createLevels", at = @At("RETURN"))
+    private void terravasta$linkNether(final CallbackInfo ci) {
+        dev.soulvoid.terravasta.worldgen.NetherBiomes.link((MinecraftServer) (Object) this);
     }
 }
