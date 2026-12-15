@@ -187,7 +187,11 @@ public final class ColumnStorage {
         for (int i = 0; i < secs.length && i < b.sections.length; i++) {
             secs[i] = b.sections[i];
             if (b.saved[i])
+//#if MC >= 12000
                 poi.checkConsistencyWithBlocks(SectionPos.of(pos, min + i), secs[i]);
+//#else
+//$$                poi.checkConsistencyWithBlocks(pos, secs[i]);
+//#endif
         }
         // heightmaps the tag lacks were computed by vanilla from the still empty sections: compute them again
         final CompoundTag hm = tag.getCompound("Heightmaps");

@@ -111,7 +111,11 @@ public final class BiomeLook {
         else if (top.is(Blocks.MUD))
             floor = Blocks.MUD.defaultBlockState();
         final List<Tree> trees = trees(b);
+//#if MC >= 11904
         return new BiomeLook(key, top, floor, b.getBaseTemperature(), b.hasPrecipitation(),
+//#else
+//$$        return new BiomeLook(key, top, floor, b.getBaseTemperature(), b.getPrecipitation() != Biome.Precipitation.NONE,
+//#endif
             b.getGrassColor(0.0, 0.0), b.getFoliageColor(), b.getWaterColor(), trees);
     }
 
