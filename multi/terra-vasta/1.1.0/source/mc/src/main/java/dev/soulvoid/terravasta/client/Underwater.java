@@ -42,12 +42,25 @@ public final class Underwater {
 
     /** Where the fog closes in completely (blocks) for this much light. */
     public static float fogEnd(final float light) {
-        return 3f + 61f * (float) Math.sqrt(Math.max(0f, light));
+        return 3f + 61f * (float) Math.sqrt(Math.max(0f, Math.max(light, lamp())));
     }
 
     /** Where the fog starts (blocks). */
     public static float fogStart(final float light) {
-        return -6f * light;
+        return -6f * Math.max(light, lamp());
+    }
+
+    /**
+     * Light from lamps at the camera (0 to 0.45): placed torches, lanterns, glowstone, or a light held in hand.
+     * It opens the fog so lit things can be seen in the dark deep, while the water beyond stays black.
+     */
+    public static float lamp() {
+        final Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null)
+            return 0f;
+        final net.minecraft.core.BlockPos p = net.minecraft.core.BlockPos.containing(ClientMc.cameraPos());
+        final int l = Math.max(mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, p), DynamicLights.levelAt(p));
+        return 0.45f * l / 15f;
     }
 
     private static float smooth(final float e0, final float e1, final float x) {

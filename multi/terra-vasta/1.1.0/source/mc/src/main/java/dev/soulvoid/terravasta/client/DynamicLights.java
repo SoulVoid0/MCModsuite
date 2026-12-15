@@ -16,8 +16,6 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.CampfireBlock;
-import net.minecraft.world.level.block.TorchBlock;
 
 import dev.soulvoid.terravasta.Config;
 
@@ -26,8 +24,7 @@ import dev.soulvoid.terravasta.Config;
  * glowing items lying on the ground, burning mobs, blazes, and a faint glow around glow squids. Each tick the sources
  * near the camera are collected; chunk sections around any source that moved or changed are redrawn. The light is
  * added where Minecraft reads a block's light for drawing (mixin.client.DynamicLightMixin), so it never touches the
- * world's real light and costs the server nothing. Torches, campfires and lava go out under water.
- */
+ * world's real light and costs the server nothing. */
 public final class DynamicLights {
 
     /** Sources farther than this from the camera are ignored. */
@@ -42,11 +39,12 @@ public final class DynamicLights {
     public static void tick() {
         final Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || !Config.get(Config.DYNAMIC_LIGHTS, true)) {
-            if (!last.isEmpty()) {
+            // with no world (leaving it) the renderer is being torn down: nothing to redraw
+            if (mc.level != null && !last.isEmpty()) {
                 for (final long[] v : last.values())
                     dirty(mc, v[0], (int) v[1]);
-                last = new HashMap<>();
             }
+            last = new HashMap<>();
             sources = new float[0];
             return;
         }
@@ -87,14 +85,18 @@ public final class DynamicLights {
     }
 
     private static void dirty(final Minecraft mc, final long pos, final int lum) {
-        if (mc.levelRenderer == null)
+        if (mc.levelRenderer == null || mc.level == null)
             return;
         final int x = BlockPos.getX(pos), y = BlockPos.getY(pos), z = BlockPos.getZ(pos);
         final int r = lum + 1;
         for (int sx = SectionPos.blockToSectionCoord(x - r); sx <= SectionPos.blockToSectionCoord(x + r); sx++)
             for (int sy = SectionPos.blockToSectionCoord(y - r); sy <= SectionPos.blockToSectionCoord(y + r); sy++)
                 for (int sz = SectionPos.blockToSectionCoord(z - r); sz <= SectionPos.blockToSectionCoord(z + r); sz++)
-                    mc.levelRenderer.setSectionDirty(sx, sy, sz);
+                    try {
+                        mc.levelRenderer.setSectionDirty(sx, sy, sz);
+                    } catch (final RuntimeException ex) {
+                        return; // renderer not ready (world loading or closing)
+                    }
     }
 
     /** Dynamic block light at a block (0 to 15). Any thread. */
@@ -138,24 +140,23 @@ public final class DynamicLights {
         int lum = 0;
         if (e.isOnFire() && !e.fireImmune())
             lum = 14;
-        final boolean wet = e.isUnderWater() || e.isInWater() && e instanceof ItemEntity;
         if (e instanceof GlowSquid g)
             lum = Math.max(lum, g.getDarkTicksRemaining() > 0 ? 0 : 6);
         else if (e instanceof Blaze)
             lum = Math.max(lum, 10);
         if (e instanceof ItemEntity it)
-            lum = Math.max(lum, item(it.getItem(), wet));
+            lum = Math.max(lum, item(it.getItem()));
         else if (e instanceof LivingEntity le)
-            lum = Math.max(lum, Math.max(item(le.getMainHandItem(), wet), item(le.getOffhandItem(), wet)));
+            lum = Math.max(lum, Math.max(item(le.getMainHandItem()), item(le.getOffhandItem())));
         return lum;
     }
 
-    /** Light of an item (as a block, or a few special items); flame-lit ones give none under water. */
-    private static int item(final ItemStack st, final boolean wet) {
+    /** Light of an item (as a block, or a few special items). Works under water too, like a diver's lamp. */
+    private static int item(final ItemStack st) {
         if (st.isEmpty())
             return 0;
         if (st.is(Items.LAVA_BUCKET))
-            return wet ? 0 : 15;
+            return 15;
         if (st.is(Items.GLOW_BERRIES))
             return 10;
         if (st.is(Items.GLOW_INK_SAC) || st.is(Items.GLOWSTONE_DUST))
@@ -166,8 +167,6 @@ public final class DynamicLights {
             return 12;
         if (st.getItem() instanceof BlockItem bi) {
             final Block b = bi.getBlock();
-            if (wet && (b instanceof TorchBlock || b instanceof CampfireBlock))
-                return 0;
             try {
                 return b.defaultBlockState().getLightEmission();
             } catch (final RuntimeException ex) {
