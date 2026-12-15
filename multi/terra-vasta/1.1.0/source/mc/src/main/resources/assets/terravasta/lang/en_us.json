@@ -7,8 +7,7 @@
   "subtitles.terravasta.ambient.cave.drip": "Water drips",
   "subtitles.terravasta.ambient.cave.echo": "Distant echo",
   "subtitles.terravasta.ambient.ocean.whale": "Far-off whale song",
-  "subtitles.terravasta.ambient.ice": "Ice cracks",
-  "subtitles.terravasta.ambient.wind": "Wind whistles",
-  "subtitles.terravasta.ambient.night": "Night sounds",
-  "subtitles.terravasta.ambient.day": "Birds sing"
+  "subtitles.terravasta.ambient.ice.creak": "Ice creaks",
+  "subtitles.terravasta.ambient.ice.crack": "Ice cracks",
+  "subtitles.terravasta.ambient.night.owl": "Owl hoots"
 }
