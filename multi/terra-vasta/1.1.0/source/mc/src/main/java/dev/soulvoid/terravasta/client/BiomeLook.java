@@ -111,6 +111,9 @@ public final class BiomeLook {
         else if (top.is(Blocks.MUD))
             floor = Blocks.MUD.defaultBlockState();
         final List<Tree> trees = trees(b);
+        if (System.getenv("TV_SCENES") != null)
+            TerraVasta.LOGGER.info("[TV auto] far trees of {}: {}", key, trees.stream()
+                .map(t -> net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(t.log().getBlock()).getPath() + "/" + t.shape() + "/" + String.format(Locale.ROOT, "%.1f", t.perChunk())).toList());
 //#if MC >= 11904
         return new BiomeLook(key, top, floor, b.getBaseTemperature(), b.hasPrecipitation(),
 //#else
@@ -156,7 +159,12 @@ public final class BiomeLook {
 //#else
 //$$                p.feature().value().getFeatures().forEach(cf -> {
 //#endif
-                    final Tree t = tree(cf, pf);
+                    Tree t;
+                    try {
+                        t = tree(cf, pf);
+                    } catch (final RuntimeException e) {
+                        t = null; // one unreadable kind must not drop the others of this feature
+                    }
                     if (t != null && kinds.size() < 8)
                         kinds.add(t);
                 });
@@ -207,6 +215,8 @@ public final class BiomeLook {
 
     private static Tree tree(final ConfiguredFeature<?, ?> cf, final Holder<PlacedFeature> pf) {
         final RandomSource r = RandomSource.create(0x7eeL);
+        if (cf.config() instanceof TreeConfiguration tc && (tc.trunkPlacer == null || tc.foliagePlacer == null))
+            return moddedTree(cf, tc, r);
         if (cf.config() instanceof TreeConfiguration tc) {
             final BlockState log = state(tc.trunkProvider, r);
             final BlockState leaves = state(tc.foliageProvider, r);
@@ -229,10 +239,58 @@ public final class BiomeLook {
 //$$            return new Tree(state(hm.stemProvider, r), state(hm.capProvider, r), 7f, 3f, SHAPE_FLAT, 0);
 //#endif
         final ResourceLocation fk = BuiltInRegistries.FEATURE.getKey(cf.feature());
-        final String key = (fk == null ? "" : fk.getPath()) + pf.unwrapKey().map(k -> k.location().getPath()).orElse("");
+        final String fp = fk == null ? "" : fk.getPath();
+        if (fp.contains("selector"))
+            return null; // its children are listed on their own
+        final String key = fp + pf.unwrapKey().map(k -> k.location().getPath()).orElse("");
         if (key.contains("tree") && !key.contains("fallen"))
             return new Tree(Blocks.OAK_LOG.defaultBlockState(), Blocks.OAK_LEAVES.defaultBlockState(), 7f, 2.5f, SHAPE_ROUND, 0);
         return null;
+    }
+
+    /**
+     * A tree whose config extends TreeConfiguration but leaves vanilla's trunk and foliage placers empty (Biomes O'
+     * Plenty's trees build themselves): blocks from its providers, height from its min/max height fields, shape from
+     * the feature's name.
+     */
+    private static Tree moddedTree(final ConfiguredFeature<?, ?> cf, final TreeConfiguration tc, final RandomSource r) {
+        final BlockState log = state(tc.trunkProvider, r);
+        BlockState leaves = state(tc.foliageProvider, r);
+        if (log.isAir())
+            return null;
+        final ResourceLocation fk = BuiltInRegistries.FEATURE.getKey(cf.feature());
+        final String type = fk == null ? cf.feature().getClass().getSimpleName().toLowerCase(Locale.ROOT) : fk.getPath();
+        if (leaves.isAir())
+            leaves = log; // dead and twiglet trees: a bare trunk reads better than nothing
+        final int min = intField(tc, "minHeight", 5), max = intField(tc, "maxHeight", Math.max(min, 8));
+        float h = (min + Math.max(min, max)) * 0.5f;
+        float rad = intField(tc, "maxLeavesRadius", -1);
+        final boolean cone = type.contains("pine") || type.contains("fir") || type.contains("redwood") || type.contains("taiga")
+            || type.contains("cypress") || type.contains("spruce") || type.contains("umbran");
+        final boolean flat = type.contains("palm") || type.contains("acacia") || type.contains("mahogany") || type.contains("bush");
+        if (rad < 0f)
+            rad = type.contains("big") || type.contains("giant") ? 4f : cone ? 2.5f : type.contains("twiglet") || type.contains("bush") ? 1.2f : 2.5f;
+        if (type.contains("bush"))
+            h = Math.min(h, 3f);
+        return new Tree(log, leaves, Math.max(3f, h + 1f), Math.max(1f, rad), cone ? SHAPE_CONE : flat ? SHAPE_FLAT : SHAPE_ROUND, 0);
+    }
+
+    /** An int field of a config class or its superclasses, by name, or the fallback. */
+    private static int intField(final Object o, final String name, final int fallback) {
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                final java.lang.reflect.Field f = c.getDeclaredField(name);
+                if (f.getType() != int.class)
+                    return fallback;
+                f.setAccessible(true);
+                return f.getInt(o);
+            } catch (final NoSuchFieldException e) {
+                // try the superclass
+            } catch (final ReflectiveOperationException | RuntimeException e) {
+                return fallback;
+            }
+        }
+        return fallback;
     }
 
     private static String placerType(final net.minecraft.world.level.levelgen.feature.foliageplacers.FoliagePlacer p) {

@@ -366,8 +366,27 @@ public final class TvRenderer {
         post.f("uRays", Config.get(Config.GODRAYS, true) ? 0.55f * atmo.day * (1f - atmo.rain * 0.8f) : 0f);
         post.f("uShadows", Config.get(Config.SHADOWS, true) ? Config.get(Config.SHADOW_STRENGTH, 0.45).floatValue() * (1f - atmo.rain * 0.6f) : 0f);
         post.f("uHazeVanilla", lodDrawn ? 1f : 0f).f("uUnderFluid", fluid ? 1f : 0f);
+        post.f("uDeepGrey", fluid ? deepGrey(e) : 0f);
         Gl.fullscreen();
         finish(main);
+    }
+
+    /** How much colour the dark deep sea takes away (0 = none); light where the player is brings some of it back. */
+    private static float deepGrey(final Frame e) {
+        if (!Config.get(Config.DEEP_GREY, true))
+            return 0f;
+        final Minecraft mc = Minecraft.getInstance();
+        final boolean water = mc.gameRenderer.getMainCamera().getFluidInCamera() == net.minecraft.world.level.material.FogType.WATER;
+        final float light = Underwater.light(water);
+        if (light < 0f || mc.level == null)
+            return 0f;
+        // full colour down to where a quarter of the daylight is left, all grey in the dark
+        final float dark = 1f - (float) Math.sqrt(Math.max(0f, Math.min(1f, light * 4f)));
+        if (dark <= 0f)
+            return 0f;
+        final net.minecraft.core.BlockPos p = net.minecraft.core.BlockPos.containing(e.cameraPos());
+        final int lamp = Math.max(mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, p), DynamicLights.levelAt(p));
+        return dark * (1f - 0.7f * lamp / 15f);
     }
 
     private void finish(final RenderTarget main) {
