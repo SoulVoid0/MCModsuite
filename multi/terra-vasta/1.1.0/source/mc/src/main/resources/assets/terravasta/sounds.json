@@ -1,27 +1,90 @@
 {
-  "ambient.ocean": {
-    "subtitle": "subtitles.terravasta.ambient.ocean",
+  "ambient.cave.drip": {
+    "subtitle": "subtitles.terravasta.ambient.cave.drip",
     "sounds": [
-      {"name": "minecraft:ambient/underwater/additions/dark1", "volume": 0.7},
-      {"name": "minecraft:ambient/underwater/additions/dark2", "volume": 0.7},
-      {"name": "minecraft:ambient/underwater/additions/dark3", "volume": 0.7},
-      {"name": "minecraft:ambient/underwater/additions/dark4", "volume": 0.7},
-      {"name": "minecraft:ambient/underwater/additions/bass_whale1", "volume": 0.8},
-      {"name": "minecraft:ambient/underwater/additions/bass_whale2", "volume": 0.8},
-      {"name": "minecraft:ambient/underwater/additions/animal1", "volume": 0.6},
-      {"name": "minecraft:ambient/underwater/additions/animal2", "volume": 0.6},
-      {"name": "minecraft:ambient/underwater/additions/earth_crack", "volume": 0.6},
-      {"name": "minecraft:ambient/underwater/additions/water1", "volume": 0.6},
-      {"name": "minecraft:ambient/underwater/additions/water2", "volume": 0.6}
+      {"name": "terravasta:ambient/cave/drip1", "volume": 0.45},
+      {"name": "terravasta:ambient/cave/drip2", "volume": 0.45},
+      {"name": "terravasta:ambient/cave/drip3", "volume": 0.45},
+      {"name": "terravasta:ambient/cave/drip4", "volume": 0.45}
     ]
   },
-  "ambient.ice_sing": {
-    "subtitle": "subtitles.terravasta.ambient.ice_sing",
+  "ambient.cave.echo": {
+    "subtitle": "subtitles.terravasta.ambient.cave.echo",
     "sounds": [
-      "terravasta:ambient/ice/sing1",
-      "terravasta:ambient/ice/sing2",
-      "terravasta:ambient/ice/sing3",
-      "terravasta:ambient/ice/sing4"
+      {"name": "terravasta:ambient/cave/echo1", "volume": 0.5},
+      {"name": "terravasta:ambient/cave/echo2", "volume": 0.5},
+      {"name": "terravasta:ambient/cave/echo3", "volume": 0.5},
+      {"name": "terravasta:ambient/cave/air_rec", "volume": 0.35, "stream": true, "weight": 1}
+    ]
+  },
+  "ambient.ocean.whale": {
+    "subtitle": "subtitles.terravasta.ambient.ocean.whale",
+    "sounds": [
+      {"name": "terravasta:ambient/ocean/whale1", "volume": 0.22},
+      {"name": "terravasta:ambient/ocean/whale2", "volume": 0.22},
+      {"name": "terravasta:ambient/ocean/whale3", "volume": 0.22},
+      {"name": "minecraft:ambient/underwater/additions/bass_whale1", "volume": 0.2},
+      {"name": "minecraft:ambient/underwater/additions/bass_whale2", "volume": 0.2}
+    ]
+  },
+  "ambient.ice": {
+    "subtitle": "subtitles.terravasta.ambient.ice",
+    "sounds": [
+      {"name": "terravasta:ambient/ice/crack1", "volume": 0.55},
+      {"name": "terravasta:ambient/ice/crack2", "volume": 0.55},
+      {"name": "terravasta:ambient/ice/crack3", "volume": 0.55},
+      {"name": "terravasta:ambient/ice/creak1", "volume": 0.5},
+      {"name": "terravasta:ambient/ice/creak2", "volume": 0.5},
+      {"name": "terravasta:ambient/ice/creak3", "volume": 0.5},
+      {"name": "terravasta:ambient/ice/sing1", "volume": 0.45},
+      {"name": "terravasta:ambient/ice/sing2", "volume": 0.45},
+      {"name": "terravasta:ambient/ice/sing3", "volume": 0.45},
+      {"name": "terravasta:ambient/ice/sing4", "volume": 0.45}
+    ]
+  },
+  "ambient.wind": {
+    "subtitle": "subtitles.terravasta.ambient.wind",
+    "sounds": [
+      {"name": "terravasta:ambient/wind/whistle1", "volume": 0.5},
+      {"name": "terravasta:ambient/wind/whistle2", "volume": 0.5},
+      {"name": "terravasta:ambient/wind/whistle3", "volume": 0.5}
+    ]
+  },
+  "ambient.night": {
+    "subtitle": "subtitles.terravasta.ambient.night",
+    "sounds": [
+      {"name": "terravasta:ambient/night/owl1", "volume": 0.4},
+      {"name": "terravasta:ambient/night/owl2", "volume": 0.4},
+      {"name": "terravasta:ambient/night/crickets_synth", "volume": 0.35},
+      {"name": "terravasta:ambient/night/crickets_rec", "volume": 0.4, "weight": 2}
+    ]
+  },
+  "ambient.day": {
+    "subtitle": "subtitles.terravasta.ambient.day",
+    "sounds": [
+      {"name": "terravasta:ambient/day/birds1", "volume": 0.35},
+      {"name": "terravasta:ambient/day/birds2", "volume": 0.35},
+      {"name": "terravasta:ambient/day/birds3", "volume": 0.35},
+      {"name": "terravasta:ambient/day/birds_rec", "volume": 0.45, "weight": 2},
+      {"name": "terravasta:ambient/day/leaves1", "volume": 0.4},
+      {"name": "terravasta:ambient/day/leaves2", "volume": 0.4}
+    ]
+  },
+  "music.calm": {
+    "sounds": [
+      {"name": "terravasta:music/calm_drift", "stream": true, "volume": 0.6},
+      {"name": "terravasta:music/calm_contemplation", "stream": true, "volume": 0.6},
+      {"name": "terravasta:music/calm_haze", "stream": true, "volume": 0.6},
+      {"name": "terravasta:music/calm_heaven", "stream": true, "volume": 0.6},
+      {"name": "terravasta:music/calm_plains", "stream": true, "volume": 0.6}
+    ]
+  },
+  "music.eerie": {
+    "sounds": [
+      {"name": "terravasta:music/eerie_cavern1", "stream": true, "volume": 0.6},
+      {"name": "terravasta:music/eerie_cavern2", "stream": true, "volume": 0.6},
+      {"name": "terravasta:music/eerie_humidity", "stream": true, "volume": 0.6},
+      {"name": "terravasta:music/eerie_caves", "stream": true, "volume": 0.6}
     ]
   }
 }

@@ -4,6 +4,11 @@
   "key.categories.terravasta": "Terra Vasta",
   "terravasta.configuration.title": "Terra Vasta",
   "generator.terravasta.vast": "Terra Vasta Tall",
-  "subtitles.terravasta.ambient.ocean": "The ocean stirs",
-  "subtitles.terravasta.ambient.ice_sing": "Ice sings"
+  "subtitles.terravasta.ambient.cave.drip": "Water drips",
+  "subtitles.terravasta.ambient.cave.echo": "Distant echo",
+  "subtitles.terravasta.ambient.ocean.whale": "Far-off whale song",
+  "subtitles.terravasta.ambient.ice": "Ice cracks",
+  "subtitles.terravasta.ambient.wind": "Wind whistles",
+  "subtitles.terravasta.ambient.night": "Night sounds",
+  "subtitles.terravasta.ambient.day": "Birds sing"
 }

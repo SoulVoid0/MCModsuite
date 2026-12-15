@@ -3,15 +3,23 @@
   "id": "terravasta",
   "version": "${mod_version}",
   "name": "Terra Vasta",
-  "description": "Realistic world generation (continents, ~2000-block-deep oceans, mountains close to 2000 blocks tall, massive caverns), far terrain from the seed on the GPU out to the whole world with real biome colours, trees, villages and structures, volumetric clouds, sky/sun-ray/shadow shaders, delta saves, full-block step-up, in-game settings.",
-  "authors": ["SoulVoid0"],
+  "description": "Realistic world generation (continents, ~2000-block-deep oceans, mountains close to 2000 blocks tall, massive caverns), far terrain from the seed on the GPU out to the whole world with real biome colours, trees, villages and structures, volumetric clouds, sky/sun-ray/shadow shaders, delta saves, full-block step-up, in-game settings, a sound overhaul with calm and eerie music and new ambience. Music and sound credits (all CC0, from OpenGameArt.org): \"Calm Track\" by pmiller; \"Contemplation\" by Joth; \"Ambient Relaxing Loop\" and \"Heavenly Loop\" by isaiah658; \"Sunset Plains\" by Yoiyami; \"Snow Theme\" by CleytonKauffman; \"Dark Cavern Ambient\" by Paul Wortmann; \"Deep Humidity\" by TinyWorlds; \"Into the Caves\" by Umplix; \"Loopable Dungeon Ambience\" by JaggedStone; \"Crickets Ambient Noise\" by Wolfgang_; \"Bird Chirping Sounds\" by syncopika. Thank you! Other ambient sounds are original to Terra Vasta.",
+  "authors": [
+    "SoulVoid0"
+  ],
   "license": "AGPL-3.0-or-later",
   "environment": "*",
   "entrypoints": {
-    "main": ["dev.soulvoid.terravasta.TerraVastaFabric"],
-    "client": ["dev.soulvoid.terravasta.client.TerraVastaFabricClient"]
+    "main": [
+      "dev.soulvoid.terravasta.TerraVastaFabric"
+    ],
+    "client": [
+      "dev.soulvoid.terravasta.client.TerraVastaFabricClient"
+    ]
   },
-  "mixins": ["terravasta.mixins.json"],
+  "mixins": [
+    "terravasta.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.15.0",
     "fabric-api": "*",

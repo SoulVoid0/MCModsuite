@@ -72,6 +72,7 @@
     "client.DynamicLightMixin",
     "client.EntityDynamicLightMixin",
     "client.LightTextureMixin",
+    "client.MusicMixin",
 //#if MC >= 12100
     "client.ClientLightQueueMixin",
 //#endif
