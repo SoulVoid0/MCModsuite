@@ -172,7 +172,11 @@ public final class Config {
         "Trees and biome colours in the far terrain, read from the world's real biomes (singleplayer / LAN host).");
     public static final Bool LOD_STRUCTURES = new Bool(CLIENT, "farTerrain.structures", true,
         "Villages and other surface structures in the far terrain (singleplayer / LAN host).");
-    public static final Bool LOD_BUILDS = new Bool(CLIENT, "farTerrain.builds", true,
+    public static final Bool DYNAMIC_LIGHTS = new Bool(CLIENT, "lighting.dynamicLights", true,
+        "Light from torches, lanterns, lava buckets and other glowing items held or dropped, from burning and glowing mobs and from glow squids.");
+    public static final Bool DEEP_GREY = new Bool(CLIENT, "lighting.deepSeaGrey", true,
+        "Colours fade to grey in dark deep water (Terra Vasta worlds); where there is light, colour comes back.");
+    public static final Bool LOD_BUILDS = new Bool(CLIENT,"farTerrain.builds", true,
         "What players have built, drawn in the far terrain block by block (updated when the world is saved).");
     public static final Int LOD_DETAIL = new Int(CLIENT, "farTerrain.ringResolution", 128, 64, 256,
         "Cells per side of each detail ring (more = finer far terrain, more GPU work).");

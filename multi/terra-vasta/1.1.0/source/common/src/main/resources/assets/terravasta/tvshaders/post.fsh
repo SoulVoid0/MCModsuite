@@ -15,6 +15,7 @@ uniform float uRays;             // god ray strength
 uniform float uShadows;          // shadow strength (0 = off)
 uniform float uHazeVanilla;      // 1 = haze vanilla geometry
 uniform float uUnderFluid;       // camera in water/lava: skip sky effects
+uniform float uDeepGrey;         // 0..1: how much colour vision dark deep water takes away
 
 vec3 viewPosAt(vec2 uv, float d) {
     vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, tv_vanillaNdcZ(d), 1.0);
@@ -71,6 +72,13 @@ void main() {
         vec2 c = vUv - 0.5;
         g *= 1.0 - dot(c, c) * 1.6 * uSpooky;
         col = g;
+    }
+    // dark deep water: the eye loses colour where light is scarce. Bright pixels (a torch's pool of light, glowing
+    // blocks, a lamp in hand) keep theirs, so colour comes back wherever there is light.
+    if (uDeepGrey > 0.0) {
+        float l = dot(col, vec3(0.299, 0.587, 0.114));
+        float lit = smoothstep(0.06, 0.30, l);
+        col = mix(col, vec3(l) * vec3(0.92, 0.97, 1.0), uDeepGrey * (1.0 - lit));
     }
     oColor = vec4(col, 1.0);
 }
