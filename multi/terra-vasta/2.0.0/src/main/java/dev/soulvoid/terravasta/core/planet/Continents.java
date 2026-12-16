@@ -1,0 +1,260 @@
+package dev.soulvoid.terravasta.core.planet;
+
+import static dev.soulvoid.terravasta.core.noise.Noise.*;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The land masses of a planet: 14 to 20 continents (never more than {@link #MAX}), each a lobed, warped blob a few
+ * hundred thousand blocks across with peninsula arms reaching out from its coast, and large islands scattered off the
+ * coasts. {@link #value} is the continent field: 0 at the coast, positive on land (about 1.25 at a continent's heart),
+ * negative at sea. Pure function of the seed; thread safe.
+ */
+public final class Continents {
+
+    public static final int MAX = 20;
+    private static final int HARM = 5, SAMPLES = 10;
+
+    /** One land shape: a continent (index < count) or a large island. */
+    private static final class Shape {
+        float cx, cz, r, reach;
+        /** Continent this lobe belongs to; -1 for an island. */
+        int owner = -1;
+        final float[] amp = new float[HARM], phase = new float[HARM];
+        // peninsula arms: polyline points and widths
+        final List<float[]> arms = new ArrayList<>();
+    }
+
+    public final int count;
+    /** Number of continent lobes (shapes before the islands). */
+    private final int blobs;
+    public final float[] cx, cz, radius;
+    /** Radius around each continent's centre that holds all of it (lobes, peninsulas, coast warp). */
+    public final float[] bound;
+    private final Shape[] shapes;
+    private final int s;
+    // index: shapes whose reach overlaps each cell
+    private static final int CELL = 131_072, IX0 = -18, IZ0 = -10, NX = 36, NZ = 20;
+    private final int[][] index = new int[NX * NZ][];
+
+    Continents(final int seed) {
+        this.s = sub(seed, 200);
+        final List<Shape> list = new ArrayList<>();
+        // each continent: a core and 2 to 5 lobes strung out from it, so continents come out long and irregular
+        final List<float[]> placed = new ArrayList<>(); // x, z, bounding radius
+        final List<Integer> firstBlob = new ArrayList<>();
+        final int want = 14 + (int) (Planet.rnd(s, 0, 0, 1) * 7f); // 14..20
+        float scale = 1f;
+        int attempt = 0;
+        while (placed.size() < want && attempt < 20_000) {
+            final int a = attempt++;
+            if (a % 600 == 599)
+                scale *= 0.93f; // crowded: allow smaller continents
+            final float x0 = (Planet.rnd(s, a, 1, 2) * 2f - 1f) * Planet.HALF_WIDTH * 0.86f;
+            final float z0 = (Planet.rnd(s, a, 1, 3) * 2f - 1f) * Planet.POLE * 0.8f;
+            final float r0 = (125_000f + 110_000f * Planet.rnd(s, a, 1, 4)) * scale;
+            final int lobes = 2 + (int) (Planet.rnd(s, a, 1, 5) * 4f);
+            final float[] bx = new float[lobes + 1], bz = new float[lobes + 1], br = new float[lobes + 1];
+            bx[0] = x0;
+            bz[0] = z0;
+            br[0] = r0;
+            double dir = Planet.rnd(s, a, 1, 6) * Math.PI * 2;
+            float bound = r0;
+            for (int j = 1; j <= lobes; j++) {
+                // a random walk: mostly onward, sometimes branching back from the core
+                final int from = Planet.rnd(s, a * 8 + j, 1, 7) < 0.3f ? 0 : j - 1;
+                dir += (Planet.rnd(s, a * 8 + j, 1, 8) - 0.5f) * 1.8f;
+                br[j] = r0 * (0.4f + 0.4f * Planet.rnd(s, a * 8 + j, 1, 9));
+                final float step = (br[from] + br[j]) * (0.55f + 0.25f * Planet.rnd(s, a * 8 + j, 1, 10));
+                bx[j] = bx[from] + (float) Math.cos(dir) * step;
+                bz[j] = bz[from] + (float) Math.sin(dir) * step;
+                bound = Math.max(bound, (float) Math.hypot(bx[j] - x0, bz[j] - z0) + br[j]);
+            }
+            boolean ok = Math.abs(x0) + bound < Planet.HALF_WIDTH * 0.97f && Math.abs(z0) + bound * 0.6f < Planet.POLE * 1.05f;
+            for (final float[] o : placed) {
+                if (!ok)
+                    break;
+                if (sq(x0 - o[0]) + sq(z0 - o[1]) < sq((bound + o[2]) * 0.92f + 40_000f))
+                    ok = false;
+            }
+            if (!ok)
+                continue;
+            placed.add(new float[] {x0, z0, bound});
+            firstBlob.add(list.size());
+            for (int j = 0; j <= lobes; j++) {
+                final Shape c = new Shape();
+                c.cx = bx[j];
+                c.cz = bz[j];
+                c.r = br[j];
+                c.owner = placed.size() - 1;
+                lobes(c, a * 8 + j);
+                list.add(c);
+            }
+        }
+        count = placed.size();
+        blobs = list.size();
+        // peninsula arms: 2 to 5 per continent, reaching out from the coast of one of its lobes
+        for (int i = 0; i < count; i++) {
+            final int nb = (i + 1 < count ? firstBlob.get(i + 1) : blobs) - firstBlob.get(i);
+            final int arms = 2 + (int) (Planet.rnd(s, i, 2, 1) * 4f);
+            for (int k = 0; k < arms; k++) {
+                final Shape c = list.get(firstBlob.get(i) + (int) (Planet.rnd(s, i * 16 + k, 2, 7) * nb) % nb);
+                final double th = Planet.rnd(s, i * 16 + k, 2, 2) * Math.PI * 2;
+                final float edge = c.r * shapeF(c, (float) th);
+                final double dir = th + (Planet.rnd(s, i * 16 + k, 2, 3) - 0.5f) * 1.2f;
+                final float len = c.r * (0.5f + 0.7f * Planet.rnd(s, i * 16 + k, 2, 4));
+                final float w0 = c.r * (0.12f + 0.12f * Planet.rnd(s, i * 16 + k, 2, 5));
+                final float bend = (Planet.rnd(s, i * 16 + k, 2, 6) - 0.5f) * 0.7f;
+                final float bx = c.cx + (float) Math.cos(th) * edge * 0.82f, bz = c.cz + (float) Math.sin(th) * edge * 0.82f;
+                final float dx = (float) Math.cos(dir), dz = (float) Math.sin(dir);
+                final float[] arm = new float[SAMPLES * 3];
+                for (int j = 0; j < SAMPLES; j++) {
+                    final float u = j / (SAMPLES - 1f);
+                    // a gently curving arm (quadratic bend), narrowing to its tip
+                    final float side = bend * len * 4f * u * (1f - u);
+                    arm[j * 3] = bx + dx * len * u - dz * side;
+                    arm[j * 3 + 1] = bz + dz * len * u + dx * side;
+                    arm[j * 3 + 2] = w0 * (1f - 0.7f * u);
+                }
+                c.arms.add(arm);
+                c.reach = Math.max(c.reach, edge * 0.82f + len + w0);
+            }
+        }
+        // large islands off the coasts (not continents): 25 to 45
+        final int isles = 25 + (int) (Planet.rnd(s, 0, 3, 1) * 21f);
+        for (int k = 0; k < isles && count > 0; k++) {
+            final Shape host = list.get((int) (Planet.rnd(s, k, 3, 2) * blobs) % blobs);
+            final double th = Planet.rnd(s, k, 3, 3) * Math.PI * 2;
+            final float off = host.r * shapeF(host, (float) th) + 15_000f + 160_000f * Planet.rnd(s, k, 3, 4);
+            final Shape i = new Shape();
+            i.cx = host.cx + (float) Math.cos(th) * off;
+            i.cz = host.cz + (float) Math.sin(th) * off;
+            i.r = 10_000f + 55_000f * sq(Planet.rnd(s, k, 3, 5));
+            lobes(i, 1000 + k);
+            list.add(i);
+        }
+        shapes = list.toArray(new Shape[0]);
+        cx = new float[count];
+        cz = new float[count];
+        radius = new float[count];
+        for (int i = 0; i < count; i++) {
+            final float[] pl = placed.get(i);
+            cx[i] = pl[0];
+            cz[i] = pl[1];
+            radius[i] = pl[2];
+        }
+        bound = new float[count];
+        for (final Shape sh : shapes)
+            if (sh.owner >= 0)
+                bound[sh.owner] = Math.max(bound[sh.owner], (float) Math.hypot(sh.cx - cx[sh.owner], sh.cz - cz[sh.owner]) + sh.reach + WARP_REACH);
+        // spatial index
+        final List<Integer> tmp = new ArrayList<>();
+        for (int iz = 0; iz < NZ; iz++)
+            for (int ix = 0; ix < NX; ix++) {
+                tmp.clear();
+                final float x0 = (ix + IX0) * (float) CELL, z0 = (iz + IZ0) * (float) CELL;
+                for (int k = 0; k < shapes.length; k++) {
+                    final Shape sh = shapes[k];
+                    final float r = sh.reach + WARP_REACH;
+                    final float nx = Math.max(x0, Math.min(sh.cx, x0 + CELL)), nz = Math.max(z0, Math.min(sh.cz, z0 + CELL));
+                    if (sq(nx - sh.cx) + sq(nz - sh.cz) < r * r)
+                        tmp.add(k);
+                }
+                index[iz * NX + ix] = tmp.stream().mapToInt(Integer::intValue).toArray();
+            }
+    }
+
+    private void lobes(final Shape c, final int id) {
+        float sum = 0f;
+        for (int k = 0; k < HARM; k++) {
+            c.amp[k] = (0.22f / (k + 1)) * (0.4f + 0.6f * Planet.rnd(s, id, 4, k));
+            c.phase[k] = (float) (Planet.rnd(s, id, 5, k) * Math.PI * 2);
+            sum += c.amp[k];
+        }
+        c.reach = c.r * (1f + sum);
+    }
+
+    private static float shapeF(final Shape c, final float th) {
+        float f = 1f;
+        for (int k = 0; k < HARM; k++)
+            f += c.amp[k] * (float) Math.cos((k + 2) * th + c.phase[k]);
+        return f;
+    }
+
+    /** Most a warped position strays from the real one (sum of the warp amplitudes). */
+    private static final float WARP_REACH = 75_000f;
+
+    /**
+     * Continent field at (x, z): 0 on the coast, up to ~1.25 inland, negative at sea (~ -1 far out). Also reports which
+     * continent ({@code out[0]}, -1 for an island or the open sea).
+     */
+    /** The continent whose bounding circle holds (x, z) most deeply, or -1. */
+    public int nearest(final int x, final int z) {
+        int best = -1;
+        float bq = 1f;
+        for (int i = 0; i < count; i++) {
+            final float q = (float) Math.hypot(x - cx[i], z - cz[i]) / bound[i];
+            if (q < bq) {
+                bq = q;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    public float value(final int x, final int z, final int[] which) {
+        if (which != null)
+            which[0] = -1;
+        final int ix = Math.floorDiv(x, CELL) - IX0, iz = Math.floorDiv(z, CELL) - IZ0;
+        if (ix < 0 || iz < 0 || ix >= NX || iz >= NZ)
+            return -1f;
+        final int[] near = index[iz * NX + ix];
+        if (near.length == 0)
+            return -1f;
+        // fractal coastline: warp the position at four scales
+        final float wx = x + fbm(sub(s, 20), x, 0f, z, 0f, 131_072, 2, 0.5f) * 52_000f + fbm(sub(s, 22), x, 0f, z, 0f, 32_768, 2, 0.5f) * 14_000f
+            + fbm(sub(s, 24), x, 0f, z, 0f, 8_192, 2, 0.5f) * 3_800f + fbm(sub(s, 26), x, 0f, z, 0f, 2_048, 2, 0.5f) * 900f;
+        final float wz = z + fbm(sub(s, 21), x, 0f, z, 0f, 131_072, 2, 0.5f) * 52_000f + fbm(sub(s, 23), x, 0f, z, 0f, 32_768, 2, 0.5f) * 14_000f
+            + fbm(sub(s, 25), x, 0f, z, 0f, 8_192, 2, 0.5f) * 3_800f + fbm(sub(s, 27), x, 0f, z, 0f, 2_048, 2, 0.5f) * 900f;
+        float best = -1f;
+        for (final int k : near) {
+            final Shape sh = shapes[k];
+            final float dx = wx - sh.cx, dz = wz - sh.cz;
+            final float d2 = dx * dx + dz * dz;
+            if (d2 > sq(sh.reach + 1f))
+                continue;
+            final float d = (float) Math.sqrt(d2);
+            float v = 1f - d / (sh.r * shapeF(sh, (float) Math.atan2(dz, dx)));
+            for (final float[] arm : sh.arms)
+                v = Math.max(v, armValue(arm, wx, wz));
+            // islands stay low: a gentler field so they do not rise like continents
+            if (sh.owner < 0)
+                v *= 0.6f;
+            if (v > best) {
+                best = v;
+                if (which != null)
+                    which[0] = sh.owner;
+            }
+        }
+        return Math.max(-1f, best * 1.25f);
+    }
+
+    /** Peninsula arm field: 1 on its spine falling to 0 at its shore (capped so arms stay narrow lowland ridges). */
+    private static float armValue(final float[] arm, final float x, final float z) {
+        float best = -1f;
+        for (int j = 0; j + 1 < SAMPLES; j++) {
+            final float ax = arm[j * 3], az = arm[j * 3 + 1], bx = arm[j * 3 + 3], bz = arm[j * 3 + 4];
+            final float ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez;
+            final float u = l2 > 0f ? clamp(((x - ax) * ex + (z - az) * ez) / l2, 0f, 1f) : 0f;
+            final float qx = ax + ex * u - x, qz = az + ez * u - z;
+            final float w = lerp(arm[j * 3 + 2], arm[j * 3 + 5], u);
+            best = Math.max(best, 1f - (float) Math.sqrt(qx * qx + qz * qz) / w);
+        }
+        return Math.min(best, 0.42f);
+    }
+
+    private static float sq(final float v) {
+        return v * v;
+    }
+}

@@ -1,0 +1,99 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.soulvoid.terravasta.mixin",
+
+
+
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "ChunkMapMixin",
+    "ChunkSerializerMixin",
+    "GameTestServerMixin",
+    "LevelChunkMixin",
+    "LevelChunkSectionMixin",
+    "LevelWeatherMixin",
+    "NoiseChunkMixin",
+    "SurfaceSystemMixin",
+    "WorldGenRegionMixin",
+    "LevelWeatherAccess",
+    "MinecraftServerMixin",
+    "BlockPosMixin",
+    "WorldBoundsMixin",
+    "WorldBorderMixin",
+    "NaturalSpawnerMixin",
+
+    "ChunkAccessAccessor",
+    "RandomStateSeedMixin",
+
+
+
+
+
+    "NoiseBasedChunkGeneratorMixin",
+    "SectionSharingMixin",
+    "StepUpMixin",
+    "ChunkBiomeMixin",
+    "EntityChunkLoadMixin",
+    "ServerPlayerTickMixin",
+    "NetherBiomeSourceMixin",
+    "BuildPlaceMixin",
+    "BuildBreakMixin",
+    "BuildSaveMixin",
+    "compat.CreateRopeLengthMixin",
+    "LevelCollisionMixin",
+    "ServerChunkCacheMixin",
+    "ServerChunkCacheAccessor",
+    "LevelReadyReadsMixin",
+    "LevelChunkDeepRockMixin",
+    "ChunkGeneratorStatsMixin",
+    "HeightRangePlacementMixin",
+    "ModernFixPrefetchMixin",
+
+    "MineshaftStructureMixin",
+
+
+    "PalettedContainerPackMixin",
+
+
+
+
+
+
+    "PalettedContainerAccessor"
+  ],
+  "client": [
+
+
+
+    "client.LevelRendererMixin",
+    "client.FogRendererMixin",
+    "client.ClientChunkDirtyMixin",
+    "client.DynamicLightMixin",
+    "client.EntityDynamicLightMixin",
+    "client.LightTextureMixin",
+    "client.MusicMixin",
+
+    "client.ClientLightQueueMixin",
+
+
+
+
+
+
+
+    "client.ShaderInstanceAccessor",
+
+
+    "client.ViewAreaMixin",
+
+
+    "client.WorldCreationUiStateMixin"
+
+
+
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

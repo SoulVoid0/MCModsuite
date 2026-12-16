@@ -1,0 +1,80 @@
+# Terra Vasta 2.0.0 — plan
+
+NeoForge 1.21.1 only. Remade from the 1.x code (one project, no `//#if` preprocessor, no Fabric/Forge targets),
+with the 1.21.1 source (Soumeh/1.21.1-Deobfuscated, Yarn names; local NeoForge sources, Mojang names) read to find
+what to improve. Principal's choices: planet with poles at z = ±1,000,000 (equator z = 0), at most 20 continents.
+
+## Done means
+
+- A new world type (shape 3, "Terra Vasta Planet") generates, in game, on NeoForge 1.21.1:
+  - a planet 4,000,000 x 2,000,000 blocks (x ±2M, z ±1M), open ocean beyond; 14 to 20 continents (never more than
+    20), each roughly 250k–550k blocks across, with peninsulas and offshore islands (continental, arcs, volcanic);
+  - tectonic plates whose boundaries are fault lines crossing the whole planet, of four kinds by the plates' relative
+    motion: normal (rifts, horsts and grabens, tilted blocks, mid-ocean ridges), reverse and thrust (fold-and-thrust
+    ranges, steep reverse uplifts, trenches and volcanic arcs where an ocean plate dives), strike-slip (linear
+    valleys, offset ridges and rivers, pressure ridges, sag ponds) and oblique-slip (transpression ridges, pull-apart
+    basins);
+  - five climate zones by latitude, altitude, distance from the sea and rain shadow: tropical, dry, temperate,
+    continental, polar, driving the biomes (vanilla and Biomes O' Plenty);
+  - river networks that drain to the sea or to inland lakes, with types: perennial, intermittent (dry beds), exotic
+    (wet source, crossing a desert), straight, meandering (with oxbow lakes), braided, tributaries joining,
+    distributaries in deltas; water above sea level following the valley down;
+  - abandoned cities: much larger than villages, a street grid, bigger houses, apartment blocks and skyscrapers, decay
+    (broken glass, missing floors, vines, rubble, overgrown streets), and roads between cities.
+- Far terrain shows the same world (heights computed on the CPU from the one Java model; no GLSL copy of it).
+- Old worlds (shapes 1 and 2) still load and generate as before.
+- Builds; unit tests for the model (continent count <= 20, fault kinds present, zones by latitude, rivers reach the
+  sea or a lake); the in-game autotest runs clean.
+
+## Design
+
+`core/planet/` (plain Java, deterministic from the seed, cached):
+- `Plates`: ~40 plates from jittered points over the planet, domain-warped Voronoi. Each plate has a velocity; at a
+  column the two nearest plates give the boundary distance, the strike direction and the relative motion, which
+  decides the fault kind (angle of the motion to the boundary: < 25° dip-slip, > 65° strike-slip, between oblique;
+  converging = reverse/thrust, diverging = normal).
+- `Continents`: 14–20 continent shapes (warped radial distance + coast noise), peninsula arms, island fields.
+- `Climate`: latitude temperature, Hadley/Ferrel/polar rain belts, continentality, lapse rate, rain shadow -> zone and
+  vanilla temperature/humidity parameters.
+- `Rivers`: a coarse drainage lattice (1024 blocks) per continent, flow accumulation, water levels falling downstream,
+  river type per edge; fine geometry (meanders, braids, deltas) evaluated per column.
+- `Cities`: city sites per continent (lowland, not polar, spaced), layouts as pure functions of the site seed, roads
+  between neighbouring cities. The terrain model flattens city ground and road beds; buildings are placed per chunk.
+
+## Phases
+
+0. Project remake (done when it builds): `2.0.0/` single NeoForge target from the 1.21.1 preprocessed sources.
+1. Planet: plates, continents, peninsulas, islands, climate zones -> shape 3 column, world preset, tests.
+2. Faults: the four kinds and their landforms.
+3. Rivers.
+4. Cities, buildings, skyscrapers, roads.
+5. Far terrain on the CPU (toroidal ring textures) for shape 3.
+6. Vanilla-source improvements (list below), autotest, release.
+
+## Improvements found in the 1.21.1 source
+
+- **Cities cannot be vanilla structures.** A jigsaw structure's `max_distance_from_center` is capped at 128 blocks and
+  structure references only reach 8 chunks, while a city here is up to 2.2 km across. So cities, roads and bridges
+  are a pure function of position (`TerrainModel#ruins`) placed chunk by chunk right after the surface is built
+  (an inject at the RETURN of `NoiseBasedChunkGenerator#buildSurface`, signature checked with javap against the
+  NeoForge 21.1.268 jar). No structure registry, no saved structure starts, and any chunk builds only its own blocks.
+- **Biomes come from vanilla's own picker.** Multi-noise biome selection reads temperature, humidity,
+  continentalness, erosion and weirdness. Planet worlds feed the five climate zones into temperature and humidity
+  in place of free noise, so vanilla and modded biomes (TerraBlender regions included) follow the zones without
+  any biome registry changes.
+- **Water above sea level reuses the aquifer hook.** Rivers, network lakes and deltas set the column's water level,
+  which `TvAquifer` already fills, so no extra fluid pass or post-processing is needed.
+- **One NeoForge project.** The 1.x `//#if` preprocessor and the other loader targets are gone; names are Mojang's,
+  checked against the deobfuscated source's Yarn names where they differ.
+- **Far terrain for planets runs on the CPU.** Plates, river networks and cities have no practical GLSL mirror, so
+  planet rings are sampled from the Java model on background threads and uploaded into the same textures the GPU
+  path fills; a ring that moved by whole cells only samples its new strip (2 ms for ring 0 against 1.5 s cold).
+
+## Known issues (2.0.0)
+
+- **One slow shutdown in four autotest runs.** After the scenes ended, the integrated server spent over 20 minutes in
+  `ChunkMap.processUnloads` before it was killed; heap was not the cause (2.6 to 3.1 GB of 6 GB in the next run).
+  Not reproduced in three later runs, including quitting 3 seconds after teleporting into ungenerated terrain
+  (`TV_QUIT_AT=60`, saved in 2 s). Watch for it in play.
+- **Far terrain beyond ring 0 differs from the model in about 0.3 to 4% of cells** (mean 0.1 to 0.9 blocks) when
+  checked; ring 0 matches exactly. Cause not found yet.

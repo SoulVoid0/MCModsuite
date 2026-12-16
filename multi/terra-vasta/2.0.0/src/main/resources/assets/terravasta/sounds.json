@@ -1,0 +1,409 @@
+{
+  "ambient.cave.drip": {
+    "subtitle": "subtitles.terravasta.ambient.cave.drip",
+    "sounds": [
+      {
+        "name": "terravasta:ambient/cave/drip_a1",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_b1",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_b2",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_b3",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_c1",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_c2",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_d1",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_d2",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_e1",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/cave/drip_e2",
+        "volume": 0.35
+      }
+    ]
+  },
+  "ambient.cave.echo": {
+    "subtitle": "subtitles.terravasta.ambient.cave.echo",
+    "sounds": [
+      {
+        "name": "terravasta:ambient/cave/echo_a1",
+        "volume": 0.3
+      },
+      {
+        "name": "terravasta:ambient/cave/echo_b1",
+        "volume": 0.3
+      },
+      {
+        "name": "terravasta:ambient/cave/echo_c1",
+        "volume": 0.3
+      },
+      {
+        "name": "terravasta:ambient/cave/echo_d1",
+        "volume": 0.3
+      }
+    ]
+  },
+  "ambient.ocean.whale": {
+    "subtitle": "subtitles.terravasta.ambient.ocean.whale",
+    "sounds": [
+      {
+        "name": "terravasta:ambient/ocean/whale_a1",
+        "volume": 0.12
+      },
+      {
+        "name": "terravasta:ambient/ocean/whale_a2",
+        "volume": 0.12
+      },
+      {
+        "name": "terravasta:ambient/ocean/whale_a3",
+        "volume": 0.12
+      },
+      {
+        "name": "terravasta:ambient/ocean/whale_b1",
+        "volume": 0.12
+      }
+    ]
+  },
+  "ambient.ice.creak": {
+    "subtitle": "subtitles.terravasta.ambient.ice.creak",
+    "sounds": [
+      {
+        "name": "terravasta:ambient/ice/creak_a1",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/ice/creak_a2",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/ice/creak_a3",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/ice/creak_b1",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/ice/creak_b2",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/ice/creak_c1",
+        "volume": 0.35
+      },
+      {
+        "name": "terravasta:ambient/ice/creak_c2",
+        "volume": 0.35
+      }
+    ]
+  },
+  "ambient.ice.crack": {
+    "subtitle": "subtitles.terravasta.ambient.ice.crack",
+    "sounds": [
+      {
+        "name": "terravasta:ambient/ice/crack_a1",
+        "volume": 0.4
+      },
+      {
+        "name": "terravasta:ambient/ice/crack_a2",
+        "volume": 0.4
+      },
+      {
+        "name": "terravasta:ambient/ice/crack_a3",
+        "volume": 0.4
+      },
+      {
+        "name": "terravasta:ambient/ice/crack_b1",
+        "volume": 0.4
+      },
+      {
+        "name": "terravasta:ambient/ice/crack_b2",
+        "volume": 0.4
+      },
+      {
+        "name": "terravasta:ambient/ice/crack_c1",
+        "volume": 0.4
+      },
+      {
+        "name": "terravasta:ambient/ice/crack_c2",
+        "volume": 0.4
+      }
+    ]
+  },
+  "ambient.night.owl": {
+    "subtitle": "subtitles.terravasta.ambient.night.owl",
+    "sounds": [
+      {
+        "name": "terravasta:ambient/night/owl_a1",
+        "volume": 0.3
+      },
+      {
+        "name": "terravasta:ambient/night/owl_b1",
+        "volume": 0.3
+      },
+      {
+        "name": "terravasta:ambient/night/owl_b2",
+        "volume": 0.3
+      },
+      {
+        "name": "terravasta:ambient/night/owl_c1",
+        "volume": 0.3
+      },
+      {
+        "name": "terravasta:ambient/night/owl_c2",
+        "volume": 0.3
+      }
+    ]
+  },
+  "ambient.bed.alpine": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/alpine1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/alpine2",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.boat": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/boat1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/boat2",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/boat3",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.cave": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/cave1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/cave2",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/cave3",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.crickets": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/crickets1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/crickets2",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/crickets3",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.forest": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/forest1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/forest2",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/forest3",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.frogs": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/frogs1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/frogs2",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/frogs3",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.ice": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/ice1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/ice2",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.marsh": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/marsh1",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.meadow": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/meadow1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/meadow2",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/meadow3",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.night_quiet": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/night_quiet1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/night_quiet2",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.shore": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/shore1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/shore2",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/shore3",
+        "stream": true
+      }
+    ]
+  },
+  "ambient.bed.wind": {
+    "sounds": [
+      {
+        "name": "terravasta:ambient/bed/wind1",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/wind2",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/wind3",
+        "stream": true
+      },
+      {
+        "name": "terravasta:ambient/bed/wind4",
+        "stream": true
+      }
+    ]
+  },
+  "music.calm": {
+    "sounds": [
+      {
+        "name": "terravasta:music/calm_drift",
+        "stream": true,
+        "volume": 0.6
+      },
+      {
+        "name": "terravasta:music/calm_contemplation",
+        "stream": true,
+        "volume": 0.6
+      },
+      {
+        "name": "terravasta:music/calm_haze",
+        "stream": true,
+        "volume": 0.6
+      },
+      {
+        "name": "terravasta:music/calm_heaven",
+        "stream": true,
+        "volume": 0.6
+      },
+      {
+        "name": "terravasta:music/calm_plains",
+        "stream": true,
+        "volume": 0.6
+      }
+    ]
+  },
+  "music.eerie": {
+    "sounds": [
+      {
+        "name": "terravasta:music/eerie_cavern1",
+        "stream": true,
+        "volume": 0.6
+      },
+      {
+        "name": "terravasta:music/eerie_cavern2",
+        "stream": true,
+        "volume": 0.6
+      },
+      {
+        "name": "terravasta:music/eerie_humidity",
+        "stream": true,
+        "volume": 0.6
+      },
+      {
+        "name": "terravasta:music/eerie_caves",
+        "stream": true,
+        "volume": 0.6
+      }
+    ]
+  }
+}
