@@ -35,6 +35,26 @@ final class Civ {
         }
     }
 
+    /** One farmstead: an axis-aligned rectangle (corner, size), its ground height and its look ({@link FarmPlan}). */
+    static final class Farm {
+        final int x0, z0, w, d, ground, seed, corner;
+        final boolean rowsX, spruce, redBarn;
+
+        Farm(final int x0, final int z0, final int w, final int d, final int ground, final int seed) {
+            this.x0 = x0;
+            this.z0 = z0;
+            this.w = w;
+            this.d = d;
+            this.ground = ground;
+            this.seed = seed;
+            final int h = hash(seed);
+            corner = h & 3;
+            rowsX = (h & 4) != 0;
+            spruce = (h & 8) != 0;
+            redBarn = (h & 48) != 0;
+        }
+    }
+
     /** A graded road: points every {@link #STEP} blocks with the road bed height at each. */
     static final class Road {
         final float[] x, z, y;
@@ -59,6 +79,14 @@ final class Civ {
     private final long[] keys;
     private final int[][] cells;
     private final int mask;
+    final Farm[] farms;
+    // farm index: 512-block cell key -> farm ids, open addressing
+    private final long[] fkeys;
+    private final int[][] fcells;
+    private final int fmask;
+    private static final int FGRID = 512;
+    /** Blocks over which a farm's level ground blends into the land around it. */
+    static final float FARM_BLEND = 24f;
 
     interface Heights {
         /** Terrain height at (x, z) without rivers, lakes, cities or roads. */
@@ -217,6 +245,155 @@ final class Civ {
                 slot = slot + 1 & mask;
             keys[slot] = k;
             cells[slot] = Arrays.copyOfRange(e.getValue(), 1, e.getValue()[0] + 1);
+        }
+
+        // ---- farms: farmsteads round every city and along the roads, on flat, farmable land away from rivers
+        final List<Farm> fl = new ArrayList<>();
+        final Column tc = new Column();
+        final float[] tmp = new float[4];
+        for (int ci = 0; ci < cities.length; ci++) {
+            final City c = cities[ci];
+            for (int t = 0; t < 16; t++) {
+                final double ang = TerrainModel.rnd(s, ci, 40 + t, 1) * Math.PI * 2;
+                final float dd = c.r * 1.3f + 150f + TerrainModel.rnd(s, ci, 40 + t, 2) * 3200f;
+                tryFarm(fl, net, heights, tc, tmp, c.x + (float) Math.cos(ang) * dd, c.z + (float) Math.sin(ang) * dd, 0f, 0f,
+                    sub(s, 5000 + ci * 64 + t));
+            }
+        }
+        for (int ri = 0; ri < roads.length; ri++) {
+            final Road r = roads[ri];
+            for (int i = 40; i + 41 < r.x.length; i += 60) {
+                if (TerrainModel.rnd(s, ri, i, 3) > 0.7f)
+                    continue;
+                float ex = r.x[i + 1] - r.x[i], ez = r.z[i + 1] - r.z[i];
+                final float l = (float) Math.hypot(ex, ez);
+                if (l <= 0f)
+                    continue;
+                final float side = TerrainModel.rnd(s, ri, i, 4) < 0.5f ? 1f : -1f;
+                tryFarm(fl, net, heights, tc, tmp, r.x[i], r.z[i], -ez / l * side, ex / l * side, sub(s, 7000 + ri * 4096 + i));
+            }
+        }
+        farms = fl.toArray(new Farm[0]);
+        final java.util.HashMap<Long, int[]> fidx = new java.util.HashMap<>();
+        for (int fi = 0; fi < farms.length; fi++) {
+            final Farm f = farms[fi];
+            final int b = (int) FARM_BLEND + 1;
+            for (int cz = Math.floorDiv(f.z0 - b, FGRID); cz <= Math.floorDiv(f.z0 + f.d + b, FGRID); cz++)
+                for (int cx = Math.floorDiv(f.x0 - b, FGRID); cx <= Math.floorDiv(f.x0 + f.w + b, FGRID); cx++) {
+                    final long k = cellKey(cx, cz);
+                    int[] a = fidx.get(k);
+                    if (a == null)
+                        fidx.put(k, a = new int[4]);
+                    else if (a[0] + 1 == a.length)
+                        fidx.put(k, a = Arrays.copyOf(a, a.length * 2));
+                    a[++a[0]] = fi;
+                }
+        }
+        final int fcap = fidx.isEmpty() ? 0 : Integer.highestOneBit(fidx.size() * 2) * 2;
+        fkeys = new long[fcap];
+        fcells = new int[fcap][];
+        fmask = fcap - 1;
+        for (final java.util.Map.Entry<Long, int[]> e : fidx.entrySet()) {
+            final long k = e.getKey();
+            int slot = (int) (k * 0x9E3779B97F4A7C15L >>> 32) & fmask;
+            while (fcells[slot] != null)
+                slot = slot + 1 & fmask;
+            fkeys[slot] = k;
+            fcells[slot] = Arrays.copyOfRange(e.getValue(), 1, e.getValue()[0] + 1);
+        }
+    }
+
+    private static final int MAX_FARMS = 2000;
+
+    /**
+     * Places a farm near (x, z), pushed out along (nx, nz) (a road's side) past its own size, if the ground there is
+     * level, farmable (not polar or desert), dry, clear of rivers' valleys, lakes, cities, roads and other farms.
+     */
+    private void tryFarm(final List<Farm> fl, final RiverNet net, final Heights heights, final Column tc, final float[] tmp, float x, float z,
+                         final float nx, final float nz, final int seed) {
+        if (fl.size() >= MAX_FARMS)
+            return;
+        final float r1 = (hash(sub(seed, 1)) >>> 8) * 0x1.0p-24f, r2 = (hash(sub(seed, 2)) >>> 8) * 0x1.0p-24f;
+        final int w = 120 + (int) (r1 * 110f), d = 96 + (int) (r2 * 80f);
+        final float half = (float) Math.hypot(w, d) * 0.5f;
+        if (nx != 0f || nz != 0f) {
+            final float off = half + 20f + 90f * ((hash(sub(seed, 3)) >>> 8) * 0x1.0p-24f);
+            x += nx * off;
+            z += nz * off;
+        }
+        final int x0 = Math.round(x - w * 0.5f), z0 = Math.round(z - d * 0.5f);
+        final int node = nearestNode(net, x, z);
+        if (!net.land[node] || net.zone[node] == Climate.POLAR || net.zone[node] == Climate.DRY)
+            return;
+        for (final City c : cities)
+            if (Math.hypot(c.x - x, c.z - z) < c.r * 1.25f + half + 60f)
+                return;
+        for (final Farm f : fl)
+            if (x0 < f.x0 + f.w + 60 && f.x0 < x0 + w + 60 && z0 < f.z0 + f.d + 60 && f.z0 < z0 + d + 60)
+                return;
+        if (road(Math.round(x), Math.round(z), half + 12f, tmp))
+            return;
+        // level ground: 5 x 5 samples within 10 blocks of each other; none touched by a river or a lake
+        float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE, sum = 0f;
+        for (int j = 0; j < 5; j++)
+            for (int i = 0; i < 5; i++) {
+                final int px = x0 + i * (w - 1) / 4, pz = z0 + j * (d - 1) / 4;
+                final float h = heights.at(px, pz);
+                lo = Math.min(lo, h);
+                hi = Math.max(hi, h);
+                sum += h;
+                if (hi - lo > 10f || lo < sea + 3f)
+                    return;
+                tc.height = h;
+                tc.elevation = h - sea;
+                tc.lakeLevel = Float.NaN;
+                tc.riverKind = 0;
+                tc.river = 0f;
+                net.apply(px, pz, tc);
+                if (Math.abs(tc.height - h) > 1.5f || tc.lakeLevel == tc.lakeLevel || tc.riverKind != 0)
+                    return;
+            }
+        fl.add(new Farm(x0, z0, w, d, Math.round(sum / 25f), seed));
+    }
+
+    /** The farm whose ground (with its blend margin) covers (x, z), or null. */
+    Farm farm(final int x, final int z) {
+        if (fcells.length == 0)
+            return null;
+        final long k = cellKey(Math.floorDiv(x, FGRID), Math.floorDiv(z, FGRID));
+        for (int slot = (int) (k * 0x9E3779B97F4A7C15L >>> 32) & fmask; fcells[slot] != null; slot = slot + 1 & fmask)
+            if (fkeys[slot] == k) {
+                for (final int fi : fcells[slot]) {
+                    final Farm f = farms[fi];
+                    if (x > f.x0 - FARM_BLEND && x < f.x0 + f.w + FARM_BLEND && z > f.z0 - FARM_BLEND && z < f.z0 + f.d + FARM_BLEND)
+                        return f;
+                }
+                return null;
+            }
+        return null;
+    }
+
+    /** True if a farm lies within {@code margin} blocks of (x, z). */
+    boolean farmNear(final int x, final int z, final float margin) {
+        for (final Farm f : farms)
+            if (x > f.x0 - margin && x < f.x0 + f.w + margin && z > f.z0 - margin && z < f.z0 + f.d + margin)
+                return true;
+        return false;
+    }
+
+    /** Marks city and farm ground in a coarse far column, without changing its height. */
+    void mark(final int x, final int z, final Column col) {
+        final City c = city(x, z);
+        final float cd = c == null ? Float.MAX_VALUE : (float) Math.hypot(x - c.x, z - c.z);
+        if (c != null && cd < c.r * 0.9f) {
+            col.city = 1;
+            col.cityT = cd / c.r;
+        }
+        final Farm f = farm(x, z);
+        if (f != null) {
+            final int k = FarmPlan.kind(f, x, z);
+            if (k >= 0)
+                col.farm = 1 + k;
         }
     }
 
@@ -434,8 +611,20 @@ final class Civ {
             final float w = 1f - smoothstep(0.88f * c.r, 1.2f * c.r, d);
             col.height = lerp(col.height, c.ground, w);
             col.elevation = col.height - sea;
-            if (d < c.r * 0.9f)
+            if (d < c.r * 0.9f) {
                 col.city = 1;
+                col.cityT = d / c.r;
+            }
+        }
+        final Farm f = farm(x, z);
+        if (f != null) {
+            final float ox = Math.max(Math.max(f.x0 - x, x - (f.x0 + f.w - 1)), 0), oz = Math.max(Math.max(f.z0 - z, z - (f.z0 + f.d - 1)), 0);
+            final float out = (float) Math.sqrt(ox * ox + oz * oz);
+            final float w = 1f - smoothstep(0f, FARM_BLEND, out);
+            col.height = lerp(col.height, f.ground, w);
+            col.elevation = col.height - sea;
+            if (out == 0f)
+                col.farm = 1 + FarmPlan.kind(f, x, z);
         }
         if (road(x, z, ROAD_HALF + 40f, tmp)) {
             final float d = tmp[0], y = tmp[1];

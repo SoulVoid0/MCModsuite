@@ -61,7 +61,96 @@ final class PlanetTerrain {
             final Civ civ = civ(out.continentId);
             civ.apply(x, z, out, t.road);
             net.apply(x, z, out);
+        } else if (t.coarse && out.continentId >= 0 && out.continentId < civs.length && civs[out.continentId] != null)
+            civs[out.continentId].mark(x, z, out); // far terrain: grey cities and field colours where they are already known
+    }
+
+    // ------------------------------------------------------------------ far-terrain stand-ins for cities and farms
+
+    private final java.util.Map<Civ.City, float[]> cityBoxes = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The buildings of cities and farms in a block area as boxes for the far terrain, those at least {@code minHeight}
+     * tall. Builds the networks of the continents it touches. Stops when the sink returns false.
+     */
+    void farBuildings(final int minX, final int minZ, final int maxX, final int maxZ, final float minHeight, final TerrainModel.BuildingSink sink) {
+        final Continents cs = planet.continents;
+        for (int i = 0; i < cs.count; i++) {
+            final float qx = clamp(cs.cx[i], minX, maxX), qz = clamp(cs.cz[i], minZ, maxZ);
+            if (Math.hypot(qx - cs.cx[i], qz - cs.cz[i]) > cs.bound[i] + 4096f)
+                continue;
+            final Civ civ = civ(i);
+            for (final Civ.City c : civ.cities) {
+                final float e = c.r * 1.2f;
+                if (c.x + e < minX || c.x - e > maxX || c.z + e < minZ || c.z - e > maxZ)
+                    continue;
+                final float[] b = cityBoxes.computeIfAbsent(c, PlanetTerrain::cityBoxes);
+                for (int k = 0; k < b.length; k += 7)
+                    if (b[k + 3] >= minHeight && b[k] >= minX && b[k] < maxX && b[k + 1] >= minZ && b[k + 1] < maxZ
+                        && !sink.building((int) b[k], (int) b[k + 1], b[k + 2], b[k + 3], (int) b[k + 4], (int) b[k + 5], (int) b[k + 6]))
+                        return;
+            }
+            if (minHeight <= 14f)
+                for (final Civ.Farm f : civ.farms)
+                    if (f.x0 + f.w > minX && f.x0 < maxX && f.z0 + f.d > minZ && f.z0 < maxZ)
+                        FarmPlan.buildings(f, sink);
         }
+    }
+
+    /** One box per standing building of a city: x, z, half width, height, wall colour, roof colour, shape. */
+    private static float[] cityBoxes(final Civ.City c) {
+        final CityPlan.Spot o = new CityPlan.Spot();
+        final java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+        final java.util.ArrayList<float[]> list = new java.util.ArrayList<>();
+        final int e = (int) Math.ceil(c.r);
+        for (int v = -e; v <= e; v += 4)
+            for (int u = -e; u <= e; u += 4) {
+                final int x = Math.round(c.x + u * c.cos - v * c.sin), z = Math.round(c.z + u * c.sin + v * c.cos);
+                CityPlan.spot(c, x, z, o);
+                if (o.kind != 4 || !seen.add(o.seed))
+                    continue;
+                // the footprint's centre, from this column's place in it
+                final float cu = u - o.fa + o.fw * 0.5f, cv = v - o.fb + o.fd * 0.5f;
+                final float h = o.collapsed ? 3f + 0.1f * o.h : o.cut ? 0.8f * o.h : o.h;
+                final int wall = o.district == CityPlan.TOWERS ? mix(rgb(o.frame), rgb(o.glass)) : rgb(o.wall);
+                final int shape = o.district == CityPlan.HOUSES && !o.collapsed ? 0 : 1;
+                list.add(new float[] {c.x + cu * c.cos - cv * c.sin, c.z + cu * c.sin + cv * c.cos, (o.fw + o.fd) * 0.25f, h, wall,
+                    o.district == CityPlan.HOUSES ? rgb(o.roof) : darker(wall), shape});
+            }
+        final float[] out = new float[list.size() * 7];
+        for (int i = 0; i < list.size(); i++)
+            System.arraycopy(list.get(i), 0, out, i * 7, 7);
+        return out;
+    }
+
+    private static int rgb(final int mat) {
+        return switch (Mat.id(mat)) {
+            case Mat.LIGHT_GRAY_CONCRETE -> 0x9A9A94;
+            case Mat.WHITE_CONCRETE -> 0xCFD5D6;
+            case Mat.GRAY_CONCRETE -> 0x36393D;
+            case Mat.POLISHED_ANDESITE -> 0x84868A;
+            case Mat.BRICKS, Mat.BRICK_STAIRS -> 0x966153;
+            case Mat.TERRACOTTA -> 0x985E43;
+            case Mat.WHITE_TERRACOTTA -> 0xD1B2A1;
+            case Mat.LIGHT_GRAY_TERRACOTTA -> 0x876A61;
+            case Mat.CYAN_TERRACOTTA -> 0x575B5B;
+            case Mat.OAK -> 0xA2834F;
+            case Mat.SPRUCE, Mat.SPRUCE_STAIRS -> 0x735531;
+            case Mat.DARK_OAK, Mat.DARK_OAK_STAIRS -> 0x42301A;
+            case Mat.GLASS_CYAN -> 0x4C7F99;
+            case Mat.GLASS_GRAY -> 0x4C4C4C;
+            case Mat.GLASS_BLACK -> 0x191919;
+            case Mat.GLASS -> 0xB8D4DA;
+            default -> 0x7A7A7A;
+        };
+    }
+
+    private static int mix(final int a, final int b) {
+        return ((a >> 1) & 0x7F7F7F) + ((b >> 1) & 0x7F7F7F);
+    }
+
+    private static int darker(final int a) {
+        return ((a >> 1) & 0x7F7F7F) + ((a >> 2) & 0x3F3F3F);
     }
 
     // ------------------------------------------------------------------ abandoned cities and roads, per continent
@@ -76,7 +165,7 @@ final class PlanetTerrain {
             for (int dx = 0; dx < 16; dx++) {
                 final int x = x0 + dx, z = z0 + dz;
                 final Column col = model.column(x, z);
-                if (col.continentId < 0 || col.city == 0 && col.road <= 0f)
+                if (col.continentId < 0 || col.city == 0 && col.road <= 0f && col.farm == 0)
                     continue;
                 final Civ civ = civ(col.continentId);
                 final boolean wet = col.riverKind != 0 || col.lakeLevel == col.lakeLevel || col.height < sea;
@@ -84,6 +173,12 @@ final class PlanetTerrain {
                     final Civ.City c = civ.city(x, z);
                     if (c != null && !wet && Math.abs(col.height - c.ground) < 0.6f)
                         CityPlan.build(c, x, z, sp[0], sp[1], sink);
+                    continue;
+                }
+                if (col.farm != 0) {
+                    final Civ.Farm f = civ.farm(x, z);
+                    if (f != null && !wet && Math.abs(col.height - f.ground) < 0.6f)
+                        FarmPlan.build(f, x, z, sink);
                     continue;
                 }
                 if (!civ.road(x, z, Civ.ROAD_HALF + 1f, rd))
@@ -137,10 +232,11 @@ final class PlanetTerrain {
         final int ci = planet.continents.nearest(x, z);
         if (ci < 0)
             return false;
-        for (final Civ.City c : civ(ci).cities)
+        final Civ civ = civ(ci);
+        for (final Civ.City c : civ.cities)
             if (Math.hypot(x - c.x, z - c.z) < c.r * 1.25f + margin)
                 return true;
-        return false;
+        return civ.farmNear(x, z, margin + Civ.FARM_BLEND);
     }
 
     /** Sets this thread's coarse mode (see {@link Tmp#coarse}). */
@@ -200,7 +296,7 @@ final class PlanetTerrain {
             n = nets[continent];
             if (n == null) {
                 final Continents cs = planet.continents;
-                n = new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], planet.riverCell, this::sampleNode);
+                n = new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], planet.riverCell, this::sampleNode, this::terrainHeight);
                 nets[continent] = n;
             }
         }

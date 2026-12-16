@@ -169,6 +169,9 @@ void main() {
             col = mix(col, snowC, snowy);
         }
     }
+    // built ground (ruined cities, roads, farm fields; flagged by FarSample): its own colour, not the biome's
+    if (uPass == 0 && hd.a > 0.5 && !water)
+        col = cdata.rgb;
     col *= vary;
 
     vec3 p;

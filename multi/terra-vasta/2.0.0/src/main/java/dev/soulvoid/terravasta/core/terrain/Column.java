@@ -37,6 +37,10 @@ public final class Column {
     /** Shape 3: inside an abandoned city's built area (1) or on a road bed (road 0..1). */
     public int city;
     public float road;
+    /** Shape 3: in a city, distance from its centre over its radius (0 downtown .. 0.9 at the edge). */
+    public float cityT;
+    /** Shape 3: on a farmstead, 1 + what this part of it is ({@code FarmPlan} kinds), 0 off farms. */
+    public int farm;
 
     // Vanilla multi-noise climate parameters (same ranges as vanilla), so any mod's biomes keep working.
     public float temperature, humidity, continentalness, erosion, weirdness;

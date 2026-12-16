@@ -49,15 +49,25 @@ public final class FarSample {
                 final Column col = m.farColumn(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell);
                 final boolean lake = col.lakeLevel > col.height; // NaN: no lake or river water
                 h[t] = col.height;
+                // beyond the rings that draw building boxes (cells of 128+ blocks), a city rises as a grey skyline:
+                // towers downtown, apartment blocks round them, low houses at the edge
+                if (col.city != 0 && cell >= 128)
+                    h[t] += skyline(col.cityT);
                 h[t + 1] = lake ? col.lakeLevel : sea;
                 h[t + 2] = col.rock + Math.min(col.rockWeight, 0.99f);
-                h[t + 3] = 0f;
+                // 1: built ground (city, road, farm): the far shader keeps this texel's own colour over the biome's
+                h[t + 3] = col.city != 0 || col.road > 0f || col.farm != 0 ? 1f : 0f;
                 color(col, lake, rgb);
                 c[t] = (byte) Math.round(clamp01(rgb[0]) * 255f);
                 c[t + 1] = (byte) Math.round(clamp01(rgb[1]) * 255f);
                 c[t + 2] = (byte) Math.round(clamp01(rgb[2]) * 255f);
                 c[t + 3] = (byte) Math.round(clamp01(col.temperature * 0.5f + 0.5f) * 255f);
             }
+    }
+
+    /** Mean height of a city's buildings over a far cell at {@code t} (distance from the centre over the radius). */
+    static float skyline(final float t) {
+        return 4f + 14f * ss(0.68f, 0.55f, t) + (30f + 70f * Math.max(0f, 1f - t / 0.3f)) * ss(0.36f, 0.26f, t);
     }
 
     /** ringgen.fsh tv_biomeColor, plus the grey of ruined cities and roads. */
@@ -120,6 +130,13 @@ public final class FarSample {
             r = lerp(r, 0.30f, 0.7f);
             g = lerp(g, 0.30f, 0.7f);
             b = lerp(b, 0.31f, 0.7f);
+        } else if (c.farm != 0) {
+            // farms: strips of ripe wheat, green crops, pasture and bare yards
+            final float[] f = new float[3];
+            FarmPlan.color(c.farm - 1, f);
+            r = lerp(r, f[0], 0.85f);
+            g = lerp(g, f[1], 0.85f);
+            b = lerp(b, f[2], 0.85f);
         }
         set(o, r, g, b);
     }

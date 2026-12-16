@@ -191,4 +191,109 @@ class CityTest {
             default -> 0x7f7f7f;
         };
     }
+
+    /** Farmsteads round the cities and along the roads: level ground, fields of farmland, water and crops, a yard. */
+    @Test
+    void farms() {
+        final TerrainSettings vast = new TerrainSettings(63, -4096, 28672, 786432, 3000f, 12000f, 1f, -0.15f, true, 8, 3, 8_380_000);
+        final TerrainModel m = TerrainModel.get(-56418855333556571L, vast);
+        final PlanetTerrain pt = m.planetTerrain();
+        final int cont = m.column(1748639, -3506172).continentId;
+        final Civ civ = pt.civ(cont);
+        System.out.printf("farms: %d on continent %d with %d cities%n", civ.farms.length, cont, civ.cities.length);
+        assertTrue(civ.farms.length >= civ.cities.length * 3, "several farms per city");
+        int level = 0, checked = 0;
+        final int[] mats = new int[Mat.IDS.length];
+        for (int k = 0; k < civ.farms.length; k += Math.max(1, civ.farms.length / 12)) {
+            final Civ.Farm f = civ.farms[k];
+            checked++;
+            final Column c = m.column(f.x0 + f.w / 2, f.z0 + f.d / 2);
+            if (Math.abs(c.height - f.ground) < 0.6f && c.farm != 0)
+                level++;
+            else
+                System.out.printf("  farm %d at %d,%d: height %.1f ground %d farm %d river %.2f lake %.1f%n", k, f.x0, f.z0, c.height, f.ground, c.farm, c.river, c.lakeLevel);
+            for (int cz = f.z0 >> 4; cz <= (f.z0 + f.d) >> 4; cz++)
+                for (int cx = f.x0 >> 4; cx <= (f.x0 + f.w) >> 4; cx++)
+                    m.ruins(cx << 4, cz << 4, (x, y, z, code) -> mats[Mat.id(code)]++);
+        }
+        final Civ.Farm f0 = civ.farms[0];
+        if (Boolean.getBoolean("tv.maps"))
+            for (int fk = 0; fk < 3; fk++) {
+                final Civ.Farm f = civ.farms[fk * 37];
+                final int W = f.w + 20, D = f.d + 20, X0 = f.x0 - 10, Z0 = f.z0 - 10;
+                final int[] top = new int[W * D], tid = new int[W * D];
+                java.util.Arrays.fill(top, Integer.MIN_VALUE);
+                for (int cz = Z0 >> 4; cz <= (Z0 + D) >> 4; cz++)
+                    for (int cx = X0 >> 4; cx <= (X0 + W) >> 4; cx++)
+                        m.ruins(cx << 4, cz << 4, (x, y, z, code) -> {
+                            final int i = x - X0, j = z - Z0;
+                            if (i >= 0 && j >= 0 && i < W && j < D && y >= top[j * W + i] && Mat.id(code) != Mat.AIR) {
+                                top[j * W + i] = y;
+                                tid[j * W + i] = Mat.id(code);
+                            }
+                        });
+                final java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(W * 4, D * 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                for (int j = 0; j < D; j++)
+                    for (int i = 0; i < W; i++) {
+                        final int id = tid[j * W + i];
+                        final int col = top[j * W + i] == Integer.MIN_VALUE ? 0x5C8A3A : switch (id) {
+                            case Mat.FARMLAND -> 0x5A3A22; case Mat.WATER -> 0x3060C0; case Mat.WHEAT -> 0xD8C050; case Mat.CARROTS -> 0xE08030;
+                            case Mat.POTATOES -> 0x90B040; case Mat.BEETROOTS -> 0xA03040; case Mat.HAY -> 0xC8A830; case Mat.OAK_FENCE, Mat.SPRUCE_FENCE -> 0x6A4A2A;
+                            case Mat.DIRT_PATH, Mat.COARSE_DIRT, Mat.GRAVEL -> 0x9A8060; case Mat.SHORT_GRASS, Mat.FERN -> 0x6AA040; case Mat.PUMPKIN -> 0xE07010;
+                            case Mat.DARK_OAK_STAIRS, Mat.DARK_OAK_SLAB, Mat.SPRUCE_STAIRS, Mat.SPRUCE_SLAB -> 0x3A2818;
+                            case Mat.STONE_BRICKS, Mat.CRACKED, Mat.MOSSY, Mat.COBBLE -> 0x8A8A8A; default -> 0xC0A080;
+                        };
+                        for (int b = 0; b < 16; b++)
+                            img.setRGB(i * 4 + (b & 3), j * 4 + (b >> 2), col);
+                    }
+                try {
+                    new java.io.File("build/planet-maps").mkdirs();
+                    javax.imageio.ImageIO.write(img, "png", new java.io.File("build/planet-maps/farm-" + fk + ".png"));
+                } catch (final java.io.IOException ex) {
+                    throw new RuntimeException(ex);
+                }
+            }
+        System.out.printf("  first farm at %d,%d size %dx%d ground %d; level centres %d/%d%n", f0.x0, f0.z0, f0.w, f0.d, f0.ground, level, checked);
+        System.out.printf("  blocks: farmland %d water %d wheat %d carrots %d potatoes %d beetroot %d hay %d fence %d barn %d%n", mats[Mat.FARMLAND],
+            mats[Mat.WATER], mats[Mat.WHEAT], mats[Mat.CARROTS], mats[Mat.POTATOES], mats[Mat.BEETROOTS], mats[Mat.HAY],
+            mats[Mat.OAK_FENCE] + mats[Mat.SPRUCE_FENCE], mats[Mat.RED_TERRACOTTA] + mats[Mat.STRIPPED_SPRUCE_LOG]);
+        assertTrue(level >= checked * 0.9, "farm ground is level");
+        assertTrue(mats[Mat.FARMLAND] > 1000 && mats[Mat.WATER] > 100 && mats[Mat.HAY] > 10, "fields, channels and hay are built");
+        assertTrue(mats[Mat.STRIPPED_SPRUCE_LOG] > 50, "barns are built");
+        final int[] n = {0};
+        m.farBuildings(f0.x0 - 100, f0.z0 - 100, f0.x0 + 400, f0.z0 + 400, 0f, (x, z, hw, h, w, r, s) -> ++n[0] > 0);
+        assertTrue(n[0] >= 3, "farm buildings show in the far terrain");
+        final float[] c = m.nearestCity(1748639, -3506172);
+        final int[] cb = {0, 0};
+        m.farBuildings((int) c[0] - 1500, (int) c[1] - 1500, (int) c[0] + 1500, (int) c[1] + 1500, 0f, (x, z, hw, h, w, r, s) -> {
+            cb[0]++;
+            if (h >= 40f)
+                cb[1]++;
+            return true;
+        });
+        System.out.printf("  city far boxes: %d, %d of them 40+ tall%n", cb[0], cb[1]);
+        assertTrue(cb[0] > 200 && cb[1] > 5, "city buildings show in the far terrain");
+    }
+
+    /** Far rings past the building boxes: city texels are flagged as built ground and rise as a skyline. */
+    @Test
+    void farCitySkyline() {
+        final TerrainSettings vast = new TerrainSettings(63, -4096, 28672, 786432, 3000f, 12000f, 1f, -0.15f, true, 8, 3, 8_380_000);
+        final TerrainModel m = TerrainModel.get(-56418855333556571L, vast);
+        final float[] c = m.nearestCity(1748639, -3506172);
+        for (final int cell : new int[] {64, 128, 256, 1024}) {
+            final int tex = 64;
+            final FarSample fs = new FarSample((int) c[0] - tex / 2 * cell, (int) c[1] - tex / 2 * cell, cell, tex);
+            fs.fill(m, null, 0, tex);
+            int built = 0;
+            float top = 0f;
+            for (int t = 0; t < tex * tex; t++)
+                if (fs.h[t * 4 + 3] > 0.5f) {
+                    built++;
+                    top = Math.max(top, fs.h[t * 4] - c[2]);
+                }
+            System.out.printf("far cell %d: %d built texels, skyline up to %.0f above the city ground%n", cell, built, top);
+            assertTrue(built > 0, "city flagged at cell " + cell);
+        }
+    }
 }
