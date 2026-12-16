@@ -1,0 +1,144 @@
+package dev.soulvoid.terravasta.core.terrain;
+
+/**
+ * One far-terrain ring texture computed on the CPU from the terrain model, for planet worlds (shape 3) whose plates,
+ * river networks and cities have no GLSL mirror. Writes the same texels ringgen.fsh writes: per cell the height, the
+ * water surface, rock kind + weight, and an RGB colour with the temperature in alpha.
+ */
+public final class FarSample {
+
+    public final int ox, oz, cell, tex;
+    /** height, water, rock, 0 per texel. */
+    public final float[] h;
+    /** r, g, b, temperature per texel. */
+    public final byte[] c;
+
+    public FarSample(final int ox, final int oz, final int cell, final int tex) {
+        this.ox = ox;
+        this.oz = oz;
+        this.cell = cell;
+        this.tex = tex;
+        h = new float[tex * tex * 4];
+        c = new byte[tex * tex * 4];
+    }
+
+    /** Whether row {@code j} can be copied from {@code prev} (same grid, shifted by whole cells). */
+    public static boolean reusable(final FarSample prev, final int ox, final int oz, final int cell, final int tex) {
+        return prev != null && prev.cell == cell && prev.tex == tex && Math.floorMod(ox - prev.ox, cell) == 0
+            && Math.floorMod(oz - prev.oz, cell) == 0;
+    }
+
+    /** Fills rows {@code j0} (inclusive) to {@code j1} (exclusive), reusing texels of {@code prev} where it overlaps. */
+    public void fill(final TerrainModel m, final FarSample prev, final int j0, final int j1) {
+        final boolean reuse = reusable(prev, ox, oz, cell, tex);
+        final int di = reuse ? (ox - prev.ox) / cell : 0, dj = reuse ? (oz - prev.oz) / cell : 0;
+        final int sea = m.settings.seaLevel();
+        final float[] rgb = new float[3];
+        for (int j = j0; j < j1; j++)
+            for (int i = 0; i < tex; i++) {
+                final int t = (j * tex + i) * 4;
+                if (reuse) {
+                    final int pi = i + di, pj = j + dj;
+                    if (pi >= 0 && pj >= 0 && pi < tex && pj < tex) {
+                        final int s = (pj * tex + pi) * 4;
+                        System.arraycopy(prev.h, s, h, t, 4);
+                        System.arraycopy(prev.c, s, c, t, 4);
+                        continue;
+                    }
+                }
+                final Column col = m.column(ox + i * cell + cell / 2, oz + j * cell + cell / 2);
+                final boolean lake = col.lakeLevel > col.height; // NaN: no lake or river water
+                h[t] = col.height;
+                h[t + 1] = lake ? col.lakeLevel : sea;
+                h[t + 2] = col.rock + Math.min(col.rockWeight, 0.99f);
+                h[t + 3] = 0f;
+                color(col, lake, rgb);
+                c[t] = (byte) Math.round(clamp01(rgb[0]) * 255f);
+                c[t + 1] = (byte) Math.round(clamp01(rgb[1]) * 255f);
+                c[t + 2] = (byte) Math.round(clamp01(rgb[2]) * 255f);
+                c[t + 3] = (byte) Math.round(clamp01(col.temperature * 0.5f + 0.5f) * 255f);
+            }
+    }
+
+    /** ringgen.fsh tv_biomeColor, plus the grey of ruined cities and roads. */
+    static void color(final Column c, final boolean lake, final float[] o) {
+        final float T = c.temperature, H = c.humidity;
+        if (lake) {
+            set(o, 0.14f, 0.34f, 0.50f);
+            return;
+        }
+        if (c.elevation < 0f) {
+            if (c.river > 0.3f) {
+                set(o, 0.16f, 0.36f, 0.52f);
+                return;
+            }
+            final float d = ss(5f, 400f, -c.elevation);
+            final float sr = T > 0.3f ? 0.10f : 0.12f, sg = T > 0.3f ? 0.52f : 0.40f, sb = T > 0.3f ? 0.58f : 0.55f;
+            set(o, lerp(sr, 0.02f, d), lerp(sg, 0.07f, d), lerp(sb, 0.20f, d));
+            return;
+        }
+        float r, g, b, k;
+        // plains to forest by humidity
+        k = ss(-0.05f, 0.25f, H);
+        r = lerp(0.42f, 0.20f, k);
+        g = lerp(0.60f, 0.40f, k);
+        b = lerp(0.26f, 0.15f, k);
+        // savanna to jungle when warm
+        final float kj = ss(0.1f, 0.4f, H), kw = ss(0.15f, 0.35f, T);
+        r = lerp(r, lerp(0.64f, 0.12f, kj), kw);
+        g = lerp(g, lerp(0.62f, 0.40f, kj), kw);
+        b = lerp(b, lerp(0.33f, 0.08f, kj), kw);
+        // desert / badlands when hot and dry
+        final float kb = ss(0.55f, 0.8f, -H) * ss(80f, 200f, c.elevation);
+        final float dr = lerp(0.86f, 0.74f, kb), dg = lerp(0.79f, 0.43f, kb), db = lerp(0.56f, 0.24f, kb);
+        k = ss(0.45f, 0.65f, T) * ss(0f, 0.2f, -H);
+        r = lerp(r, dr, k);
+        g = lerp(g, dg, k);
+        b = lerp(b, db, k);
+        // taiga, then snow
+        k = ss(-0.1f, -0.3f, T);
+        r = lerp(r, 0.20f, k);
+        g = lerp(g, 0.34f, k);
+        b = lerp(b, 0.26f, k);
+        k = ss(-0.38f, -0.5f, T);
+        r = lerp(r, 0.93f, k);
+        g = lerp(g, 0.95f, k);
+        b = lerp(b, 0.98f, k);
+        // beaches
+        k = (1f - ss(2f, 5f, c.elevation)) * (1f - ss(0.02f, 0.08f, c.continent));
+        r = lerp(r, 0.86f * 0.95f, k);
+        g = lerp(g, 0.79f * 0.95f, k);
+        b = lerp(b, 0.56f * 0.95f, k);
+        // ruins: weathered concrete under the cities, dark asphalt on the roads
+        if (c.city != 0) {
+            r = lerp(r, 0.47f, 0.8f);
+            g = lerp(g, 0.48f, 0.8f);
+            b = lerp(b, 0.48f, 0.8f);
+        } else if (c.road > 0f) {
+            r = lerp(r, 0.30f, 0.7f);
+            g = lerp(g, 0.30f, 0.7f);
+            b = lerp(b, 0.31f, 0.7f);
+        }
+        set(o, r, g, b);
+    }
+
+    /** GLSL smoothstep, including reversed edges. */
+    static float ss(final float e0, final float e1, final float x) {
+        final float t = clamp01((x - e0) / (e1 - e0));
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float lerp(final float a, final float b, final float t) {
+        return a + (b - a) * t;
+    }
+
+    private static float clamp01(final float v) {
+        return v < 0f ? 0f : v > 1f ? 1f : v;
+    }
+
+    private static void set(final float[] o, final float r, final float g, final float b) {
+        o[0] = r;
+        o[1] = g;
+        o[2] = b;
+    }
+}

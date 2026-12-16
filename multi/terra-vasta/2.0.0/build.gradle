@@ -1,0 +1,66 @@
+// Terra Vasta 2.0: one target, NeoForge for Minecraft 1.21.1. (1.x built 40+ version/loader targets through a
+// //#if preprocessor; 2.0 dropped that for plain sources.)
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev'
+}
+
+group = 'dev.soulvoid'
+version = mod_version
+base.archivesName = "terra-vasta-neoforge-${minecraft_version}"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.compilerArgs += ['-Xmaxerrs', '5000'] }
+
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+configurations { gametestCompileOnly.extendsFrom compileOnly }
+
+repositories { mavenCentral() }
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging { events 'failed'; showStandardStreams = true }
+    maxHeapSize = '4g'
+    systemProperties System.getProperties().findAll { it.key.toString().startsWith('tv.') }
+    outputs.upToDateWhen { false }
+}
+
+neoForge {
+    version = neoforge_version
+    parchment {
+        minecraftVersion = parchment_minecraft
+        mappingsVersion = parchment_version
+    }
+    runs {
+        client { client(); gameDirectory = file('run') }
+        server { server(); gameDirectory = file('run-server'); programArgument '--nogui' }
+        autoTest {
+            client()
+            gameDirectory = file('run-autotest')
+            sourceSet = sourceSets.gametest
+            systemProperty 'terravasta.autotest', 'true'
+            jvmArgument '-Xmx6G'
+            if (System.getenv('TV_JFR')) jvmArgument "-XX:StartFlightRecording=filename=${System.getenv('TV_JFR')},settings=profile"
+        }
+    }
+    mods {
+        terravasta {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gametest
+        }
+    }
+}
+
+tasks.named('processResources', ProcessResources) {
+    def props = [mod_version: mod_version, mc_range: mc_range, loader_range: loader_range]
+    inputs.properties(props)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(props) }
+}

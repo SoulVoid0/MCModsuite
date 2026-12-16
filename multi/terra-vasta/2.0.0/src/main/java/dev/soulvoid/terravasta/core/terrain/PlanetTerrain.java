@@ -1,0 +1,326 @@
+package dev.soulvoid.terravasta.core.terrain;
+
+import static dev.soulvoid.terravasta.core.noise.Noise.*;
+
+import dev.soulvoid.terravasta.core.noise.Noise;
+import dev.soulvoid.terravasta.core.planet.Climate;
+import dev.soulvoid.terravasta.core.planet.Continents;
+import dev.soulvoid.terravasta.core.planet.Faults;
+import dev.soulvoid.terravasta.core.planet.Planet;
+import dev.soulvoid.terravasta.core.planet.Plates;
+
+/**
+ * World shape 3 (Terra Vasta 2.0): a planet. Continents from {@link Continents} (at most 20, with peninsulas and
+ * offshore islands), relief built by the plate boundaries ({@link Faults}), old worn highlands inside the continents,
+ * hotspot volcanoes and archipelagos at sea, and the climate zones of {@link Climate}. Lakes come from
+ * {@link TerrainModel} as in shape 2.
+ */
+final class PlanetTerrain {
+
+    private final TerrainModel model;
+    private final int s;
+    final Planet planet;
+    private final Faults faults;
+
+    private static final class Tmp {
+        final Plates.Hit hit = new Plates.Hit();
+        final Faults.Out fo = new Faults.Out();
+        final Climate.Out co = new Climate.Out();
+        final float[] shadow = new float[3];
+        final float[] road = new float[4];
+        final int[] which = new int[1];
+    }
+
+    private final ThreadLocal<Tmp> tmps = ThreadLocal.withInitial(Tmp::new);
+
+    PlanetTerrain(final TerrainModel model) {
+        this.model = model;
+        this.s = model.s;
+        this.planet = Planet.get(model.s);
+        final TerrainSettings ts = model.settings;
+        this.faults = new Faults(model.s, ts.mountainHeight(), ts.oceanDepth(), ts.mountainScale());
+        this.nets = new RiverNet[planet.continents.count];
+        this.netLocks = new Object[nets.length];
+        this.civs = new Civ[nets.length];
+        for (int i = 0; i < nets.length; i++)
+            netLocks[i] = new Object();
+    }
+
+    /**
+     * The column without lakes: writes height (not clamped), elevation, continent, mountain, ridge, river, rock, fault
+     * and continent id, and the scratch values the climate needs.
+     */
+    void base(final int x, final int z, final Column out, final Noise.Sample tmp, final TerrainModel.Scratch sc) {
+        terrain(x, z, out, tmp, sc);
+        out.riverKind = 0;
+        final RiverNet net = net(out.continentId);
+        if (net != null) {
+            final Civ civ = civ(out.continentId);
+            civ.apply(x, z, out, tmps.get().road);
+            net.apply(x, z, out);
+        }
+    }
+
+    // ------------------------------------------------------------------ abandoned cities and roads, per continent
+
+    private final ThreadLocal<CityPlan.Spot[]> spots = ThreadLocal.withInitial(() -> new CityPlan.Spot[] {new CityPlan.Spot(), new CityPlan.Spot()});
+
+    void ruins(final int x0, final int z0, final Mat.Sink sink) {
+        final CityPlan.Spot[] sp = spots.get();
+        final float[] rd = new float[4];
+        final int sea = model.settings.seaLevel();
+        for (int dz = 0; dz < 16; dz++)
+            for (int dx = 0; dx < 16; dx++) {
+                final int x = x0 + dx, z = z0 + dz;
+                final Column col = model.column(x, z);
+                if (col.continentId < 0 || col.city == 0 && col.road <= 0f)
+                    continue;
+                final Civ civ = civ(col.continentId);
+                final boolean wet = col.riverKind != 0 || col.lakeLevel == col.lakeLevel || col.height < sea;
+                if (col.city != 0) {
+                    final Civ.City c = civ.city(x, z);
+                    if (c != null && !wet && Math.abs(col.height - c.ground) < 0.6f)
+                        CityPlan.build(c, x, z, sp[0], sp[1], sink);
+                    continue;
+                }
+                if (!civ.road(x, z, Civ.ROAD_HALF + 1f, rd))
+                    continue;
+                final int s = this.s;
+                if (wet) {
+                    // a bridge deck over the water at the road's grade; some spans have fallen
+                    final int y = Math.round(rd[1]) - 1;
+                    if (fbm(sub(s, 90), x, 0f, z, 0f, 48, 2, 0.5f) > 0.45f)
+                        continue;
+                    final boolean edge = rd[0] > Civ.ROAD_HALF - 0.6f;
+                    sink.set(x, y, z, Mat.STONE_BRICKS);
+                    if (edge)
+                        sink.set(x, y + 1, z, Mat.STONE_BRICK_WALL);
+                    // piers every 24 blocks along the road
+                    if (Math.floorMod(x * 7 + z * 13, 24) == 0)
+                        for (int py = y - 1; py > col.height - 3 && py > y - 60; py--)
+                            sink.set(x, py, z, Mat.STONE_BRICKS);
+                    continue;
+                }
+                final int y = (int) Math.ceil(col.height) - 1;
+                final float g = fbm(sub(s, 91), x, 0f, z, 0f, 48, 3, 0.5f), n = (Noise.hash3(s, x, 92, z) >>> 8) * 0x1.0p-24f;
+                final int m = g > 0.35f ? (n < 0.5f ? Mat.GRASS : Mat.COARSE_DIRT) : n < 0.45f ? Mat.GRAVEL : n < 0.8f ? Mat.COBBLE : n < 0.9f ? Mat.MOSSY_COBBLE : Mat.ANDESITE;
+                sink.set(x, y, z, m);
+                if (m == Mat.GRASS && n < 0.25f)
+                    sink.set(x, y + 1, z, Mat.SHORT_GRASS);
+            }
+    }
+
+    private final Civ[] civs;
+
+    Civ civ(final int continent) {
+        Civ c = civs[continent];
+        if (c != null)
+            return c;
+        final RiverNet net = net(continent);
+        synchronized (netLocks[continent]) {
+            c = civs[continent];
+            if (c == null) {
+                c = new Civ(s, model.settings.seaLevel(), continent, net, this::terrainHeight);
+                civs[continent] = c;
+            }
+        }
+        return c;
+    }
+
+    /** True if a city lies within {@code margin} blocks of (x, z) (keeps lakes out of cities). */
+    boolean nearCity(final int x, final int z, final float margin) {
+        final int ci = planet.continents.nearest(x, z);
+        if (ci < 0)
+            return false;
+        for (final Civ.City c : civ(ci).cities)
+            if (Math.hypot(x - c.x, z - c.z) < c.r * 1.25f + margin)
+                return true;
+        return false;
+    }
+
+    private float terrainHeight(final int x, final int z) {
+        final Column c = new Column();
+        terrain(x, z, c, new Noise.Sample(), new TerrainModel.Scratch());
+        return c.height;
+    }
+
+    // ------------------------------------------------------------------ river networks, one per continent, built on first use
+
+    private final RiverNet[] nets;
+    private final Object[] netLocks;
+
+    RiverNet net(final int continent) {
+        if (continent < 0 || continent >= nets.length)
+            return null;
+        RiverNet n = nets[continent];
+        if (n != null)
+            return n;
+        synchronized (netLocks[continent]) {
+            n = nets[continent];
+            if (n == null) {
+                final Continents cs = planet.continents;
+                n = new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], this::sampleNode);
+                nets[continent] = n;
+            }
+        }
+        return n;
+    }
+
+    /** A river network node: the terrain without rivers, and its climate (rain shadow sampled exactly there). */
+    private RiverNet.Node sampleNode(final int x, final int z) {
+        final Column c = new Column();
+        final TerrainModel.Scratch sc = new TerrainModel.Scratch();
+        terrain(x, z, c, new Noise.Sample(), sc);
+        final float[] sh = new float[3];
+        planet.rainShadowAt(x, z, sh);
+        final Climate.Out co = new Climate.Out();
+        final float metres = c.elevation * 8000f / Math.max(400f, model.settings.mountainHeight());
+        final float cf = c.continent >= 0f ? c.continent / 0.8f : c.continent / 0.35f;
+        Climate.compute(s, x, z, cf, metres, sh, co);
+        return new RiverNet.Node(c.height, c.continent, c.continentId, co.rain, co.zone);
+    }
+
+    /** The column without rivers or lakes. */
+    void terrain(final int x, final int z, final Column out, final Noise.Sample tmp, final TerrainModel.Scratch sc) {
+        final TerrainSettings ts = model.settings;
+        final Tmp t = tmps.get();
+        final float mh = ts.mountainHeight();
+        final int ms = ts.mountainScale();
+
+        // plates and faults first: strike-slip faults shift everything finer than the continents
+        planet.plates.query(x, z, t.hit);
+        final Faults.Out fo = t.fo;
+        faults.apply(t.hit, tmp, fo);
+
+        final float wx = fbm(sub(s, 1), x, 0f, z, 0f, 8192, 3, 0.5f) * 1100f + fbm(sub(s, 3), x, 0f, z, 0f, 1024, 2, 0.5f) * 140f + fo.shiftX;
+        final float wz = fbm(sub(s, 2), x, 0f, z, 0f, 8192, 3, 0.5f) * 1100f + fbm(sub(s, 4), x, 0f, z, 0f, 1024, 2, 0.5f) * 140f + fo.shiftZ;
+        final float fwx = (float) Math.floor(wx), fwz = (float) Math.floor(wz);
+        final int xi = x + (int) fwx, zi = z + (int) fwz;
+        final float xf = wx - fwx, zf = wz - fwz;
+        sc.xi = xi;
+        sc.zi = zi;
+        sc.xf = xf;
+        sc.zf = zf;
+
+        // continents: the planet's land masses, with coves, headlands and islets along the coasts
+        final float cp = planet.continents.value(x, z, t.which);
+        float c = cp >= 0f ? cp * 0.8f : cp * 0.35f;
+        if (c > -0.2f)
+            c += fbm(sub(s, 14), xi, xf, zi, zf, 6144, 4, 0.55f) * 0.05f + fbm(sub(s, 18), xi, xf, zi, zf, 1024, 3, 0.5f) * 0.012f;
+        final float inland = smoothstep(0f, 0.35f, c);
+
+        // a hotspot volcano in this cell, if any (a cone on land, a volcanic island at sea)
+        final int vc = 6144 * ms;
+        final int vcx = Math.floorDiv(x, vc), vcz = Math.floorDiv(z, vc);
+        float vd = 2f, vh = 0f;
+        if (TerrainModel.rnd(s, vcx, vcz, 110) < 0.035f) {
+            final float vr = (650f + 850f * TerrainModel.rnd(s, vcx, vcz, 111)) * ms;
+            vh = (0.3f + 0.45f * TerrainModel.rnd(s, vcx, vcz, 112)) * mh;
+            final int px = vcx * vc + (int) (vr + TerrainModel.rnd(s, vcx, vcz, 113) * (vc - 2f * vr));
+            final int pz = vcz * vc + (int) (vr + TerrainModel.rnd(s, vcx, vcz, 114) * (vc - 2f * vr));
+            final float dx = x - px, dz = z - pz;
+            vd = (float) Math.sqrt(dx * dx + dz * dz) / vr;
+        }
+
+        float eOcean = 0f, eLand = 0f, hillN = 0f, M = fo.mountain, ridge = fo.ridge, river = 0f, rockW = fo.rockWeight;
+        int rock = fo.rock;
+
+        if (c < 0.02f) {
+            final float slopeT = smoothstep(0.03f, 0.09f, -c);
+            float depth = lerp(3f, 160f, smoothstep(0f, 0.03f, -c));
+            depth = lerp(depth, ts.oceanDepth(), slopeT);
+            depth -= slopeT * 45f * fbm(sub(s, 11), xi, xf, zi, zf, 2048, 3, 0.5f);
+            final float sm = ridged(sub(s, 12), xi, xf, zi, zf, 4096, 3, tmp);
+            final float chain = smoothstep(0.2f, 0.6f, fbm(sub(s, 13), xi, xf, zi, zf, 16384, 2, 0.5f));
+            eOcean = -depth + smoothstep(0.72f, 1f, sm) * slopeT * chain * ts.oceanDepth() * 0.6f;
+            // the plates: trenches, mid-ocean ridges, island arcs (only on the deep floor; the shelves stay shelves)
+            eOcean += fo.sea * smoothstep(0.02f, 0.08f, -c);
+            // archipelagos: clusters of small islands out at sea
+            final float arch = smoothstep(0.25f, 0.6f, fbm(sub(s, 16), xi, xf, zi, zf, 24576, 2, 0.5f)) * smoothstep(0.005f, 0.04f, -c);
+            if (arch > 0f) {
+                final float isl = fbm(sub(s, 15), xi, xf, zi, zf, 2304, 3, 0.5f) + (arch - 1f) * 0.8f;
+                if (isl > 0.18f) {
+                    final float top = 5f + 60f * smoothstep(0.55f, 0.85f, isl) * (0.6f + 0.4f * fbm(sub(s, 17), xi, xf, zi, zf, 384, 2, 0.5f));
+                    final float pedestal = lerp(eOcean, -24f, smoothstep(0.18f, 0.42f, isl));
+                    eOcean = Math.max(eOcean, lerp(pedestal, top, smoothstep(0.42f, 0.62f, isl)));
+                }
+            }
+            if (vd < 1f)
+                eOcean = Math.max(eOcean, lerp(eOcean, vh * 0.3f, Faults.cone(vd, 0.9f)));
+        }
+        if (c > -0.02f) {
+            final float landT = smoothstep(0f, 0.03f, c);
+            hillN = fbm(sub(s, 21), xi, xf, zi, zf, 1536, 4, 0.5f);
+            final float h01 = hillN * 0.5f + 0.5f;
+            final float lowland = 2f + inland * 110f + h01 * h01 * 70f * (0.35f + inland) * landT
+                + fbm(sub(s, 22), xi, xf, zi, zf, 256, 3, 0.5f) * 5f;
+            // old worn highlands inside the continents, away from today's plate boundaries
+            final float hiN = smoothstep(0.15f, 0.55f, fbm(sub(s, 70), xi, xf, zi, zf, 49_152 * ms, 3, 0.5f)) * inland;
+            float old = 0f;
+            if (hiN > 0f) {
+                final float rr = ridged(sub(s, 71), xi, xf, zi, zf, 6144 * ms, ms > 1 ? 6 : 5, tmp);
+                old = hiN * 0.26f * mh * (0.35f + 0.65f * rr);
+                M = Math.max(M, hiN * 0.55f);
+                ridge = Math.max(ridge, hiN * rr * 0.7f);
+                if (rock == 0 || hiN * 0.5f > rockW) {
+                    rock = 3;
+                    rockW = Math.max(rockW, hiN * 0.5f);
+                }
+            }
+            eLand = lowland + old + fo.land * landT;
+            // fault troughs and sags stay above the sea; only true basins (rift grabens, pull-aparts) may sink below it
+            if (fo.land < 0f)
+                eLand = Math.max(eLand, Math.min(lowland + old, lerp(4f, -400f, fo.basin)));
+            if (vd < 1f) {
+                final float p = Faults.cone(vd, 1.7f) * (0.92f + 0.08f * fbm(sub(s, 62), xi, xf, zi, zf, 128, 2, 0.5f));
+                final float v = lowland + vh * p;
+                if (v > eLand) {
+                    eLand = v;
+                    rock = 5;
+                    rockW = smoothstep(0f, 0.25f, p);
+                }
+                M = Math.max(M, smoothstep(0f, 0.3f, p));
+                ridge = Math.max(ridge, 0.4f * smoothstep(0f, 0.3f, p));
+            }
+
+        } else if (vd < 1f) {
+            rock = 5;
+            rockW = smoothstep(0.6f, 0.9f, Faults.cone(vd, 0.9f));
+        }
+
+        final float e;
+        if (c <= -0.02f) e = eOcean;
+        else if (c >= 0.02f) e = eLand;
+        else e = lerp(eOcean, eLand, smoothstep(-0.02f, 0.02f, c));
+
+        out.height = ts.seaLevel() + e;
+        out.elevation = e;
+        out.continent = c;
+        out.mountain = clamp(M, 0f, 1f);
+        out.ridge = clamp(ridge, 0f, 1f);
+        out.river = river;
+        out.rock = rock;
+        out.rockWeight = rockW;
+        out.fault = fo.kind;
+        out.faultDist = fo.faultDist;
+        out.continentId = t.which[0];
+        sc.hillN = hillN;
+        sc.plat = 0f;
+        sc.inland = inland;
+    }
+
+    /** Climate zone and the vanilla temperature and humidity parameters, after lakes. */
+    void climate(final int x, final int z, final Column out, final TerrainModel.Scratch sc) {
+        final Tmp t = tmps.get();
+        planet.rainShadow(x, z, t.shadow);
+        // heights to metres: the world's tallest belts stand for about 8000 m
+        final float metres = out.elevation * 8000f / Math.max(400f, model.settings.mountainHeight());
+        final float cf = out.continent >= 0f ? out.continent / 0.8f : out.continent / 0.35f;
+        Climate.compute(s, x, z, cf, metres, t.shadow, t.co);
+        out.zone = t.co.zone;
+        out.tempC = t.co.tempC;
+        out.rain = t.co.rain;
+        out.temperature = t.co.tParam;
+        out.humidity = t.co.hParam;
+    }
+}

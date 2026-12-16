@@ -1,0 +1,47 @@
+package dev.soulvoid.terravasta.core.terrain;
+
+/** Everything the generator knows about one block column. Mutable; owned by a per-thread cache. */
+public final class Column {
+    public int x, z;
+    /** Surface height (Y of the top solid block, as a float before rounding). */
+    public float height;
+    /** Elevation relative to sea level (negative = ocean floor depth). */
+    public float elevation;
+    /** Continent value: below 0 is ocean. */
+    public float continent;
+    /** 0..1 how much this column belongs to a mountain range. */
+    public float mountain;
+    /** 0..1 ridge value inside the range. */
+    public float ridge;
+    /** 0..1 river channel (1 = river bed). */
+    public float river;
+    /** Overhang/cliff amplitude for the 3D noise near the surface. */
+    public float roughness;
+
+    /** Water surface of the lake this column lies in (shape 2), NaN = no lake. */
+    public float lakeLevel = Float.NaN;
+    /** Kind of mountain (shape 2): 0 none, 1 fold, 2 fault-block, 3 dome, 4 plateau, 5 volcanic; and how much of it (0..1). */
+    public int rock;
+    public float rockWeight;
+
+    /** Shape 3: climate zone ({@code Climate.TROPICAL..POLAR}), mean temperature (°C) and rain (mm a year). */
+    public int zone;
+    public float tempC, rain;
+    /** Shape 3: dominant fault kind near the column ({@code Plates.KIND_*}) and distance to the nearest fault. */
+    public int fault;
+    public float faultDist;
+    /** Shape 3: which continent (-1 none) and the continent field before coast detail. */
+    public int continentId = -1;
+    /** Shape 3: river here (pattern | regime | tributary flag, see RiverNet), 0 none. */
+    public int riverKind;
+    /** Shape 3: inside an abandoned city's built area (1) or on a road bed (road 0..1). */
+    public int city;
+    public float road;
+
+    // Vanilla multi-noise climate parameters (same ranges as vanilla), so any mod's biomes keep working.
+    public float temperature, humidity, continentalness, erosion, weirdness;
+
+    /** Massive cavern layer under this column (filled lazily by the 3D density; NaN = not computed yet). */
+    public float cavStrength = Float.NaN, cavY, cavHalf;
+    public int cavLayer = Integer.MIN_VALUE;
+}
