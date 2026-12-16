@@ -30,6 +30,7 @@ public record WorldInfo(ResourceLocation dimension, boolean terraVasta, long see
         b.writeBoolean(localWeather);
         b.writeBoolean(dev.soulvoid.terravasta.TallWorlds.tall());
         b.writeVarInt(s.shape());
+        b.writeVarInt(s.planetSize());
     }
 
     public static WorldInfo read(final FriendlyByteBuf b) {
@@ -45,7 +46,8 @@ public record WorldInfo(ResourceLocation dimension, boolean terraVasta, long see
         if (b.isReadable())
             dev.soulvoid.terravasta.TallWorlds.use(b.readBoolean());
         final int shape = b.isReadable() ? b.readVarInt() : 1;
-        final TerrainSettings s = new TerrainSettings(sea, minY, maxY, period, ocean, mountains, biomes, land, caves, mountainScale, shape);
+        final int planetSize = b.isReadable() ? b.readVarInt() : TerrainSettings.DEFAULT.planetSize();
+        final TerrainSettings s = new TerrainSettings(sea, minY, maxY, period, ocean, mountains, biomes, land, caves, mountainScale, shape, planetSize);
         return new WorldInfo(dim, tv, seed, s, localWeather);
     }
 

@@ -897,11 +897,15 @@ public final class AutoTestClient {
         if (city != null) {
             final int cx = (int) city[0], cz = (int) city[1], r = (int) city[2];
             LOG.info("[TV auto] nearest city at {},{} radius {} ground {}, {} blocks from spawn", cx, cz, r, (int) city[3], (int) bd);
+            // /locate answers from the city list (its result shows in the log as a server message)
+            SCENES.add(new Scene("21_locate", "locate structure terravasta:abandoned_city", new int[] {cx - r - 300, cz}, -90f, 16f, 280, false));
             SCENES.add(new Scene("22_city_overview", "time set 5000", new int[] {cx - r - 300, cz}, -90f, 16f, 280, false));
             SCENES.add(new Scene("23_city_low", "time set 6000", new int[] {cx - r / 2, cz + 5}, -90f, 6f, 45, false));
         } else {
             LOG.warn("[TV auto] no city on the spawn continent");
         }
+        // high above spawn, looking down: continents and climate belts at planet scale
+        SCENES.add(new Scene("26_planet_view", "time set 6000", new int[] {sx, sz}, 0f, 80f, 20000, false));
         final int[][] kind = new int[6][];
         int[] river = null;
         int zones[] = new int[5], n = 0;
@@ -1060,7 +1064,17 @@ public final class AutoTestClient {
     private static void startScene(final Scene s) {
         final Minecraft mc = Minecraft.getInstance();
         final TerrainModel m = TvClientState.model(mc.level.dimension().location());
-        final float h = Math.max(m.column(s.where[0], s.where[1]).height, 63);
+        final dev.soulvoid.terravasta.core.terrain.Column col0 = m.column(s.where[0], s.where[1]);
+        final float h = Math.max(col0.height, 63);
+        if (s.name.startsWith("2")) {
+            // city diagnosis: the client model, the server model and the generated blocks at the scene's spot
+            final var server = mc.getSingleplayerServer();
+            final TerrainModel sm = server == null ? null : dev.soulvoid.terravasta.worldgen.TerraWorlds.model(server.overworld());
+            final var sc = sm == null ? null : sm.column(s.where[0], s.where[1]);
+            LOG.info("[TV auto] spot {}: seed {} client model {} (same as server {}) height {} city {} road {} continent {} | server height {} city {} continent {}",
+                s.name, m.seed, System.identityHashCode(m), sm == m, col0.height, col0.city, col0.road, col0.continentId,
+                sc == null ? -1 : sc.height, sc == null ? -1 : sc.city, sc == null ? -1 : sc.continentId);
+        }
         final double y = Math.min(net.minecraft.client.Minecraft.getInstance().level.getMaxBuildHeight() - 20, h + s.above);
         Config.SPOOKY.set(s.spooky);
         cmd(s.setup);

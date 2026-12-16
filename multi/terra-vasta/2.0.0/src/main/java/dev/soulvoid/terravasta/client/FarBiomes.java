@@ -60,7 +60,7 @@ public final class FarBiomes {
     private final Request[] pending = new Request[FarTerrain.MAX_RINGS];
     private final ConcurrentLinkedQueue<Result> done = new ConcurrentLinkedQueue<>();
     /** Worker only: the last grid computed per ring, so a ring that moved a few cells only samples the new strip. */
-    private record Grid(int ox, int oz, int cell, int tex, int stamp, short[] ids, float[] h) {}
+    private record Grid(int ox, int oz, int cell, int tex, int stamp, short[] ids, float[] h, boolean[] bare) {}
     private final Grid[] last = new Grid[FarTerrain.MAX_RINGS];
     private volatile Thread worker;
     private volatile boolean stop;
@@ -265,6 +265,7 @@ public final class FarBiomes {
         final int tex = q.tex, cell = q.cell;
         final short[] out = new short[tex * tex];
         final float[] h = new float[tex * tex];
+        final boolean[] bare = new boolean[tex * tex]; // ruined cities and roads: no trees drawn there
         final int sea = m.settings.seaLevel();
         final Grid prev = last[q.ring];
         final boolean reuse = prev != null && prev.cell == cell && prev.tex == tex && prev.stamp == q.stamp
@@ -279,17 +280,24 @@ public final class FarBiomes {
                     if (pi >= 0 && pj >= 0 && pi < tex && pj < tex) {
                         out[j * tex + i] = prev.ids[pj * tex + pi];
                         h[j * tex + i] = prev.h[pj * tex + pi];
+                        bare[j * tex + i] = prev.bare[pj * tex + pi];
                         continue;
                     }
                 }
                 final int x = q.ox + i * cell + cell / 2, z = q.oz + j * cell + cell / 2;
-                final Column c = m.column(x, z);
-                h[j * tex + i] = c.height;
-                final int y = (int) Math.floor(Math.max(c.height, sea - 40));
-                out[j * tex + i] = (short) idOf(s.at(x, y, z));
+                m.beginFar(cell); // the biome source reads columns too
+                try {
+                    final Column c = m.column(x, z);
+                    h[j * tex + i] = c.height;
+                    bare[j * tex + i] = c.city != 0 || c.road > 0f;
+                    final int y = (int) Math.floor(Math.max(c.height, sea - 40));
+                    out[j * tex + i] = (short) idOf(s.at(x, y, z));
+                } finally {
+                    m.endFar();
+                }
             }
         }
-        last[q.ring] = new Grid(q.ox, q.oz, cell, tex, q.stamp, out, h);
+        last[q.ring] = new Grid(q.ox, q.oz, cell, tex, q.stamp, out, h, bare);
         float[] trees = null;
         int count = 0;
         if (q.ring < TREE_RINGS) {
@@ -331,6 +339,8 @@ public final class FarBiomes {
                         continue;
                     final BiomeLook b = look(id);
                     if (b == null || b.perChunk <= 0.0)
+                        continue;
+                    if (bare[t])
                         continue;
                     final float ht = h[t];
                     if (ht < sea + 0.5f)

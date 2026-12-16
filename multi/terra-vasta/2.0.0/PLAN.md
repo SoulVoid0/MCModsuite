@@ -76,5 +76,25 @@ what to improve. Principal's choices: planet with poles at z = ±1,000,000 (equa
   `ChunkMap.processUnloads` before it was killed; heap was not the cause (2.6 to 3.1 GB of 6 GB in the next run).
   Not reproduced in three later runs, including quitting 3 seconds after teleporting into ungenerated terrain
   (`TV_QUIT_AT=60`, saved in 2 s). Watch for it in play.
-- **Far terrain beyond ring 0 differs from the model in about 0.3 to 4% of cells** (mean 0.1 to 0.9 blocks) when
-  checked; ring 0 matches exactly. Cause not found yet.
+- ~~Far terrain beyond ring 0 differs from the model in about 0.3 to 4% of cells.~~ Fixed in 2.0.1: lake rims reused a
+  column whose city and road marks were never cleared, so a lake could vanish depending on what the thread computed
+  before (in world generation too, not only far terrain).
+
+## 2.0.1
+
+- **The planet fills the world.** A new noise-settings field `planet_size` (half the world: 8,380,000 in the vast
+  preset, 29,990,000 in the realistic one) puts the poles at the world's edge. Continents, plates, fault belts, climate
+  belts, rain-shadow reach and river spacing scale with it (linear factor L = half / 1,414,214; belt widths by sqrt L).
+  Still 14 to 20 continents, now 23 to 27% of the planet is land, spread to its edges. Existing 2.0.0 planet worlds
+  change: new chunks follow the new planet.
+- **Climate zones line up with the planet**: tropical at the equator, polar at the poles, each belt over a million
+  blocks wide in the vast preset. The far-terrain sea colour now blends from warm to cool water instead of stepping.
+- **/locate structure terravasta:abandoned_city** finds the nearest city (structure type plus a
+  `ChunkGenerator#findNearestMapStructure` mixin answering from the city list; no radius limit; the first search
+  builds the networks it needs, about 3 s).
+- Up to 40 cities per continent (by land area); cities keep clear of river valleys (a valley carved through a city
+  sank its ground and no ruins were built). Far trees are no longer drawn over cities and roads.
+- River nodes scale with the planet (12,288 blocks in the vast preset), discharge by drained area; the road index is
+  sparse. Far rings of 1,024+ block cells skip rivers, lakes, cities and roads (finer than a texel).
+- Tests: the whole planet (land share, every quadrant, outer land, zones), the real autotest world's city, /locate
+  lookup. Autotest: 8 scenes plus the full run, 52 to 116 fps, /locate checked in game.

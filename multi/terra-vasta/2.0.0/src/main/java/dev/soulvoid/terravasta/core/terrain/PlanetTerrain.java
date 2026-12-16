@@ -29,6 +29,8 @@ final class PlanetTerrain {
         final float[] shadow = new float[3];
         final float[] road = new float[4];
         final int[] which = new int[1];
+        /** Far-terrain sample: no rivers, cities or roads (finer than a texel; skips building every continent's networks). */
+        boolean coarse;
     }
 
     private final ThreadLocal<Tmp> tmps = ThreadLocal.withInitial(Tmp::new);
@@ -36,9 +38,9 @@ final class PlanetTerrain {
     PlanetTerrain(final TerrainModel model) {
         this.model = model;
         this.s = model.s;
-        this.planet = Planet.get(model.s);
         final TerrainSettings ts = model.settings;
-        this.faults = new Faults(model.s, ts.mountainHeight(), ts.oceanDepth(), ts.mountainScale());
+        this.planet = Planet.get(model.s, ts.planetSize());
+        this.faults = new Faults(model.s, ts.mountainHeight(), ts.oceanDepth(), ts.mountainScale(), planet.geo);
         this.nets = new RiverNet[planet.continents.count];
         this.netLocks = new Object[nets.length];
         this.civs = new Civ[nets.length];
@@ -53,10 +55,11 @@ final class PlanetTerrain {
     void base(final int x, final int z, final Column out, final Noise.Sample tmp, final TerrainModel.Scratch sc) {
         terrain(x, z, out, tmp, sc);
         out.riverKind = 0;
-        final RiverNet net = net(out.continentId);
+        final Tmp t = tmps.get();
+        final RiverNet net = t.coarse ? null : net(out.continentId);
         if (net != null) {
             final Civ civ = civ(out.continentId);
-            civ.apply(x, z, out, tmps.get().road);
+            civ.apply(x, z, out, t.road);
             net.apply(x, z, out);
         }
     }
@@ -129,6 +132,8 @@ final class PlanetTerrain {
 
     /** True if a city lies within {@code margin} blocks of (x, z) (keeps lakes out of cities). */
     boolean nearCity(final int x, final int z, final float margin) {
+        if (tmps.get().coarse)
+            return false;
         final int ci = planet.continents.nearest(x, z);
         if (ci < 0)
             return false;
@@ -136,6 +141,42 @@ final class PlanetTerrain {
             if (Math.hypot(x - c.x, z - c.z) < c.r * 1.25f + margin)
                 return true;
         return false;
+    }
+
+    /** Sets this thread's coarse mode (see {@link Tmp#coarse}). */
+    void coarse(final boolean on) {
+        tmps.get().coarse = on;
+    }
+
+    boolean coarse() {
+        return tmps.get().coarse;
+    }
+
+    /** The city nearest to (x, z) on any continent, as {x, z, ground}; null if the planet has none. Builds the networks it needs. */
+    float[] nearestCity(final int x, final int z) {
+        float[] best = null;
+        double bd = Double.MAX_VALUE;
+        final var cs = planet.continents;
+        // continents in order of their bounding circle's distance: stop once none can hold a nearer city
+        final Integer[] order = new Integer[cs.count];
+        final double[] lo = new double[cs.count];
+        for (int i = 0; i < cs.count; i++) {
+            order[i] = i;
+            lo[i] = Math.max(0.0, Math.hypot(x - cs.cx[i], z - cs.cz[i]) - cs.bound[i]);
+        }
+        java.util.Arrays.sort(order, (a, b) -> Double.compare(lo[a], lo[b]));
+        for (final int i : order) {
+            if (lo[i] >= bd)
+                break;
+            for (final Civ.City c : civ(i).cities) {
+                final double d = Math.hypot(x - c.x, z - c.z);
+                if (d < bd) {
+                    bd = d;
+                    best = new float[] {c.x, c.z, c.ground};
+                }
+            }
+        }
+        return best;
     }
 
     private float terrainHeight(final int x, final int z) {
@@ -159,7 +200,7 @@ final class PlanetTerrain {
             n = nets[continent];
             if (n == null) {
                 final Continents cs = planet.continents;
-                n = new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], this::sampleNode);
+                n = new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], planet.riverCell, this::sampleNode);
                 nets[continent] = n;
             }
         }
@@ -176,7 +217,7 @@ final class PlanetTerrain {
         final Climate.Out co = new Climate.Out();
         final float metres = c.elevation * 8000f / Math.max(400f, model.settings.mountainHeight());
         final float cf = c.continent >= 0f ? c.continent / 0.8f : c.continent / 0.35f;
-        Climate.compute(s, x, z, cf, metres, sh, co);
+        Climate.compute(planet, x, z, cf, metres, sh, co);
         return new RiverNet.Node(c.height, c.continent, c.continentId, co.rain, co.zone);
     }
 
@@ -202,11 +243,12 @@ final class PlanetTerrain {
         sc.xf = xf;
         sc.zf = zf;
 
-        // continents: the planet's land masses, with coves, headlands and islets along the coasts
+        // continents: the planet's land masses, with coves, headlands and islets along the coasts (the field is a
+        // fraction of a continent's radius, so the coast noise shrinks as continents grow to keep its size in blocks)
         final float cp = planet.continents.value(x, z, t.which);
         float c = cp >= 0f ? cp * 0.8f : cp * 0.35f;
         if (c > -0.2f)
-            c += fbm(sub(s, 14), xi, xf, zi, zf, 6144, 4, 0.55f) * 0.05f + fbm(sub(s, 18), xi, xf, zi, zf, 1024, 3, 0.5f) * 0.012f;
+            c += (fbm(sub(s, 14), xi, xf, zi, zf, 6144, 4, 0.55f) * 0.05f + fbm(sub(s, 18), xi, xf, zi, zf, 1024, 3, 0.5f) * 0.012f) / planet.scale;
         final float inland = smoothstep(0f, 0.35f, c);
 
         // a hotspot volcano in this cell, if any (a cone on land, a volcanic island at sea)
@@ -316,7 +358,7 @@ final class PlanetTerrain {
         // heights to metres: the world's tallest belts stand for about 8000 m
         final float metres = out.elevation * 8000f / Math.max(400f, model.settings.mountainHeight());
         final float cf = out.continent >= 0f ? out.continent / 0.8f : out.continent / 0.35f;
-        Climate.compute(s, x, z, cf, metres, t.shadow, t.co);
+        Climate.compute(planet, x, z, cf, metres, t.shadow, t.co);
         out.zone = t.co.zone;
         out.tempC = t.co.tempC;
         out.rain = t.co.rain;

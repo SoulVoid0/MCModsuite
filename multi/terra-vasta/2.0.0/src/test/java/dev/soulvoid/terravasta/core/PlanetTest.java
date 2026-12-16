@@ -21,7 +21,7 @@ import dev.soulvoid.terravasta.core.terrain.TerrainSettings;
 /** World shape 3: the planet. Also writes map PNGs to build/planet-maps when -Dtv.maps=true. */
 class PlanetTest {
 
-    static final TerrainSettings PLANET = new TerrainSettings(63, -2032, 2032, 393216, 2060f, 1800f, 1f, -0.15f, true, 1, 3);
+    static final TerrainSettings PLANET = new TerrainSettings(63, -2032, 2032, 393216, 2060f, 1800f, 1f, -0.15f, true, 1, 3, 8_380_000);
     static final long[] SEEDS = {1L, 42L, -8_123_456_789L, 20261130L};
 
     @Test
@@ -39,25 +39,34 @@ class PlanetTest {
             final TerrainModel m = TerrainModel.get(seed, PLANET);
             final int[] kinds = new int[6], zones = new int[5];
             final int[][] zoneByBand = new int[5][5];
-            int land = 0, n = 0;
+            int land = 0, n = 0, landOut = 0;
+            final int[] landQuad = new int[4];
             float max = -1e9f;
             final long t0 = System.nanoTime();
-            for (int x = -1_900_000; x <= 1_900_000; x += 6_000)
-                for (int z = -980_000; z <= 980_000; z += 6_000) {
-                    final Column c = m.column(x, z);
+            // the whole planet, as far terrain samples it (rivers and cities are finer than this grid)
+            final int half = m.planet().half, step = half / 300;
+            for (int x = -half; x <= half; x += step)
+                for (int z = -half; z <= half; z += step) {
+                    final Column c = m.farColumn(x, z, step);
                     n++;
+                    if (c.elevation > 0) {
+                        if (Math.max(Math.abs(x), Math.abs(z)) > half * 0.55)
+                            landOut++;
+                        landQuad[(x < 0 ? 0 : 1) + (z < 0 ? 0 : 2)]++;
+                    }
                     if (c.fault > 0)
                         kinds[c.fault]++;
                     if (c.elevation > 0) {
                         land++;
                         zones[c.zone]++;
-                        zoneByBand[Math.min(4, (int) (Planet.latitude(z) * 5f))][c.zone]++;
+                        zoneByBand[Math.min(4, (int) (m.planet().latitude(z) * 5f))][c.zone]++;
                     }
                     max = Math.max(max, c.elevation);
                 }
             final double us = (System.nanoTime() - t0) / 1e3 / n;
-            System.out.printf("seed %d: land %.1f%% max %.0f, %.1f us/column, faults %s, zones %s%n", seed, 100.0 * land / n, max, us,
-                Arrays.toString(kinds), Arrays.toString(zones));
+            System.out.printf("seed %d: land %.1f%% (%.1f%% of it in the outer part, quadrants %s) max %.0f, %.1f us/column, faults %s, zones %s%n",
+                seed, 100.0 * land / n, 100.0 * landOut / Math.max(1, land), Arrays.toString(landQuad), max, us, Arrays.toString(kinds),
+                Arrays.toString(zones));
             for (int b = 0; b < 5; b++)
                 System.out.printf("  latitude %.1f-%.1f: %s%n", b / 5f, (b + 1) / 5f, Arrays.toString(zoneByBand[b]));
             for (int k = 1; k <= 5; k++)
@@ -68,6 +77,10 @@ class PlanetTest {
             assertTrue(zoneByBand[4][Climate.POLAR] > zoneByBand[4][Climate.TROPICAL]);
             assertTrue(zoneByBand[0][Climate.TROPICAL] + zoneByBand[0][Climate.DRY] > zoneByBand[0][Climate.POLAR]);
             assertTrue(land > n / 8 && land < n / 2, "land share");
+            // the continents fill the planet: a good part of the land lies in its outer 70% (by area), every quadrant has land
+            assertTrue(landOut > land / 4, "land in the outer planet: " + landOut + " of " + land);
+            for (final int q : landQuad)
+                assertTrue(q > land / 10, "land in every quadrant " + Arrays.toString(landQuad));
         }
     }
 
@@ -97,14 +110,14 @@ class PlanetTest {
         final TerrainModel m = TerrainModel.get(seed, PLANET);
         final File dir = new File("build/planet-maps");
         dir.mkdirs();
-        // whole planet, 4000 blocks a pixel
-        final int W = 1000, H = 500, step = 4000;
+        // the whole planet, poles at the top and bottom edges
+        final int half = m.planet().half, W = 1000, H = 1000, step = 2 * half / W;
         final BufferedImage relief = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
         final BufferedImage zones = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
         final BufferedImage faults = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
         IntStream.range(0, H).parallel().forEach(py -> {
             for (int px = 0; px < W; px++) {
-                final Column c = m.column(-2_000_000 + px * step, -1_000_000 + py * step);
+                final Column c = m.farColumn(-half + px * step, -half + py * step, step);
                 relief.setRGB(px, py, reliefColor(c.elevation));
                 zones.setRGB(px, py, c.elevation > 0 ? ZONE[c.zone] : 0x1d3557);
                 final int f = c.faultDist < 6000 ? FAULT[Math.max(c.fault, 0)] : (c.elevation > 0 ? 0x777777 : 0x223344);
@@ -121,8 +134,8 @@ class PlanetTest {
         final int[] want = {Plates.KIND_THRUST, Plates.KIND_REVERSE, Plates.KIND_NORMAL, Plates.KIND_STRIKE, Plates.KIND_OBLIQUE};
         for (final int kind : want) {
             search:
-            for (int x = -1_600_000; x < 1_600_000; x += 9_000)
-                for (int z = -700_000; z < 700_000; z += 9_000) {
+            for (int x = -half * 4 / 5; x < half * 4 / 5; x += half / 400)
+                for (int z = -half * 4 / 5; z < half * 4 / 5; z += half / 400) {
                     p.plates.query(x, z, hit);
                     if (hit.e[0].dist > 2500 || Plates.kind(hit.e[0]) != kind)
                         continue;

@@ -24,6 +24,7 @@
       "output": "continents",
       "seed_noise": "terravasta:seed",
       "shape": 3,
+      "planet_size": 29990000,
       "continent_period": 393216,
       "land_bias": -0.15
     },
@@ -32,6 +33,7 @@
       "output": "depth",
       "seed_noise": "terravasta:seed",
       "shape": 3,
+      "planet_size": 29990000,
       "continent_period": 393216,
       "land_bias": -0.15
     },
@@ -40,6 +42,7 @@
       "output": "erosion",
       "seed_noise": "terravasta:seed",
       "shape": 3,
+      "planet_size": 29990000,
       "continent_period": 393216,
       "land_bias": -0.15
     },
@@ -50,6 +53,7 @@
         "output": "final",
         "seed_noise": "terravasta:seed",
       "shape": 3,
+      "planet_size": 29990000,
       "continent_period": 393216,
       "land_bias": -0.15
       }
@@ -69,6 +73,7 @@
 
       "seed_noise": "terravasta:seed",
       "shape": 3,
+      "planet_size": 29990000,
       "continent_period": 393216,
       "land_bias": -0.15
     },
@@ -78,6 +83,7 @@
       "output": "ridges",
       "seed_noise": "terravasta:seed",
       "shape": 3,
+      "planet_size": 29990000,
       "continent_period": 393216,
       "land_bias": -0.15
     },
@@ -86,6 +92,7 @@
       "output": "temperature",
       "seed_noise": "terravasta:seed",
       "shape": 3,
+      "planet_size": 29990000,
       "continent_period": 393216,
       "land_bias": -0.15
     },
@@ -94,6 +101,7 @@
       "output": "vegetation",
       "seed_noise": "terravasta:seed",
       "shape": 3,
+      "planet_size": 29990000,
       "continent_period": 393216,
       "land_bias": -0.15
     },

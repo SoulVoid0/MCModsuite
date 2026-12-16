@@ -49,13 +49,16 @@ final class Civ {
     static final int STEP = 32;
     static final float ROAD_HALF = 3.5f;
     private static final int GRID = 256;
+    /** Longest road query range ({@link #apply}: ROAD_HALF + 40) plus a segment, rounded up. */
+    private static final int REACH = 80;
 
     private final int sea;
     final City[] cities;
     final Road[] roads;
-    // road segment index: cell -> packed (road << 20 | point)
-    private final int gx0, gz0, gnx, gnz;
+    // road segment index, sparse: 256-block cell key -> packed (road << 20 | point), open addressing
+    private final long[] keys;
     private final int[][] cells;
+    private final int mask;
 
     interface Heights {
         /** Terrain height at (x, z) without rivers, lakes, cities or roads. */
@@ -77,6 +80,9 @@ final class Civ {
             landCount++;
             final float h = net.h[i];
             if (h < sea + 4f || h > sea + 260f || net.lake[i] == net.lake[i] || net.zone[i] == Climate.POLAR)
+                continue;
+            // beside rivers, never in their valleys: a valley carved after the city would sink its ground
+            if (net.kind[i] != 0 || riverWithin(net, i, RIVER_CLEAR))
                 continue;
             final int gx = i % net.nx, gz = i / net.nx;
             float relief = 0f, nearQ = 0f;
@@ -112,7 +118,9 @@ final class Civ {
         }
         final Integer[] sorted = Arrays.copyOf(cand, nc);
         Arrays.sort(sorted, (a, b) -> Float.compare(score[b], score[a]));
-        final int want = Math.max(4, Math.min(14, landCount / 1100));
+        // land area in 4096-block cells: one city per ~1100 of them, 4..40 a continent
+        final float af = (net.cell / 4096f) * (net.cell / 4096f);
+        final int want = Math.max(4, Math.min(40, Math.round(landCount * af / 1100f)));
         final List<City> list = new ArrayList<>();
         final float minSpacing = 42_000f;
         for (final int i : sorted) {
@@ -177,56 +185,49 @@ final class Civ {
         }
         roads = rl.toArray(new Road[0]);
 
-        // ---- index the road points
-        float minX = Float.MAX_VALUE, minZ = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
-        for (final Road r : roads)
-            for (int i = 0; i < r.x.length; i++) {
-                minX = Math.min(minX, r.x[i]);
-                maxX = Math.max(maxX, r.x[i]);
-                minZ = Math.min(minZ, r.z[i]);
-                maxZ = Math.max(maxZ, r.z[i]);
-            }
-        if (roads.length == 0) {
-            gx0 = gz0 = 0;
-            gnx = gnz = 0;
-            cells = new int[0][];
-            return;
-        }
-        gx0 = Math.floorDiv((int) minX, GRID) - 1;
-        gz0 = Math.floorDiv((int) minZ, GRID) - 1;
-        gnx = Math.floorDiv((int) maxX, GRID) - gx0 + 2;
-        gnz = Math.floorDiv((int) maxZ, GRID) - gz0 + 2;
-        final int[] count = new int[gnx * gnz];
-        for (int pass = 0; pass < 2; pass++) {
-            for (int ri = 0; ri < roads.length; ri++) {
-                final Road r = roads[ri];
-                for (int i = 0; i + 1 < r.x.length; i++) {
-                    // a segment touches the cells of both its ends (segments are shorter than a cell)
-                    final int ax = Math.floorDiv((int) r.x[i], GRID) - gx0, az = Math.floorDiv((int) r.z[i], GRID) - gz0;
-                    for (int dz = -1; dz <= 1; dz++)
-                        for (int dx = -1; dx <= 1; dx++) {
-                            final int cx = ax + dx, cz = az + dz;
-                            if (cx < 0 || cz < 0 || cx >= gnx || cz >= gnz)
-                                continue;
-                            final int c = cz * gnx + cx;
-                            if (pass == 0)
-                                count[c]++;
-                            else
-                                cellsTmp[c][--count[c]] = ri << 20 | i;
-                        }
-                }
-            }
-            if (pass == 0) {
-                cellsTmp = new int[gnx * gnz][];
-                for (int c = 0; c < count.length; c++)
-                    cellsTmp[c] = count[c] == 0 ? EMPTY : new int[count[c]];
+        // ---- index the road points (sparse: a continent's roads can span over a million blocks)
+        final java.util.HashMap<Long, int[]> idx = new java.util.HashMap<>();
+        for (int ri = 0; ri < roads.length; ri++) {
+            final Road r = roads[ri];
+            for (int i = 0; i + 1 < r.x.length; i++) {
+                // every cell a query could reach this segment from: within the longest query range plus one segment
+                final int px = (int) r.x[i], pz = (int) r.z[i];
+                final int x0 = Math.floorDiv(px - REACH, GRID), x1 = Math.floorDiv(px + REACH, GRID);
+                final int z0 = Math.floorDiv(pz - REACH, GRID), z1 = Math.floorDiv(pz + REACH, GRID);
+                for (int cz = z0; cz <= z1; cz++)
+                    for (int cx = x0; cx <= x1; cx++) {
+                        final long k = cellKey(cx, cz);
+                        int[] a = idx.get(k);
+                        if (a == null)
+                            idx.put(k, a = new int[6]);
+                        else if (a[0] + 1 == a.length)
+                            idx.put(k, a = Arrays.copyOf(a, a.length * 2));
+                        a[++a[0]] = ri << 20 | i;
+                    }
             }
         }
-        cells = cellsTmp;
-        cellsTmp = null;
+        final int cap = idx.isEmpty() ? 0 : Integer.highestOneBit(idx.size() * 2) * 2;
+        keys = new long[cap];
+        cells = new int[cap][];
+        mask = cap - 1;
+        for (final java.util.Map.Entry<Long, int[]> e : idx.entrySet()) {
+            final long k = e.getKey();
+            int slot = slot(k);
+            while (cells[slot] != null)
+                slot = slot + 1 & mask;
+            keys[slot] = k;
+            cells[slot] = Arrays.copyOfRange(e.getValue(), 1, e.getValue()[0] + 1);
+        }
     }
 
-    private int[][] cellsTmp;
+    private static long cellKey(final int cx, final int cz) {
+        return (long) cx << 32 ^ cz & 0xffffffffL;
+    }
+
+    private int slot(final long k) {
+        return (int) (k * 0x9E3779B97F4A7C15L >>> 32) & mask;
+    }
+
     private static final int[] EMPTY = {};
 
     private static boolean joined(final List<int[]> edges, final int a, final int b) {
@@ -240,9 +241,32 @@ final class Civ {
         return (float) Math.hypot(a.x - b.x, a.z - b.z);
     }
 
+    /** Clearance from a city centre to a river's straight course: the biggest city (1.25 r), a valley and a big bend. */
+    private static final float RIVER_CLEAR = 1_400f + 1_000f + 1_600f;
+
+    /** True if a river segment of node i or its neighbours runs within {@code d} blocks of node i (chord distance). */
+    private static boolean riverWithin(final RiverNet net, final int i, final float d) {
+        final int gx = i % net.nx, gz = i / net.nx;
+        final float x = net.px[i], z = net.pz[i];
+        for (int dz = -2; dz <= 2; dz++)
+            for (int dx = -2; dx <= 2; dx++) {
+                final int ax = gx + dx, az = gz + dz;
+                if (ax < 0 || az < 0 || ax >= net.nx || az >= net.nz)
+                    continue;
+                final int j = az * net.nx + ax, r = net.recv[j];
+                if (net.kind[j] == 0 || r < 0)
+                    continue;
+                final float ex = net.px[r] - net.px[j], ez = net.pz[r] - net.pz[j], l2 = ex * ex + ez * ez;
+                final float t = l2 > 0f ? clamp(((x - net.px[j]) * ex + (z - net.pz[j]) * ez) / l2, 0f, 1f) : 0f;
+                if (Math.hypot(net.px[j] + ex * t - x, net.pz[j] + ez * t - z) < d)
+                    return true;
+            }
+        return false;
+    }
+
     private static int nearestNode(final RiverNet net, final float x, final float z) {
-        final int gx = Math.max(0, Math.min(net.nx - 1, Math.floorDiv((int) x, RiverNet.CELL) - net.ox));
-        final int gz = Math.max(0, Math.min(net.nz - 1, Math.floorDiv((int) z, RiverNet.CELL) - net.oz));
+        final int gx = Math.max(0, Math.min(net.nx - 1, Math.floorDiv((int) x, net.cell) - net.ox));
+        final int gz = Math.max(0, Math.min(net.nz - 1, Math.floorDiv((int) z, net.cell) - net.oz));
         return gz * net.nx + gx;
     }
 
@@ -371,12 +395,17 @@ final class Civ {
     boolean road(final int x, final int z, final float range, final float[] out) {
         if (cells.length == 0)
             return false;
-        final int cx = Math.floorDiv(x, GRID) - gx0, cz = Math.floorDiv(z, GRID) - gz0;
-        if (cx < 0 || cz < 0 || cx >= gnx || cz >= gnz)
-            return false;
+        final long k = cellKey(Math.floorDiv(x, GRID), Math.floorDiv(z, GRID));
+        int slot = slot(k);
+        int[] list = EMPTY;
+        for (; cells[slot] != null; slot = slot + 1 & mask)
+            if (keys[slot] == k) {
+                list = cells[slot];
+                break;
+            }
         float best = range;
         boolean any = false;
-        for (final int packed : cells[cz * gnx + cx]) {
+        for (final int packed : list) {
             final Road r = roads[packed >>> 20];
             final int i = packed & 0xfffff;
             final float ax = r.x[i], az = r.z[i], ex = r.x[i + 1] - ax, ez = r.z[i + 1] - az;

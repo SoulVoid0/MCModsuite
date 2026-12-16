@@ -50,8 +50,12 @@ public final class TerraVastaNeoForge implements Platform {
     private static final DeferredRegister<MapCodec<? extends DensityFunction>> DENSITY_TYPES =
         DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, TerraVasta.MOD_ID);
 
+    private static final DeferredRegister<net.minecraft.world.level.levelgen.structure.StructureType<?>> STRUCTURE_TYPES =
+        DeferredRegister.create(Registries.STRUCTURE_TYPE, TerraVasta.MOD_ID);
+
     static {
         DENSITY_TYPES.register("terrain", () -> TerrainDensity.MAP_CODEC);
+        STRUCTURE_TYPES.register("abandoned_city", () -> dev.soulvoid.terravasta.worldgen.CityStructure.TYPE);
     }
 
 
@@ -82,6 +86,7 @@ public final class TerraVastaNeoForge implements Platform {
     public TerraVastaNeoForge(final IEventBus modBus, final ModContainer container) {
         TerraVasta.init(this);
         DENSITY_TYPES.register(modBus);
+        STRUCTURE_TYPES.register(modBus);
 
         modBus.addListener(RegisterPayloadHandlersEvent.class, e -> {
             // optional: vanilla clients / servers without the mod still connect

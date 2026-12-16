@@ -76,8 +76,15 @@ public final class TerrainModel {
         return planet == null ? null : planet.planet;
     }
 
-    /** The column without lakes, by shape (2 or 3). */
+    /**
+     * The column without lakes, by shape (2 or 3). Clears the marks only some columns get (cities, roads, water), so a
+     * reused column (the lake rims') never carries them over from an earlier one.
+     */
     private void base(final int x, final int z, final Column out, final Noise.Sample tmp, final Scratch sc) {
+        out.city = 0;
+        out.road = 0f;
+        out.lakeLevel = Float.NaN;
+        out.riverKind = 0;
         if (planet != null)
             planet.base(x, z, out, tmp, sc);
         else
@@ -91,6 +98,14 @@ public final class TerrainModel {
     /** Cached column at block (x, z). The returned object is reused by this thread: copy what you keep. */
     public Column column(final int x, final int z) {
         final Cache c = cache.get();
+        if (c.coarse) {
+            final Column f = c.far;
+            if (!c.farValid || f.x != x || f.z != z) {
+                compute(x, z, f, c.tmp);
+                c.farValid = true;
+            }
+            return f;
+        }
         final int slot = ((x * 0x1f1f1f1f) ^ (z * 0x5bd1e995)) >>> (32 - Cache.BITS);
         Column col = c.cols[slot];
         if (col == null) {
@@ -101,6 +116,43 @@ public final class TerrainModel {
         compute(x, z, col, c.tmp);
         c.valid[slot] = true;
         return col;
+    }
+
+    /**
+     * Far-terrain mode for this thread, for samples every {@code cell} blocks: in planet worlds, cells of 1024 blocks or
+     * more leave out rivers, lakes, cities and roads. They are finer than a texel there, and drawing the whole planet
+     * would otherwise build every continent's river and road networks. Columns made in this mode bypass the cache (so
+     * world generation never sees them). Pair with {@link #endFar}.
+     */
+    public void beginFar(final int cell) {
+        if (planet != null && cell >= 1024) {
+            final Cache c = cache.get();
+            c.coarse = true;
+            c.farValid = false;
+            planet.coarse(true);
+        }
+    }
+
+    public void endFar() {
+        if (planet != null) {
+            cache.get().coarse = false;
+            planet.coarse(false);
+        }
+    }
+
+    /** {@link #column} in far-terrain mode for {@code cell} (see {@link #beginFar}). Reused by this thread. */
+    public Column farColumn(final int x, final int z, final int cell) {
+        beginFar(cell);
+        try {
+            return column(x, z);
+        } finally {
+            endFar();
+        }
+    }
+
+    /** Shape 3: the abandoned city nearest to (x, z) as {x, z, ground level}, or null (other shapes, or no cities). */
+    public float[] nearestCity(final int x, final int z) {
+        return planet == null ? null : planet.nearestCity(x, z);
     }
 
     public float height(final int x, final int z) {
@@ -116,6 +168,9 @@ public final class TerrainModel {
         final Scratch scratch = new Scratch(), rimScratch = new Scratch();
         final Column rim = new Column();
         final Lake[] lakes = new Lake[64];
+        // far-terrain mode: one uncached column
+        boolean coarse, farValid;
+        final Column far = new Column();
     }
 
     /** Values of a shape-2 column the climate needs after the lakes are applied. */
@@ -290,7 +345,7 @@ public final class TerrainModel {
         final Cache cc = cache.get();
         final Scratch sc = cc.scratch;
         base(x, z, out, tmp, sc);
-        final boolean lake = lakes(x, z, out, tmp, cc);
+        final boolean lake = !cc.coarse && lakes(x, z, out, tmp, cc);
 
         final float height = clamp(out.height, ts.floorY(), ts.ceilingY());
         out.height = height;
