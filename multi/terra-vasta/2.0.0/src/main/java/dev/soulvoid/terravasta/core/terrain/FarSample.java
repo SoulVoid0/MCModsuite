@@ -46,7 +46,7 @@ public final class FarSample {
                         continue;
                     }
                 }
-                final Column col = m.column(ox + i * cell + cell / 2, oz + j * cell + cell / 2);
+                final Column col = m.farColumn(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell);
                 final boolean lake = col.lakeLevel > col.height; // NaN: no lake or river water
                 h[t] = col.height;
                 h[t + 1] = lake ? col.lakeLevel : sea;
@@ -73,7 +73,9 @@ public final class FarSample {
                 return;
             }
             final float d = ss(5f, 400f, -c.elevation);
-            final float sr = T > 0.3f ? 0.10f : 0.12f, sg = T > 0.3f ? 0.52f : 0.40f, sb = T > 0.3f ? 0.58f : 0.55f;
+            // warm water shades into cool water across the tropics' edge instead of stepping
+            final float kt = ss(0.15f, 0.45f, T);
+            final float sr = lerp(0.12f, 0.10f, kt), sg = lerp(0.40f, 0.52f, kt), sb = lerp(0.55f, 0.58f, kt);
             set(o, lerp(sr, 0.02f, d), lerp(sg, 0.07f, d), lerp(sb, 0.20f, d));
             return;
         }

@@ -8,32 +8,42 @@ import java.util.concurrent.ConcurrentHashMap;
 import dev.soulvoid.terravasta.core.noise.Noise;
 
 /**
- * A Terra Vasta planet (world shape 3): 4,000,000 x 2,000,000 blocks, the equator at z = 0 and the poles at
- * z = +-{@link #POLE}, open ocean beyond. Holds the seed's continents and plates and the slow climate fields. Pure
- * function of the seed; one shared instance per seed; thread safe.
+ * A Terra Vasta planet (world shape 3) that fills the world: the equator at z = 0, the poles at z = +-{@link #half}
+ * (the world's horizontal limit) and the same extent east to west. Continents, plates, climate belts and river spacing
+ * scale with that size; landforms (mountain detail, rivers' channels, cities) keep their block sizes. Holds the
+ * seed's continents and plates and the slow climate fields. Pure function of seed and size; one shared instance per
+ * pair; thread safe.
  */
 public final class Planet {
 
-    /** Distance from the equator to a pole (blocks); the principal's choice for 2.0. */
-    public static final int POLE = 1_000_000;
-    /** Half the planet's east-west extent. */
-    public static final int HALF_WIDTH = 2_000_000;
+    private static final Map<Long, Planet> PLANETS = new ConcurrentHashMap<>();
 
-    private static final Map<Integer, Planet> PLANETS = new ConcurrentHashMap<>();
-
-    public static Planet get(final int seed) {
-        return PLANETS.computeIfAbsent(seed, Planet::new);
+    /** The planet of a seed whose poles lie {@code half} blocks from the equator. */
+    public static Planet get(final int seed, final int half) {
+        return PLANETS.computeIfAbsent((long) seed << 32 | (half & 0xffffffffL), k -> new Planet(seed, half));
     }
 
     public final int seed;
+    /** Distance from the equator to each pole, and half the east-west extent (blocks). */
+    public final int half;
+    /** Linear size against the 2.0.0 planet (4,000,000 x 2,000,000): continents, plates and climate belts scale by it. */
+    public final float scale;
+    /** Square root of {@link #scale}: mountain belt widths and how far rain shadows reach. */
+    public final float geo;
+    /** River network node spacing (blocks): grows with the planet so each continent keeps a bounded node count. */
+    public final int riverCell;
     public final Continents continents;
     public final Plates plates;
     private final ThreadLocal<Lattice> lattice = ThreadLocal.withInitial(Lattice::new);
 
-    private Planet(final int seed) {
+    private Planet(final int seed, final int half) {
         this.seed = seed;
-        this.continents = new Continents(seed);
-        this.plates = new Plates(seed, continents);
+        this.half = half;
+        this.scale = Math.max(0.25f, half / 1_414_214f);
+        this.geo = (float) Math.sqrt(scale);
+        this.riverCell = Math.max(4096, Math.round(4096f * scale / 2f / 1024f) * 1024);
+        this.continents = new Continents(seed, half, scale);
+        this.plates = new Plates(seed, continents, half, scale);
     }
 
     /** Random 0..1 for (a, b, k). */
@@ -42,8 +52,8 @@ public final class Planet {
     }
 
     /** 0 at the equator, 1 at a pole (more beyond). */
-    public static float latitude(final int z) {
-        return Math.abs(z) / (float) POLE;
+    public float latitude(final int z) {
+        return Math.abs(z) / (float) half;
     }
 
     // ------------------------------------------------------------------ climate lattice
@@ -103,13 +113,15 @@ public final class Planet {
         final float dir = lat < 0.33f || lat > 0.68f ? 1f : -1f;
         float upMax = 0f;
         final float here = macroRelief(x, z, hit);
-        for (final int d : UP_RELIEF)
-            upMax = Math.max(upMax, macroRelief(x + (int) (dir * d), z, hit) * (1f - d / 400_000f));
+        for (final int d0 : UP_RELIEF) {
+            final float d = d0 * geo;
+            upMax = Math.max(upMax, macroRelief(x + (int) (dir * d), z, hit) * (1f - d0 / 400_000f));
+        }
         out[0] = smoothstep(0.2f, 0.85f, upMax - here * 0.6f);
         out[1] = smoothstep(0.08f, 0.55f, here) * (1f - out[0]);
         float sea = 0f;
         for (final int d : UP_SEA)
-            if (continents.value(x + (int) (dir * d), z, null) < 0f)
+            if (continents.value(x + (int) (dir * d * geo), z, null) < 0f)
                 sea += 0.25f;
         out[2] = sea;
     }
@@ -121,6 +133,6 @@ public final class Planet {
         if (continents.value(x, z, null) < 0f)
             return 0f;
         plates.query(x, z, h);
-        return Faults.envelope(h);
+        return Faults.envelope(h, geo);
     }
 }

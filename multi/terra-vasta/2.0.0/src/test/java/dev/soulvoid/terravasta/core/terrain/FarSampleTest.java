@@ -39,6 +39,18 @@ class FarSampleTest {
         System.out.printf("shifted ring 0: %d ms%n", (System.nanoTime() - t0) / 1_000_000);
         final FarSample fresh = new FarSample(b.ox, b.oz, c, tex);
         fill(m, fresh, null);
+        for (int t = 0, shown = 0; t < tex * tex && shown < 4; t++)
+            if (fresh.h[t * 4] != b.h[t * 4]) {
+                shown++;
+                final int x = b.ox + (t % tex) * c + c / 2, z = b.oz + (t / tex) * c + c / 2;
+                final Column[] k = new Column[1];
+                final Thread th = new Thread(() -> { k[0] = new Column(); m.compute(x, z, k[0], new dev.soulvoid.terravasta.core.noise.Noise.Sample()); });
+                th.start();
+                try { th.join(); } catch (final InterruptedException e) { throw new RuntimeException(e); }
+                final Column here = m.column(x, z);
+                System.out.printf("DEBUG mismatch at %d %d: reused %.4f fresh %.4f clean-thread %.4f (lake %.2f river %.3f city %d road %.2f) this-thread cached %.4f (lake %.2f river %.3f city %d road %.2f)%n",
+                    x, z, b.h[t * 4], fresh.h[t * 4], k[0].height, k[0].lakeLevel, k[0].river, k[0].city, k[0].road, here.height, here.lakeLevel, here.river, here.city, here.road);
+            }
         assertArrayEquals(fresh.h, b.h);
         assertArrayEquals(fresh.c, b.c);
     }

@@ -48,7 +48,8 @@ public record TerrainDensity(Output output, TerrainSettings settings, DensityFun
         Codec.floatRange(-1f, 1f).optionalFieldOf("land_bias", D.landBias()).forGetter(TerrainSettings::landBias),
         Codec.BOOL.optionalFieldOf("caves", D.caves()).forGetter(TerrainSettings::caves),
         Codec.intRange(1, 16).optionalFieldOf("mountain_scale", D.mountainScale()).forGetter(TerrainSettings::mountainScale),
-        Codec.intRange(1, 3).optionalFieldOf("shape", D.shape()).forGetter(TerrainSettings::shape)
+        Codec.intRange(1, 3).optionalFieldOf("shape", D.shape()).forGetter(TerrainSettings::shape),
+        Codec.intRange(100_000, 30_000_000).optionalFieldOf("planet_size", D.planetSize()).forGetter(TerrainSettings::planetSize)
     ).apply(i, TerrainSettings::new));
 
     public static final MapCodec<TerrainDensity> MAP_CODEC = RecordCodecBuilder.mapCodec(i -> i.group(

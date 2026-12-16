@@ -42,12 +42,12 @@ public final class Climate {
      * @param elevation blocks above sea level
      * @param shadow    rain shadow 0..1, windward wetting 0..1 and sea upwind 0..1 ({@link Planet#rainShadow})
      */
-    public static void compute(final int seed, final int x, final int z, final float inland, final float elevation, final float[] shadow,
+    public static void compute(final Planet p, final int x, final int z, final float inland, final float elevation, final float[] shadow,
                                final Out o) {
-        final float lat = Math.min(1.2f, Planet.latitude(z));
-        final int s = sub(seed, 400);
+        final float lat = Math.min(1.2f, p.latitude(z));
+        final int s = sub(p.seed, 400);
         // regional wobble so zone borders are not straight lines
-        final float wob = fbm(sub(s, 1), x, 0f, z, 0f, 98_304, 3, 0.5f);
+        final float wob = fbm(sub(s, 1), x, 0f, z, 0f, Math.round(98_304 * p.scale), 3, 0.5f);
         float t = 27f - 52f * (float) Math.pow(lat, 1.8) + 5f * wob;
         t -= 6.5f * Math.max(0f, elevation) / 1000f;
         final float sea = inland < 0f ? 1f : 1f - smoothstep(0f, 0.5f, inland);

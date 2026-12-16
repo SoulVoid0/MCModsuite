@@ -48,14 +48,15 @@ public final class Faults {
 
     /**
      * @param mountainHeight tallest belts above the land around them; {@code oceanDepth} abyssal depth;
-     *                       {@code mountainScale} widens everything for very tall worlds
+     *                       {@code mountainScale} widens everything for very tall worlds; {@code geo} widens the belts
+     *                       with the planet's size ({@link Planet#geo})
      */
-    public Faults(final int seed, final float mountainHeight, final float oceanDepth, final int mountainScale) {
+    public Faults(final int seed, final float mountainHeight, final float oceanDepth, final int mountainScale, final float geo) {
         this.s = sub(seed, 500);
         this.mh = mountainHeight;
         this.ocean = oceanDepth;
         this.ms = mountainScale;
-        this.wScale = 1f + 0.15f * (mountainScale - 1);
+        this.wScale = (1f + 0.15f * (mountainScale - 1)) * geo;
     }
 
     /** Width of the mountain belt on the overriding plate of a converging edge (blocks, unscaled). */
@@ -78,7 +79,7 @@ public final class Faults {
      * Rough height 0..~1.5 of the fault-built mountains (for rain shadows; no detail): the convergent belts and the
      * transpression ridges.
      */
-    public static float envelope(final Plates.Hit h) {
+    public static float envelope(final Plates.Hit h, final float geo) {
         float sum = 0f;
         for (int i = 0; i < h.n; i++) {
             final Plates.Edge e = h.e[i];
@@ -87,7 +88,7 @@ public final class Faults {
             final float wc = e.wReverse + 0.5f * e.wOblique;
             if (wc <= 0f)
                 continue;
-            sum += e.weight * wc * convStrength(e) * beltProfile(e.u, beltWidth(e), e.thrust);
+            sum += e.weight * wc * convStrength(e) * beltProfile(e.u, beltWidth(e) * geo, e.thrust);
         }
         return sum;
     }

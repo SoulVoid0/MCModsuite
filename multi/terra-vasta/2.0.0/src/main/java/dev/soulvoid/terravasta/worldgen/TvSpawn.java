@@ -92,7 +92,7 @@ public final class TvSpawn {
         for (int i = 0; i < cs.count; i++)
             order[i] = i;
         java.util.Arrays.sort(order, java.util.Comparator.comparingDouble(
-            i -> Math.abs(Math.abs(cs.cz[i]) / dev.soulvoid.terravasta.core.planet.Planet.POLE - 0.45) + Math.abs(cs.cx[i]) / 4_000_000.0));
+            i -> Math.abs(Math.abs(cs.cz[i]) / (double) m.planet().half - 0.45) + Math.abs(cs.cx[i]) / (4.0 * m.planet().half)));
         for (final int i : order) {
             final int step = 2048;
             for (int r = 0; r <= (int) cs.radius[i]; r += step) {

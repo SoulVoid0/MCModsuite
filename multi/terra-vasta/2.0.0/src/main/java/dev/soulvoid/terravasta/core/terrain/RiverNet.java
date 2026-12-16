@@ -8,7 +8,7 @@ import java.util.stream.IntStream;
 import dev.soulvoid.terravasta.core.planet.Climate;
 
 /**
- * The drainage network of one continent (world shape 3). A lattice of jittered nodes {@link #CELL} blocks apart covers
+ * The drainage network of one continent (world shape 3). A lattice of jittered nodes {@link #cell} blocks apart covers
  * the continent; each node samples the terrain and climate. A priority flood from the sea gives every land node the
  * neighbour its water runs to, along the lowest way out, so every river reaches the sea; closed hollows become lakes
  * at the height of their outlet. Discharge is the rain gathered from everything upstream; water levels never rise
@@ -24,7 +24,8 @@ import dev.soulvoid.terravasta.core.planet.Climate;
  */
 final class RiverNet {
 
-    static final int CELL = 4096;
+    /** Node spacing (blocks); grows with the planet ({@code Planet.riverCell}). */
+    final int cell;
     /** River kinds: pattern (low 3 bits) | regime | tributary flag. */
     static final int STRAIGHT = 1, MEANDERING = 2, BRAIDED = 3, DELTA = 4;
     static final int PERENNIAL = 1 << 3, INTERMITTENT = 2 << 3, EXOTIC = 3 << 3;
@@ -53,13 +54,14 @@ final class RiverNet {
         Node sample(int x, int z);
     }
 
-    RiverNet(final int seed, final int sea, final int continent, final float cx, final float cz, final float bound, final Sampler sampler) {
+    RiverNet(final int seed, final int sea, final int continent, final float cx, final float cz, final float bound, final int cell, final Sampler sampler) {
+        this.cell = cell;
         this.s = sub(seed, 600 + continent);
         this.sea = sea;
-        final float b = bound + CELL;
-        ox = Math.floorDiv((int) (cx - b), CELL);
-        oz = Math.floorDiv((int) (cz - b), CELL);
-        nx = (int) Math.ceil(2 * b / CELL) + 2;
+        final float b = bound + cell;
+        ox = Math.floorDiv((int) (cx - b), cell);
+        oz = Math.floorDiv((int) (cz - b), cell);
+        nx = (int) Math.ceil(2 * b / cell) + 2;
         nz = nx;
         final int n = nx * nz;
         px = new float[n];
@@ -70,8 +72,8 @@ final class RiverNet {
         land = new boolean[n];
         IntStream.range(0, n).parallel().forEach(i -> {
             final int gx = i % nx + ox, gz = i / nx + oz;
-            px[i] = (gx + 0.5f + 0.7f * (TerrainModel.rnd(s, gx, gz, 1) - 0.5f)) * CELL;
-            pz[i] = (gz + 0.5f + 0.7f * (TerrainModel.rnd(s, gx, gz, 2) - 0.5f)) * CELL;
+            px[i] = (gx + 0.5f + 0.7f * (TerrainModel.rnd(s, gx, gz, 1) - 0.5f)) * cell;
+            pz[i] = (gz + 0.5f + 0.7f * (TerrainModel.rnd(s, gx, gz, 2) - 0.5f)) * cell;
             final Node nd = sampler.sample((int) px[i], (int) pz[i]);
             h[i] = nd.height();
             rain[i] = nd.rain();
@@ -123,11 +125,12 @@ final class RiverNet {
         // discharge, catchment rain, highest ground upstream, and water levels that never rise downstream
         q = new float[n];
         lev = new float[n];
+        final float af = (cell / 4096f) * (cell / 4096f); // a node drains this many 4096-block cells
         final float[] sumRain = new float[n], cnt = new float[n], maxUp = new float[n], lmin = new float[n], maxDonor = new float[n];
         Arrays.fill(lmin, Float.MAX_VALUE);
         for (int j = no - 1; j >= 0; j--) {
             final int c = order[j];
-            q[c] += Math.max(0f, rain[c] - 300f) / 1000f + 0.04f;
+            q[c] += (Math.max(0f, rain[c] - 300f) / 1000f + 0.04f) * af;
             sumRain[c] += rain[c];
             cnt[c] += 1f;
             maxUp[c] = Math.max(maxUp[c], h[c]);
@@ -272,7 +275,7 @@ final class RiverNet {
 
     /** Output of {@link #apply}: changes the height of {@code col} and sets river, lake level and kind. */
     void apply(final int x, final int z, final Column col) {
-        final int gx = Math.floorDiv(x, CELL) - ox, gz = Math.floorDiv(z, CELL) - oz;
+        final int gx = Math.floorDiv(x, cell) - ox, gz = Math.floorDiv(z, cell) - oz;
         final float h0 = col.height;
         float hv = h0;
         float bestD = Float.MAX_VALUE, bestW = 0f, bestLevel = 0f, bestDepth = 0f;
@@ -424,7 +427,7 @@ final class RiverNet {
         }
         // lakes of the network: hollows below their outlet. A smooth blob around the lake nodes (bilinear weight)
         // bounds each lake; inside it the water fills the ground below the level; a rim at the blob's edge holds it in
-        final float fx = (float) x / CELL - 0.5f - ox, fz = (float) z / CELL - 0.5f - oz;
+        final float fx = (float) x / cell - 0.5f - ox, fz = (float) z / cell - 0.5f - oz;
         final int lx = (int) Math.floor(fx), lz = (int) Math.floor(fz);
         final float tx = fx - lx, tz = fz - lz;
         float wl = 0f, lvl = Float.NaN;

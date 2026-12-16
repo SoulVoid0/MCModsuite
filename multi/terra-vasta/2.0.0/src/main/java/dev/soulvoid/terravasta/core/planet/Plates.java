@@ -58,17 +58,23 @@ public final class Plates {
     public static final String[] KIND_NAMES = {"none", "reverse", "thrust", "normal", "strike-slip", "oblique-slip"};
 
     /** Junction blend distance (warped blocks): the second and third boundaries fade in within this of a junction. */
-    private static final float JUNCTION = 60_000f;
+    private final float junction;
+    /** Boundary meander: period and amplitude of the large warp (blocks). */
+    private final int warpP;
+    private final float warpA;
 
     private final int s;
     private final float[] px, pz, vx, vz;
     private final boolean[] continental;
     public final int count;
 
-    Plates(final int seed, final Continents continents) {
+    Plates(final int seed, final Continents continents, final int half, final float L) {
         this.s = sub(seed, 300);
+        junction = 60_000f * L;
+        warpP = Math.round(262_144f * L);
+        warpA = 60_000f * L;
         // a grid of cells over the planet and a margin of ocean around it, one jittered plate per cell, plus microplates
-        final int gx = 12, gz = 6, cell = 500_000, micro = 12;
+        final int gx = 9, gz = 9, cell = Math.round(2.2f * half / 9f), micro = 16;
         count = gx * gz + micro;
         px = new float[count];
         pz = new float[count];
@@ -78,12 +84,12 @@ public final class Plates {
         int i = 0;
         for (int cz = 0; cz < gz; cz++)
             for (int cx = 0; cx < gx; cx++, i++) {
-                px[i] = (cx - gx / 2) * (float) cell + cell * (0.15f + 0.7f * Planet.rnd(s, cx, cz, 1));
-                pz[i] = (cz - gz / 2) * (float) cell + cell * (0.15f + 0.7f * Planet.rnd(s, cx, cz, 2));
+                px[i] = (cx - gx * 0.5f) * cell + cell * (0.15f + 0.7f * Planet.rnd(s, cx, cz, 1));
+                pz[i] = (cz - gz * 0.5f) * cell + cell * (0.15f + 0.7f * Planet.rnd(s, cx, cz, 2));
             }
         for (int k = 0; k < micro; k++, i++) {
-            px[i] = (Planet.rnd(s, k, -7, 3) * 2f - 1f) * Planet.HALF_WIDTH * 0.9f;
-            pz[i] = (Planet.rnd(s, k, -7, 4) * 2f - 1f) * Planet.POLE * 0.9f;
+            px[i] = (Planet.rnd(s, k, -7, 3) * 2f - 1f) * half * 0.9f;
+            pz[i] = (Planet.rnd(s, k, -7, 4) * 2f - 1f) * half * 0.9f;
         }
         for (int k = 0; k < count; k++) {
             final double ang = Planet.rnd(s, k, 11, 5) * Math.PI * 2;
@@ -116,8 +122,8 @@ public final class Plates {
     /** Fills {@code h} for block (x, z). */
     public void query(final int x, final int z, final Hit h) {
         // warped position: plate boundaries meander instead of running straight
-        final float qx = x + fbm(sub(s, 10), x, 0f, z, 0f, 262_144, 3, 0.5f) * 60_000f + fbm(sub(s, 12), x, 0f, z, 0f, 16_384, 2, 0.5f) * 1_800f;
-        final float qz = z + fbm(sub(s, 11), x, 0f, z, 0f, 262_144, 3, 0.5f) * 60_000f + fbm(sub(s, 13), x, 0f, z, 0f, 16_384, 2, 0.5f) * 1_800f;
+        final float qx = x + fbm(sub(s, 10), x, 0f, z, 0f, warpP, 3, 0.5f) * warpA + fbm(sub(s, 12), x, 0f, z, 0f, 16_384, 2, 0.5f) * 1_800f;
+        final float qz = z + fbm(sub(s, 11), x, 0f, z, 0f, warpP, 3, 0.5f) * warpA + fbm(sub(s, 13), x, 0f, z, 0f, 16_384, 2, 0.5f) * 1_800f;
         int i1 = 0, i2 = 1, i3 = 2;
         float d1 = Float.MAX_VALUE, d2 = Float.MAX_VALUE, d3 = Float.MAX_VALUE;
         for (int k = 0; k < count; k++) {
@@ -138,7 +144,7 @@ public final class Plates {
         // the nearest boundary counts fully; the others fade in towards the junction of the three plates
         h.n = 0;
         edge(h, i1, i2, qx, qz, 1f);
-        final float w13 = 1f - smoothstep(0f, JUNCTION, r3 - r2), w23 = 1f - smoothstep(0f, JUNCTION, r3 - r1);
+        final float w13 = 1f - smoothstep(0f, junction, r3 - r2), w23 = 1f - smoothstep(0f, junction, r3 - r1);
         if (w13 > 0f)
             edge(h, i1, i3, qx, qz, w13);
         if (w23 > 0f)

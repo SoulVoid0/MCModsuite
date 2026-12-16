@@ -19,7 +19,7 @@ import dev.soulvoid.terravasta.core.planet.Continents;
 /** World shape 3 rivers: every type present, every river reaches the sea or a lake, levels never rise downstream. */
 class RiverTest {
 
-    static final TerrainSettings PLANET = new TerrainSettings(63, -2032, 2032, 393216, 2060f, 1800f, 1f, -0.15f, true, 1, 3);
+    static final TerrainSettings PLANET = new TerrainSettings(63, -2032, 2032, 393216, 2060f, 1800f, 1f, -0.15f, true, 1, 3, 8_380_000);
 
     @Test
     void networks() throws Exception {

@@ -17,6 +17,75 @@ class CityTest {
 
     static final TerrainSettings PLANET = RiverTest.PLANET;
 
+    /** /locate: the nearest city is a real city, on land, and no farther than the nearest one on the closest continent. */
+    @Test
+    void nearestCity() {
+        final TerrainModel m = TerrainModel.get(Long.getLong("tv.seed", 42L), PLANET);
+        final PlanetTerrain pt = m.planetTerrain();
+        final Continents cs = pt.planet.continents;
+        for (final int[] p : new int[][] {{0, 0}, {1_500_000, -2_000_000}, {-6_000_000, 5_000_000}}) {
+            final long t0 = System.nanoTime();
+            final float[] c = m.nearestCity(p[0], p[1]);
+            assertNotNull(c, "a city exists");
+            final double d = Math.hypot(c[0] - p[0], c[1] - p[1]);
+            System.out.printf("nearest city to %d %d: %.0f %.0f (ground %.0f), %.0f km, %d ms%n", p[0], p[1], c[0], c[1], c[2], d / 1000,
+                (System.nanoTime() - t0) / 1_000_000);
+            boolean real = false;
+            for (int k = 0; k < cs.count && !real; k++)
+                for (final Civ.City city : pt.civ(k).cities)
+                    real |= city.x == c[0] && city.z == c[1];
+            assertTrue(real, "is one of the cities");
+            assertTrue(c[2] > PLANET.seaLevel(), "on land");
+            int near = 0;
+            for (int k = 1; k < cs.count; k++)
+                if (Math.hypot(cs.cx[k] - p[0], cs.cz[k] - p[1]) < Math.hypot(cs.cx[near] - p[0], cs.cz[near] - p[1]))
+                    near = k;
+            for (final Civ.City city : pt.civ(near).cities)
+                assertTrue(Math.hypot(city.x - p[0], city.z - p[1]) >= d - 1, "a nearer city on the closest continent");
+        }
+    }
+
+    /** Columns inside a city are city ground (flattened, marked), on every city of a continent. */
+    @Test
+    void cityColumns() {
+        final TerrainModel m = TerrainModel.get(Long.getLong("tv.seed", 42L), PLANET);
+        final PlanetTerrain pt = m.planetTerrain();
+        int bad = 0, n = 0;
+        for (final Civ.City c : pt.civ(0).cities) {
+            final Column col = m.column((int) (c.x - c.r / 2), (int) c.z);
+            n++;
+            if (col.city == 0 || Math.abs(col.height - c.ground) > 0.6f) {
+                bad++;
+                System.out.printf("city at %.0f %.0f r %.0f ground %d: column continent %d height %.1f city %d river %.2f%n", c.x, c.z, c.r,
+                    c.ground, col.continentId, col.height, col.city, col.river);
+            }
+        }
+        System.out.printf("city columns: %d of %d not city%n", bad, n);
+        assertEquals(0, bad, "columns inside cities that are not city");
+    }
+
+    /** The autotest's vast world (seed and settings of vast_planet.json): the city by spawn is city ground. */
+    @Test
+    void vastWorldCity() {
+        final TerrainSettings vast = new TerrainSettings(63, -4096, 28672, 786432, 3000f, 12000f, 1f, -0.15f, true, 8, 3, 8_380_000);
+        final TerrainModel m = TerrainModel.get(-56418855333556571L, vast);
+        final float[] c = m.nearestCity(1581628, -3235736);
+        System.out.printf("vast: nearest city %s%n", java.util.Arrays.toString(c));
+        Civ.City city = null;
+        for (final Civ.City k : m.planetTerrain().civ(m.column((int) c[0], (int) c[1]).continentId).cities)
+            if (k.x == c[0] && k.z == c[1])
+                city = k;
+        System.out.printf("vast: city %s on the centre column's continent%n", city == null ? "NOT" : "found");
+        for (int d = 0; d <= 600; d += 100) {
+            final Column col = m.column((int) c[0] - d, (int) c[1]);
+            System.out.printf("  %d west: height %.1f city %d continent %d river %.2f%n", d, col.height, col.city, col.continentId, col.river);
+        }
+        assertNotNull(city, "the city belongs to the continent it stands on");
+        final Column in = m.column((int) (c[0] - city.r / 2), (int) c[1]);
+        assertEquals(1, in.city, "inside the city");
+        assertEquals(city.ground, in.height, 0.6f, "city ground is level (ruins stand only there)");
+    }
+
     @Test
     void citiesAndRoads() throws Exception {
         final long seed = Long.getLong("tv.seed", 42L);
