@@ -42,7 +42,9 @@ public final class FarBiomes {
     public static final int MAX_BIOMES = 1024, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 128;
     public static final int TREE_CAP = TREE_W * TREE_H / 2;
     private static final int[] CAP_PER_CELL = {3, 2, 1, 1};
-    private static final int STRUCTURE_CAP = 4096;
+    private static final int STRUCTURE_CAP = 6144;
+    /** Smallest city or farm building drawn in each tree ring. */
+    private static final float[] FAR_MIN_HEIGHT = {0f, 6f, 20f, 40f};
     public static final int UNKNOWN = 0xFFFF;
 
     /** Biome at a block, from the world's biome source. */
@@ -289,7 +291,7 @@ public final class FarBiomes {
                 try {
                     final Column c = m.column(x, z);
                     h[j * tex + i] = c.height;
-                    bare[j * tex + i] = c.city != 0 || c.road > 0f;
+                    bare[j * tex + i] = c.city != 0 || c.road > 0f || c.farm != 0;
                     final int y = (int) Math.floor(Math.max(c.height, sea - 40));
                     out[j * tex + i] = (short) idOf(s.at(x, y, z));
                 } finally {
@@ -306,11 +308,11 @@ public final class FarBiomes {
             trees = new float[Math.min(TREE_CAP, (wantTrees ? (tex - 2) * (tex - 2) * cap : 0) + STRUCTURE_CAP) * 8];
             final int maxTrees = trees.length / 8;
             final FarStructures.Scanner sc = scanner;
-            if (sc != null && dev.soulvoid.terravasta.Config.LOD_STRUCTURES.get()) {
+            if (dev.soulvoid.terravasta.Config.LOD_STRUCTURES.get()) {
                 final float[] tr = trees;
                 final int[] n = {0};
                 final int limit = Math.min(maxTrees, STRUCTURE_CAP);
-                sc.scan(q.ox + cell, q.oz + cell, q.ox + (tex - 1) * cell, q.oz + (tex - 1) * cell, (x, z, hw, hh, wall, roof, shape) -> {
+                final FarStructures.Sink sink = (x, z, hw, hh, wall, roof, shape) -> {
                     if (n[0] >= limit || stop)
                         return false;
                     final float ht = m.column(x, z).height;
@@ -326,7 +328,12 @@ public final class FarBiomes {
                     tr[o + 6] = hh;
                     tr[o + 7] = roof;
                     return true;
-                });
+                };
+                final int x0 = q.ox + cell, z0 = q.oz + cell, x1 = q.ox + (tex - 1) * cell, z1 = q.oz + (tex - 1) * cell;
+                // the mod's own cities and farms first (nearer rings show smaller buildings), then vanilla's structures
+                m.farBuildings(x0, z0, x1, z1, FAR_MIN_HEIGHT[q.ring], sink::building);
+                if (sc != null)
+                    sc.scan(x0, z0, x1, z1, sink);
                 count = n[0];
             }
             if (wantTrees)

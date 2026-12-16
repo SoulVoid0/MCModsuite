@@ -54,7 +54,20 @@ final class RiverNet {
         Node sample(int x, int z);
     }
 
-    RiverNet(final int seed, final int sea, final int continent, final float cx, final float cz, final float bound, final int cell, final Sampler sampler) {
+    /** The ground height without rivers, for the water level profiles. */
+    interface Ground {
+        float height(int x, int z);
+    }
+
+    /** Water level along each river segment, {@link #prof}[i][k] at u = k / (length - 1); null for non-rivers. */
+    private final float[][] prof;
+    /** Lake shores: per lake node, the distance to the shore along {@link #RAYS} directions; null elsewhere. */
+    private final float[][] rim;
+    private static final int RAYS = 32;
+    private final float rimMax;
+
+    RiverNet(final int seed, final int sea, final int continent, final float cx, final float cz, final float bound, final int cell, final Sampler sampler,
+             final Ground ground) {
         this.cell = cell;
         this.s = sub(seed, 600 + continent);
         this.sea = sea;
@@ -121,6 +134,45 @@ final class RiverNet {
         for (int i = 0; i < n; i++)
             if (land[i] && F[i] - h[i] > 22f && F[i] > sea + 2f)
                 lake[i] = (float) Math.floor(F[i]);
+        // the nodes are far apart, so the flood can only bound a lake by the passes between nodes; the real ground
+        // between them decides the lake: rays from the lake node find the lowest rim around it, which sets the
+        // level, and the shore along each ray. Water fills only inside that shore.
+        rim = new float[n][];
+        rimMax = 0.9f * cell;
+        final float rstep = Math.max(48f, cell / 128f);
+        IntStream.range(0, n).parallel().forEach(i -> {
+            if (lake[i] != lake[i])
+                return;
+            final int steps = (int) (rimMax / rstep);
+            final float[][] g = new float[RAYS][steps + 1];
+            float level = lake[i];
+            for (int j = 0; j < RAYS; j++) {
+                final double a = 2 * Math.PI * j / RAYS;
+                final float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                float mx = -Float.MAX_VALUE;
+                for (int t = 1; t <= steps; t++) {
+                    g[j][t] = ground.height(Math.round(px[i] + ca * t * rstep), Math.round(pz[i] + sa * t * rstep));
+                    mx = Math.max(mx, g[j][t]);
+                }
+                level = Math.min(level, mx);
+            }
+            level = (float) Math.floor(level);
+            if (level < h[i] + 3f || level <= sea + 1f) {
+                lake[i] = Float.NaN;
+                return;
+            }
+            final float[] rd = new float[RAYS];
+            for (int j = 0; j < RAYS; j++) {
+                rd[j] = rimMax;
+                for (int t = 1; t <= steps; t++)
+                    if (g[j][t] >= level) {
+                        rd[j] = (t - 0.5f) * rstep;
+                        break;
+                    }
+            }
+            lake[i] = level;
+            rim[i] = rd;
+        });
 
         // discharge, catchment rain, highest ground upstream, and water levels that never rise downstream
         q = new float[n];
@@ -212,6 +264,50 @@ final class RiverNet {
             if (!land[r] && q[i] >= 400f && slope < 0.003f && regime != INTERMITTENT && deltas < deltaAt.length)
                 deltaAt[deltas++] = i;
         }
+        // water level profiles: each river samples the ground along its own curve; the water stays a few blocks below
+        // it and never rises downstream, so a river cuts down through high ground instead of riding over low ground
+        // on raised banks. Tributaries end at the level of the river they join.
+        final int step = Math.max(512, cell / 16);
+        final float[][] gr = new float[n][];
+        IntStream.range(0, n).parallel().forEach(i -> {
+            if (kind[i] == 0)
+                return;
+            final int r = recv[i];
+            final float ex = px[r] - px[i], ez = pz[r] - pz[i], len = (float) Math.sqrt(ex * ex + ez * ez);
+            final int K = Math.max(2, (int) Math.ceil(len / step));
+            final float[] g = new float[K + 1];
+            for (int k = 0; k <= K; k++) {
+                final float u = k / (float) K, off = curve(i, u);
+                g[k] = ground.height(Math.round(px[i] + ex * u - ez / len * off), Math.round(pz[i] + ez * u + ex / len * off));
+            }
+            gr[i] = g;
+        });
+        prof = new float[n][];
+        final float[] endMin = new float[n];
+        Arrays.fill(endMin, Float.MAX_VALUE);
+        for (int j = no - 1; j >= 0; j--) {
+            final int c = order[j];
+            if (kind[c] == 0)
+                continue;
+            final float[] g = gr[c], p = new float[g.length];
+            // a lake's outflow leaves at the lake's level; rivers flowing in end under its water
+            p[0] = lake[c] == lake[c] ? lake[c] : Math.max(sea, Math.min(lev[c], endMin[c]));
+            for (int k = 1; k < p.length; k++)
+                p[k] = Math.max(sea, Math.min(p[k - 1], g[k] - 3f));
+            final int r = recv[c];
+            if (!land[r])
+                p[p.length - 1] = sea;
+            else
+                endMin[r] = Math.min(endMin[r], p[p.length - 1]);
+            prof[c] = p;
+        }
+        for (int i = 0; i < n; i++)
+            if (prof[i] != null && land[recv[i]]) {
+                final float[] p = prof[i];
+                final float end = prof[recv[i]] != null ? prof[recv[i]][0] : Math.max(sea, Math.min(lev[recv[i]], endMin[recv[i]]));
+                p[p.length - 1] = Math.min(p[p.length - 1], end);
+            }
+
         dAx = new float[deltas];
         dAz = new float[deltas];
         dDx = new float[deltas];
@@ -232,6 +328,26 @@ final class RiverNet {
             dK[d] = Math.max(3, Math.min(6, 2 + (int) (q[i] / 1500f)));
             dKind[d] = DELTA | (kind[i] & (7 << 3));
         }
+    }
+
+    /** Water level of river segment {@code i} at {@code u} (0 at its node, 1 where it joins the next). */
+    float levelAt(final int i, final float u) {
+        final float[] p = prof[i];
+        final float f = clamp(u, 0f, 1f) * (p.length - 1);
+        final int k = Math.min(p.length - 2, (int) f);
+        return lerp(p[k], p[k + 1], f - k);
+    }
+
+    /** Sideways offset of segment {@code i}'s curve from its chord at {@code u}; the same curve {@link #apply} draws. */
+    float curve(final int i, final float u) {
+        final float pi = (float) Math.PI;
+        final float bend = a1[i] * (float) Math.sin(pi * k1[i] * u);
+        final float ph = (i & 7) * 0.8f;
+        final float mod = 0.55f + 0.45f * (float) Math.sin(2 * pi * 2.3f * u + ph);
+        final float wm = Math.max(1, k2[i] / 3);
+        final float uw = u + 0.55f * (float) Math.sin(2 * pi * wm * u) / (2 * pi * wm);
+        final float sn = (float) Math.sin(pi * k2[i] * uw), sn2 = (float) Math.sin(2 * pi * k2[i] * uw);
+        return bend + a2[i] * mod * (sn + 0.18f * sn2);
     }
 
     private static final int[] DX = {1, -1, 0, 0, 1, 1, -1, -1}, DZ = {0, 0, 1, -1, 1, -1, 1, -1};
@@ -329,8 +445,7 @@ final class RiverNet {
                     d = (float) Math.hypot(d, along);
                     dB = (float) Math.hypot(dB, along);
                 }
-                final float lr = land[r] ? lev[r] : sea;
-                final float level = lerp(lev[i], lr, u);
+                final float level = levelAt(i, u);
                 // the valley: a flat floodplain over the meander belt, then the valley sides
                 final float floor = level + 1.2f + 0.8f * fbm(sub(s, 9), x, 0f, z, 0f, 96, 2, 0.5f);
                 final float wv = 1f - smoothstep(fp, fp + side, dB);
@@ -360,7 +475,7 @@ final class RiverNet {
                         final float ra = len / k2[i] * 0.3f, rb = a2[i] * 0.4f;
                         final float qq = (float) Math.sqrt(du * du / (ra * ra) + dv * dv / (rb * rb));
                         if (Math.abs(qq - 1f) * rb < hw * 0.9f && dv * sg > 0f) {
-                            oxLevel = (float) Math.floor(lerp(lev[i], lr, uc));
+                            oxLevel = (float) Math.floor(levelAt(i, uc));
                             oxBed = oxLevel - 0.6f * depth[i];
                         }
                     }
@@ -385,8 +500,8 @@ final class RiverNet {
                 if (wet)
                     water = (float) Math.floor(bestLevel);
             } else if (wet) {
-                // banks hold the water in
-                hOut = Math.max(hOut, bestLevel + 1f);
+                // banks hold the water in, but never build a wall: at most a low levee over the ground
+                hOut = Math.max(hOut, Math.min(bestLevel + 1f, hv + 2f));
             }
         }
         if (oxLevel == oxLevel && Float.isNaN(water) && hOut > oxBed) {
@@ -425,29 +540,35 @@ final class RiverNet {
                 }
             }
         }
-        // lakes of the network: hollows below their outlet. A smooth blob around the lake nodes (bilinear weight)
-        // bounds each lake; inside it the water fills the ground below the level; a rim at the blob's edge holds it in
-        final float fx = (float) x / cell - 0.5f - ox, fz = (float) z / cell - 0.5f - oz;
-        final int lx = (int) Math.floor(fx), lz = (int) Math.floor(fz);
-        final float tx = fx - lx, tz = fz - lz;
-        float wl = 0f, lvl = Float.NaN;
-        for (int k = 0; k < 4; k++) {
-            final int ax = lx + (k & 1), az = lz + (k >> 1);
-            if (ax < 0 || az < 0 || ax >= nx || az >= nz)
-                continue;
-            final float lk = lake[az * nx + ax];
-            if (lk == lk) {
-                wl += ((k & 1) == 1 ? tx : 1f - tx) * ((k >> 1) == 1 ? tz : 1f - tz);
-                lvl = Float.isNaN(lvl) ? lk : Math.max(lvl, lk);
+        // lakes of the network: inside the shore traced from each lake node the water fills the ground below the
+        // level; just past the shore a low lip closes small gaps between the traced directions
+        float lvl = Float.NaN, lip = Float.NaN;
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++) {
+                final int ax = gx + dx, az = gz + dz;
+                if (ax < 0 || az < 0 || ax >= nx || az >= nz)
+                    continue;
+                final int i = az * nx + ax;
+                final float[] rd = rim[i];
+                if (rd == null)
+                    continue;
+                final float vx = x - px[i], vz = z - pz[i], d = (float) Math.sqrt(vx * vx + vz * vz);
+                if (d > rimMax + 64f)
+                    continue;
+                float a = (float) (Math.atan2(vz, vx) / (2 * Math.PI)) * RAYS;
+                if (a < 0f)
+                    a += RAYS;
+                final int j0 = Math.min(RAYS - 1, (int) a);
+                final float shore = lerp(rd[j0], rd[(j0 + 1) % RAYS], a - j0);
+                if (d < shore)
+                    lvl = Float.isNaN(lvl) ? lake[i] : Math.max(lvl, lake[i]);
+                else if (d < shore + 64f)
+                    lip = Float.isNaN(lip) ? lake[i] : Math.max(lip, lake[i]);
             }
-        }
-        if (lvl == lvl && Float.isNaN(water)) {
-            wl += 0.18f * fbm(sub(s, 13), x, 0f, z, 0f, 1536, 2, 0.5f);
-            if (wl > 0.5f && hOut < lvl)
-                water = lvl;
-            else if (wl > 0.3f && hOut < lvl + 1f && outKind == 0)
-                hOut = lvl + 1f;
-        }
+        if (lvl == lvl && hOut < lvl && (Float.isNaN(water) || water < lvl))
+            water = lvl;
+        else if (Float.isNaN(lvl) && lip == lip && hOut < lip + 1f && hOut > lip - 6f && outKind == 0)
+            hOut = lip + 1f;
         col.height = hOut;
         col.elevation = hOut - sea;
         col.river = Math.max(col.river, riverV);

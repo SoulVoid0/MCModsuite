@@ -57,6 +57,20 @@ public final class TerrainModel {
             planet.ruins(x0, z0, sink);
     }
 
+    /** Receives one far-terrain building box: centre, half width, height, wall and roof colours (RGB), shape. */
+    public interface BuildingSink {
+        boolean building(int x, int z, float halfWidth, float height, int wall, int roof, int shape);
+    }
+
+    /**
+     * Shape 3: the buildings of the abandoned cities and farms in a block area, at least {@code minHeight} tall, as
+     * boxes for the far terrain. Nothing in older shapes.
+     */
+    public void farBuildings(final int minX, final int minZ, final int maxX, final int maxZ, final float minHeight, final BuildingSink sink) {
+        if (planet != null)
+            planet.farBuildings(minX, minZ, maxX, maxZ, minHeight, sink);
+    }
+
     /** Shape 3: the abandoned cities of the continent around (x, z) as {x, z, radius, ground} rows; none elsewhere. */
     public float[][] cities(final int x, final int z) {
         if (planet == null)
@@ -68,6 +82,20 @@ public final class TerrainModel {
         final float[][] out = new float[cs.length][];
         for (int i = 0; i < cs.length; i++)
             out[i] = new float[] {cs[i].x, cs[i].z, cs[i].r, cs[i].ground};
+        return out;
+    }
+
+    /** Shape 3: the farmsteads of the continent around (x, z) as {x0, z0, width, depth, ground} rows; none elsewhere. */
+    public int[][] farms(final int x, final int z) {
+        if (planet == null)
+            return new int[0][];
+        final int ci = planet.planet.continents.nearest(x, z);
+        if (ci < 0)
+            return new int[0][];
+        final Civ.Farm[] fs = planet.civ(ci).farms;
+        final int[][] out = new int[fs.length][];
+        for (int i = 0; i < fs.length; i++)
+            out[i] = new int[] {fs[i].x0, fs[i].z0, fs[i].w, fs[i].d, fs[i].ground};
         return out;
     }
 
@@ -83,6 +111,7 @@ public final class TerrainModel {
     private void base(final int x, final int z, final Column out, final Noise.Sample tmp, final Scratch sc) {
         out.city = 0;
         out.road = 0f;
+        out.farm = 0;
         out.lakeLevel = Float.NaN;
         out.riverKind = 0;
         if (planet != null)
@@ -200,6 +229,7 @@ public final class TerrainModel {
         out.rockWeight = 0f;
         out.city = 0;
         out.road = 0f;
+        out.farm = 0;
         if (ts.continental()) {
             computeContinental(x, z, out, tmp);
             return;

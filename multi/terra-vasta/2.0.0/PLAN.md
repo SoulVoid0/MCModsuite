@@ -98,3 +98,23 @@ what to improve. Principal's choices: planet with poles at z = ±1,000,000 (equa
   sparse. Far rings of 1,024+ block cells skip rivers, lakes, cities and roads (finer than a texel).
 - Tests: the whole planet (land share, every quadrant, outer land, zones), the real autotest world's city, /locate
   lookup. Autotest: 8 scenes plus the full run, 52 to 116 fps, /locate checked in game.
+
+## 2.0.2
+
+- **No more water walls.** The river network's lakes were filled to the pass between nodes 12,288 blocks apart, so a
+  lake could stand 1,400 blocks above the land on a rim wall (seen as a "river on a wall"). Lakes are now traced from
+  real ground: 32 rays from each lake node find the lowest rim (the level) and the shore in each direction; water fills
+  only inside it, with a low lip at most 6 blocks high. Rivers get a water level profile sampled along their own
+  curve every 768 blocks: a few blocks under the ground, never rising downstream, tributaries ending at the level of
+  the river they join, so rivers cut down through high ground instead of riding over low ground. Banks are a low
+  levee (2 blocks at most), never a wall. Test: 400 segments, 25,000 water columns, 0.1% leaking, nothing raised over
+  4 blocks (was 1,170).
+- **Rural areas.** Up to 2,000 farmsteads a continent round every city and along the roads, on level, farmable,
+  dry ground clear of river valleys, lakes and cities (`FarmPlan`, built per chunk like the cities): a fenced
+  rectangle with a yard (farmhouse, big barn in red or dark timber, stone silo, hay) and strips of fields with dirt
+  tracks between them: farmland with a water channel every nine blocks, wheat, carrots, potatoes or beetroot at all
+  stages, pastures, fallow fields; weeds over the rows, missing fence posts, holes in the roofs.
+- **Cities and farms in the far terrain.** Every standing city building becomes a far box (towers in glass and
+  concrete colours, apartments, houses with pitched roofs; ring 0 all, then 6+, 20+ and 40+ blocks tall), and every
+  farm its house, barn and silo. Far ground shows grey cities, field colours and bare yards, also in the coarse rings
+  once a continent's cities are known; no far trees on fields.

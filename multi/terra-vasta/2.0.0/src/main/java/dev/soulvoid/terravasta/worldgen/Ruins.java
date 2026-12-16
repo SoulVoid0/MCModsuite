@@ -5,6 +5,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.VineBlock;
@@ -41,6 +44,10 @@ public final class Ruins {
                     st = st.setValue(VineBlock.getPropertyForFace(DIRS[d]), true);
                 if (st.hasProperty(LeavesBlock.PERSISTENT))
                     st = st.setValue(LeavesBlock.PERSISTENT, true);
+                if (st.getBlock() instanceof CropBlock crop)
+                    st = crop.getStateForAge(Math.round(d * crop.getMaxAge() / 3f));
+                if (st.hasProperty(FarmBlock.MOISTURE))
+                    st = st.setValue(FarmBlock.MOISTURE, FarmBlock.MAX_MOISTURE);
                 s[i][d] = st;
             }
         }
@@ -56,7 +63,11 @@ public final class Ruins {
             if (x < x0 || x > x0 + 15 || z < z0 || z > z0 + 15 || chunk.isOutsideBuildHeight(y))
                 return;
             final int id = Mat.id(code);
-            final BlockState state = id == Mat.AIR ? Blocks.AIR.defaultBlockState() : st[id][Mat.dir(code)];
+            BlockState state = id == Mat.AIR ? Blocks.AIR.defaultBlockState() : st[id][Mat.dir(code)];
+            final int links = Mat.links(code);
+            if (links != 0 && state.getBlock() instanceof CrossCollisionBlock)
+                state = state.setValue(CrossCollisionBlock.NORTH, (links & 1) != 0).setValue(CrossCollisionBlock.EAST, (links & 2) != 0)
+                    .setValue(CrossCollisionBlock.SOUTH, (links & 4) != 0).setValue(CrossCollisionBlock.WEST, (links & 8) != 0);
             chunk.setBlockState(p.set(x, y, z), state, false);
         });
     }

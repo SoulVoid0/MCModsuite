@@ -14,6 +14,7 @@ import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
 
+import dev.soulvoid.terravasta.core.noise.Noise;
 import dev.soulvoid.terravasta.core.planet.Continents;
 
 /** World shape 3 rivers: every type present, every river reaches the sea or a lake, levels never rise downstream. */
@@ -124,5 +125,71 @@ class RiverTest {
                 img.setRGB(x, y, water[y * N + x] ? col : dev.soulvoid.terravasta.core.PlanetTestColors.scale(col, shade));
             }
         ImageIO.write(img, "png", f);
+    }
+
+    /** No aqueducts: river water lies in the ground, never on a wall built up above the land around it. */
+    @Test
+    void noRaisedRivers() {
+        final TerrainSettings vast = new TerrainSettings(63, -4096, 28672, 786432, 3000f, 12000f, 1f, -0.15f, true, 8, 3, 8_380_000);
+        final TerrainModel m = TerrainModel.get(-56418855333556571L, vast);
+        final PlanetTerrain pt = m.planetTerrain();
+        final int cont = m.column(1748639, -3506172).continentId;
+        final long t0 = System.nanoTime();
+        final RiverNet net = pt.net(cont);
+        System.out.printf("vast continent %d: river net built in %.1f s%n", cont, (System.nanoTime() - t0) / 1e9);
+        final Column base = new Column();
+        final Noise.Sample tmp = new Noise.Sample();
+        final TerrainModel.Scratch sc = new TerrainModel.Scratch();
+        int water = 0, floating = 0, walls = 0, segs = 0;
+        float worst = 0f;
+        String worstAt = "";
+        for (int i = 0; i < net.kind.length && segs < 400; i += 7) {
+            if (net.kind[i] == 0)
+                continue;
+            segs++;
+            final int r = net.recv[i];
+            final float ex = net.px[r] - net.px[i], ez = net.pz[r] - net.pz[i], len = (float) Math.sqrt(ex * ex + ez * ez);
+            for (int k = 1; k < 40; k++) {
+                final float u = k / 40f, off = net.curve(i, u);
+                final float cx = net.px[i] + ex * u - ez / len * off, cz = net.pz[i] + ez * u + ex / len * off;
+                for (int v = -90; v <= 90; v += 6) {
+                    final int x = Math.round(cx - ez / len * v), z = Math.round(cz + ex / len * v);
+                    final Column col = m.column(x, z);
+                    pt.terrain(x, z, base, tmp, sc);
+                    if (col.lakeLevel == col.lakeLevel && col.riverKind != 0) {
+                        water++;
+                        // a leak: water beside a dry column whose ground lies below the water
+                        for (int q = 0; q < 4; q++) {
+                            final Column nb = m.column(x + (q == 0 ? 1 : q == 1 ? -1 : 0), z + (q == 2 ? 1 : q == 3 ? -1 : 0));
+                            if (!(nb.lakeLevel == nb.lakeLevel) && nb.height < Math.floor(col.lakeLevel) - 1f) {
+                                floating++;
+                                break;
+                            }
+                        }
+                    }
+                    final float up = col.height - base.height;
+                    if (up > 4f && col.city == 0) {
+                        walls++;
+                        if (up > worst) {
+                            worst = up;
+                            worstAt = x + "," + z;
+                        }
+                    }
+                }
+            }
+        }
+        System.out.printf("rivers: %d segments, %d water columns, %d leaking, %d raised > 4 (worst %.0f at %s)%n",
+            segs, water, floating, walls, worst, worstAt);
+        if (!worstAt.isEmpty()) {
+            final int wx = Integer.parseInt(worstAt.split(",")[0]), wz = Integer.parseInt(worstAt.split(",")[1]);
+            for (int d = -400; d <= 400; d += 50) {
+                final Column col = m.column(wx + d, wz);
+                pt.terrain(wx + d, wz, base, tmp, sc);
+                System.out.printf("  %+d: base %.0f final %.0f lake %.0f river %.2f kind %d road %.2f city %d%n", d, base.height, col.height, col.lakeLevel, col.river, col.riverKind, col.road, col.city);
+            }
+        }
+        assertTrue(water > 1000, "rivers sampled");
+        assertTrue(floating < water / 100, "river water sits in the ground");
+        assertTrue(worst < 12f, "no walls built up along rivers");
     }
 }

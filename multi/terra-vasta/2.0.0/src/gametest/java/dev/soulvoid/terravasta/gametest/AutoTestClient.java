@@ -901,11 +901,30 @@ public final class AutoTestClient {
             SCENES.add(new Scene("21_locate", "locate structure terravasta:abandoned_city", new int[] {cx - r - 300, cz}, -90f, 16f, 280, false));
             SCENES.add(new Scene("22_city_overview", "time set 5000", new int[] {cx - r - 300, cz}, -90f, 16f, 280, false));
             SCENES.add(new Scene("23_city_low", "time set 6000", new int[] {cx - r / 2, cz + 5}, -90f, 6f, 45, false));
+            // the city from 4 km off: its towers and grey ground drawn by the far terrain
+            SCENES.add(new Scene("27_city_far", "time set 6000", new int[] {cx - r - 4000, cz}, -90f, 6f, 260, false));
+            // the farmstead nearest the city: yard, barn, silo and fields
+            int[] farm = null;
+            double fd = Double.MAX_VALUE;
+            for (final int[] f : m.farms(cx, cz)) {
+                final double d = Math.hypot(f[0] - cx, f[1] - cz);
+                if (d < fd) {
+                    fd = d;
+                    farm = f;
+                }
+            }
+            if (farm != null) {
+                LOG.info("[TV auto] nearest farm at {},{} size {}x{} ground {}", farm[0], farm[1], farm[2], farm[3], farm[4]);
+                SCENES.add(new Scene("28_farm", "time set 6000", new int[] {farm[0] + farm[2] / 2, farm[1] - 30}, 0f, 35f, 40, false));
+                SCENES.add(new Scene("28_farm_far", "time set 6000", new int[] {farm[0] - 900, farm[1] - 900}, -45f, 10f, 160, false));
+            }
         } else {
             LOG.warn("[TV auto] no city on the spawn continent");
         }
         // high above spawn, looking down: continents and climate belts at planet scale
         SCENES.add(new Scene("26_planet_view", "time set 6000", new int[] {sx, sz}, 0f, 80f, 20000, false));
+        // where a network lake used to stand on a wall 1400 blocks above the land (2.0.1): now level ground
+        SCENES.add(new Scene("29_old_lake_wall", "time set 6000", new int[] {1350723 - 700, -3192128}, -90f, 25f, 400, false));
         final int[][] kind = new int[6][];
         int[] river = null;
         int zones[] = new int[5], n = 0;
