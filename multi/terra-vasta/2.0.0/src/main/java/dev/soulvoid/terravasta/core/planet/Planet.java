@@ -34,6 +34,7 @@ public final class Planet {
     public final int riverCell;
     public final Continents continents;
     public final Plates plates;
+    public final Regions regions;
     private final ThreadLocal<Lattice> lattice = ThreadLocal.withInitial(Lattice::new);
 
     private Planet(final int seed, final int half) {
@@ -44,6 +45,7 @@ public final class Planet {
         this.riverCell = Math.max(4096, Math.round(4096f * scale / 2f / 1024f) * 1024);
         this.continents = new Continents(seed, half, scale);
         this.plates = new Plates(seed, continents, half, scale);
+        this.regions = new Regions(seed, this);
     }
 
     /** Random 0..1 for (a, b, k). */

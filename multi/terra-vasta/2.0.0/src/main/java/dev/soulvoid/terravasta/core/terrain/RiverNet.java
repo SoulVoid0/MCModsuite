@@ -54,6 +54,11 @@ final class RiverNet {
         Node sample(int x, int z);
     }
 
+    /** Moves a node to a better place near by: returns {x, z}. */
+    interface Placer {
+        int[] place(int x, int z);
+    }
+
     /** The ground height without rivers, for the water level profiles. */
     interface Ground {
         float height(int x, int z);
@@ -66,7 +71,7 @@ final class RiverNet {
     private static final int RAYS = 32;
     private final float rimMax;
 
-    RiverNet(final int seed, final int sea, final int continent, final float cx, final float cz, final float bound, final int cell, final Sampler sampler,
+    RiverNet(final int seed, final int sea, final int continent, final float cx, final float cz, final float bound, final int cell, final Placer placer, final Sampler sampler,
              final Ground ground) {
         this.cell = cell;
         this.s = sub(seed, 600 + continent);
@@ -87,6 +92,9 @@ final class RiverNet {
             final int gx = i % nx + ox, gz = i / nx + oz;
             px[i] = (gx + 0.5f + 0.7f * (TerrainModel.rnd(s, gx, gz, 1) - 0.5f)) * cell;
             pz[i] = (gz + 0.5f + 0.7f * (TerrainModel.rnd(s, gx, gz, 2) - 0.5f)) * cell;
+            final int[] at = placer.place((int) px[i], (int) pz[i]);
+            px[i] = at[0];
+            pz[i] = at[1];
             final Node nd = sampler.sample((int) px[i], (int) pz[i]);
             h[i] = nd.height();
             rain[i] = nd.rain();
@@ -396,6 +404,8 @@ final class RiverNet {
         float hv = h0;
         float bestD = Float.MAX_VALUE, bestW = 0f, bestLevel = 0f, bestDepth = 0f;
         int bestKind = 0;
+        // through high ground a river's valley opens out with its depth, instead of a slot between cliffs
+        final float high = clamp(0.55f * (h0 - sea - 220f), 0f, 700f);
         float oxLevel = Float.NaN, oxBed = 0f;
         for (int dz = -2; dz <= 2; dz++)
             for (int dx = -2; dx <= 2; dx++) {
@@ -411,7 +421,7 @@ final class RiverNet {
                 final int pattern = kind[i] & 7;
                 final float fp = a2[i] + 3f * hw + 40f;
                 final float side = pattern == STRAIGHT ? 160f + 6f * hw : 320f + 12f * hw;
-                final float margin = Math.abs(a1[i]) + fp + side + 8f;
+                final float margin = Math.abs(a1[i]) + fp + side + high + 8f;
                 final float minX = Math.min(pxi, pxi + ex) - margin, maxX = Math.max(pxi, pxi + ex) + margin;
                 final float minZ = Math.min(pzi, pzi + ez) - margin, maxZ = Math.max(pzi, pzi + ez) + margin;
                 if (x < minX || x > maxX || z < minZ || z > maxZ)
@@ -448,7 +458,8 @@ final class RiverNet {
                 final float level = levelAt(i, u);
                 // the valley: a flat floodplain over the meander belt, then the valley sides
                 final float floor = level + 1.2f + 0.8f * fbm(sub(s, 9), x, 0f, z, 0f, 96, 2, 0.5f);
-                final float wv = 1f - smoothstep(fp, fp + side, dB);
+                final float wide = high > 0f ? side + clamp(0.55f * (h0 - floor - 150f), 0f, high) : side;
+                final float wv = 1f - smoothstep(fp, fp + wide, dB);
                 if (wv > 0f && floor < hv)
                     hv = Math.min(hv, lerp(h0, floor, wv));
                 if (d / hw < bestD / Math.max(1f, bestW) || bestW == 0f) {

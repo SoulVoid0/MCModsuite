@@ -305,4 +305,37 @@ class CityTest {
             assertTrue(built > 0, "city flagged at cell " + cell);
         }
     }
+
+    /** Small towns can be seen from afar too: their ground and streets near by, every house as a box farther off. */
+    @Test
+    void farTowns() {
+        final TerrainModel m = TerrainModel.get(CountryTest.SEED, CountryTest.VAST);
+        final Civ civ = m.planetTerrain().civ(m.planetTerrain().planet.continents.nearest(CountryTest.X, CountryTest.Z));
+        final java.util.List<Civ.City> towns = new java.util.ArrayList<>();
+        civ.around(CountryTest.X, CountryTest.Z, 24_000, u -> towns.addAll(java.util.Arrays.asList(u.towns)));
+        assertFalse(towns.isEmpty(), "towns");
+        int boxes = 0;
+        for (final Civ.City t : towns.subList(0, Math.min(8, towns.size()))) {
+            final int[] n = new int[1];
+            final int e = (int) t.reach;
+            m.farBuildings(t.x - e, t.z - e, t.x + e, t.z + e, 5f, (x, z, half, height, wall, roof, shape) -> {
+                n[0]++;
+                assertTrue(height < 25f, "a tower in a town");
+                return true;
+            });
+            boxes += n[0];
+            assertTrue(n[0] >= 4, "houses of the town at " + t.x + " " + t.z);
+            for (final int cell : new int[] {8, 32, 128, 256}) {
+                final int tex = Math.max(8, 2 * e / cell);
+                final FarSample fs = new FarSample(t.x - tex / 2 * cell, t.z - tex / 2 * cell, cell, tex);
+                fs.fill(m, null, 0, tex);
+                int built = 0;
+                for (int k = 0; k < tex * tex; k++)
+                    if (fs.h[k * 4 + 3] > (cell > 128 ? 0.08f : 0.4f))
+                        built++;
+                assertTrue(built > 0, "town ground at cell " + cell);
+            }
+        }
+        System.out.printf("%d towns near, %d far boxes in the first few%n", towns.size(), boxes);
+    }
 }

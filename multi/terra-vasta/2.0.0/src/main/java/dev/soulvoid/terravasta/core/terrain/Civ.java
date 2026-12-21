@@ -25,7 +25,9 @@ final class Civ {
      * One city: centre, size, ground height (Y), layout seed, street-grid angle, and its outline. No two are alike: a
      * city may be a broad rectangle, a ribbon along its main road, a star reaching out along its approach roads, two
      * towns grown together, an L, a crescent round a park, or an irregular sprawl. The outline is cut along whole
-     * street blocks, ragged at the edge.
+     * street blocks, ragged at the edge. A <b>town</b> is a much smaller one beside a country road or highway: the same
+     * houses with wider gardens on narrower streets, a few low apartment houses in the middle of the bigger ones, and
+     * no towers. Every block of either has a street on all four sides, and all blocks hang together.
      */
     static final class City {
         static final int RECT = 0, RIBBON = 1, STAR = 2, TWIN = 3, ELL = 4, CRESCENT = 5, SPRAWL = 6;
@@ -37,6 +39,9 @@ final class Civ {
         /** Size (blocks): about the radius of a round city of the same area. */
         final float r;
         final int ground, seed, zone, shape;
+        final boolean town;
+        /** Widths of its streets and avenues, and half the width of the two boulevards (those of the road they lead into). */
+        final int street, avenue, boulevard;
         final float cos, sin;
         /** Street block pitch along the city's two axes. */
         final int pu, pv;
@@ -48,20 +53,84 @@ final class Civ {
         // street blocks -bn..bn in both directions: distance measure of each block (0 downtown .. ~0.8), NaN outside
         final int bn;
         private final float[] blocks;
+        /** Its buildings as boxes for the far terrain, made when first drawn. */
+        volatile float[] boxes;
+
+        /** Slopes a street grid may be turned by. */
+        private static final double[] TURNS = {0, 1, 0.5, 1 / 3.0, 0.25, -0.5, -1 / 3.0, -0.25};
 
         City(final int x, final int z, final float size, final int ground, final int seed, final int zone) {
+            this(x, z, size, ground, seed, zone, false, 0f, 0f);
+        }
+
+        /** A town whose long side runs as nearly as its street grid can along (alongX, alongZ). */
+        static City town(final int x, final int z, final float size, final int ground, final int seed, final int zone, final float alongX, final float alongZ) {
+            return new City(x, z, size, ground, seed, zone, true, alongX, alongZ);
+        }
+
+        /** The same town somewhere else. */
+        City at(final int nx, final int nz, final int level) {
+            return new City(this, nx, nz, level);
+        }
+
+        private City(final City o, final int x, final int z, final int ground) {
+            this.x = x;
+            this.z = z;
+            this.ground = ground;
+            seed = o.seed;
+            zone = o.zone;
+            shape = o.shape;
+            town = o.town;
+            street = o.street;
+            avenue = o.avenue;
+            boulevard = o.boulevard;
+            cos = o.cos;
+            sin = o.sin;
+            pu = o.pu;
+            pv = o.pv;
+            r = o.r;
+            reach = o.reach;
+            bn = o.bn;
+            blocks = o.blocks;
+            System.arraycopy(o.gate, 0, gate, 0, 4);
+            System.arraycopy(o.amp, 0, amp, 0, 4);
+            System.arraycopy(o.phase, 0, phase, 0, 4);
+        }
+
+        private City(final int x, final int z, final float size, final int ground, final int seed, final int zone, final boolean town, final float alongX,
+                     final float alongZ) {
             this.x = x;
             this.z = z;
             this.ground = ground;
             this.seed = seed;
             this.zone = zone;
-            shape = (int) (rnd(1) * 7f) % 7;
+            this.town = town;
+            street = town ? 7 : CityPlan.STREET;
+            avenue = town ? 9 : CityPlan.AVENUE;
+            boulevard = town ? 4 : CityPlan.BOULEVARD;
+            shape = town ? new int[] {RIBBON, RECT, RIBBON, ELL, SPRAWL}[(int) (rnd(1) * 5f) % 5] : (int) (rnd(1) * 7f) % 7;
             // most street grids follow the compass, others are turned by a slope of 1 in 1 to 1 in 4
             final float a = rnd(2);
             final double ang = a < 0.5f ? 0 : Math.atan(new double[] {1, 0.5, 1 / 3.0, 0.25, -0.5, -1 / 3.0, -0.25}[(int) (rnd(3) * 7f) % 7]);
             final boolean turned = rnd(4) < 0.5f; // the long side north-south instead of east-west
-            cos = turned ? (float) -Math.sin(ang) : (float) Math.cos(ang);
-            sin = turned ? (float) Math.cos(ang) : (float) Math.sin(ang);
+            if (town) {
+                float bc = 1f, bs = 0f, best = -1f;
+                for (final double t : TURNS)
+                    for (int q = 0; q < 2; q++) {
+                        final double w = Math.atan(t) + q * Math.PI / 2;
+                        final float wc = (float) Math.cos(w), ws = (float) Math.sin(w), fit = Math.abs(wc * alongX + ws * alongZ);
+                        if (fit > best) {
+                            best = fit;
+                            bc = wc;
+                            bs = ws;
+                        }
+                    }
+                cos = bc;
+                sin = bs;
+            } else {
+                cos = turned ? (float) -Math.sin(ang) : (float) Math.cos(ang);
+                sin = turned ? (float) Math.cos(ang) : (float) Math.sin(ang);
+            }
             pu = new int[] {52, 60, 60, 68, 76}[(int) (rnd(5) * 5f) % 5];
             pv = new int[] {40, 44, 44, 50}[(int) (rnd(6) * 4f) % 4];
             for (int k = 0; k < 4; k++) {
@@ -77,8 +146,7 @@ final class Civ {
                         unit = d;
             }
             r = Math.min(size, MAX_REACH / unit);
-            reach = unit * r;
-            bn = (int) Math.ceil(reach / Math.min(pu, pv)) + 1;
+            bn = (int) Math.ceil(unit * r / Math.min(pu, pv)) + 1;
             blocks = new float[(2 * bn + 1) * (2 * bn + 1)];
             for (int bv = -bn; bv <= bn; bv++)
                 for (int bu = -bn; bu <= bn; bu++) {
@@ -88,6 +156,29 @@ final class Civ {
                     final boolean in = t < 0.78f && !(t > 0.6f && CityPlan.h01(seed, bu, 18, bv) < 0.16f);
                     blocks[(bv + bn) * (2 * bn + 1) + bu + bn] = in ? 0.55f * t + 0.45f * Math.min(1f, (float) Math.hypot(u, v) / r) : Float.NaN;
                 }
+            connect();
+            if (town) {
+                // a block is big compared to a town: its ground and its gates are measured from the blocks themselves
+                float far = 0f;
+                for (int bv = -bn; bv <= bn; bv++)
+                    for (int bu = -bn; bu <= bn; bu++) {
+                        if (block(bu, bv) != block(bu, bv))
+                            continue;
+                        final float u0 = bu * pu, u1 = u0 + pu + avenue, v0 = bv * pv, v1 = v0 + pv + avenue;
+                        far = Math.max(far, (float) Math.hypot(Math.max(Math.abs(u0), Math.abs(u1)), Math.max(Math.abs(v0), Math.abs(v1))));
+                        if (bv == 0 || bv == -1) {
+                            gate[0] = Math.max(gate[0], u1);
+                            gate[1] = Math.max(gate[1], -u0);
+                        }
+                        if (bu == 0 || bu == -1) {
+                            gate[2] = Math.max(gate[2], v1);
+                            gate[3] = Math.max(gate[3], -v0);
+                        }
+                    }
+                reach = far + EDGE + FRINGE;
+                return;
+            }
+            reach = unit * r;
             for (int k = 0; k < 4; k++) {
                 final float cu = k == 0 ? 1f : k == 1 ? -1f : 0f, cv = k == 2 ? 1f : k == 3 ? -1f : 0f;
                 float d = reach;
@@ -95,6 +186,41 @@ final class Civ {
                     d -= 8f;
                 gate[k] = Math.max(120f, d);
             }
+        }
+
+        /** Drops the blocks that cannot be reached from the centre block by block, so every street leads to the others. */
+        private void connect() {
+            final int w = 2 * bn + 1;
+            final boolean[] seen = new boolean[w * w];
+            final int[] todo = new int[w * w];
+            int n = 0;
+            for (int q = 0; q < 4; q++) { // the four blocks round the crossing of the boulevards
+                final int i = (bn - (q >> 1)) * w + bn - (q & 1);
+                if (blocks[i] == blocks[i]) {
+                    seen[i] = true;
+                    todo[n++] = i;
+                }
+            }
+            for (int k = 0; k < n; k++)
+                for (int d = 0; d < 4; d++) {
+                    final int bu = todo[k] % w + (d == 0 ? 1 : d == 1 ? -1 : 0), bv = todo[k] / w + (d == 2 ? 1 : d == 3 ? -1 : 0), i = bv * w + bu;
+                    if (bu < 0 || bv < 0 || bu >= w || bv >= w || seen[i] || blocks[i] != blocks[i])
+                        continue;
+                    seen[i] = true;
+                    todo[n++] = i;
+                }
+            for (int i = 0; i < blocks.length; i++)
+                if (!seen[i])
+                    blocks[i] = Float.NaN;
+        }
+
+        /** How many street blocks were built up. */
+        int size() {
+            int n = 0;
+            for (final float b : blocks)
+                if (b == b)
+                    n++;
+            return n;
         }
 
         private float rnd(final int k) {
@@ -155,8 +281,31 @@ final class Civ {
             return -(float) (wx - x) * sin + (float) (wz - z) * cos;
         }
 
+        /** Level ground round a town's blocks, and the slope beyond it that leads back to the land. */
+        private static final float EDGE = 5f, FRINGE = 38f;
+
         /** The outline's field at a block: below about 0.8 in town, 1.25 where the levelled ground ends. */
         float t(final double wx, final double wz) {
+            if (town) {
+                final float u = u(wx, wz), v = v(wx, wz);
+                final int bu = (int) Math.floor(u / pu), bv = (int) Math.floor(v / pv);
+                float best = Float.MAX_VALUE;
+                for (int dv = -2; dv <= 2; dv++)
+                    for (int du = -2; du <= 2; du++) {
+                        final float b = block(bu + du, bv + dv);
+                        if (b != b)
+                            continue;
+                        final float u0 = (bu + du) * pu, v0 = (bv + dv) * pv;
+                        final float ou = Math.max(Math.max(u0 - u, u - (u0 + pu + avenue)), 0f), ov = Math.max(Math.max(v0 - v, v - (v0 + pv + avenue)), 0f);
+                        best = Math.min(best, ou * ou + ov * ov);
+                    }
+                if (best == 0f)
+                    return 0.6f;
+                if (best == Float.MAX_VALUE)
+                    return 2f;
+                final float out = (float) Math.sqrt(best);
+                return out < EDGE ? 0.9f + 0.07f * out / EDGE : 0.97f + 0.28f * (out - EDGE) / FRINGE;
+            }
             return field(u(wx, wz) / r, v(wx, wz) / r);
         }
 
@@ -452,6 +601,7 @@ final class Civ {
         int[] seg;
         Farm[] farms;
         Site[] sites;
+        City[] towns;
         Fence[] fences;
 
         boolean empty() {
@@ -487,6 +637,7 @@ final class Civ {
             segments(r, x0, z0, x1, z1, rl, sl);
         final List<Farm> fl = new ArrayList<>();
         final List<Site> bl = new ArrayList<>();
+        final List<City> tl = new ArrayList<>();
         final int m = 64;
         for (int cz = Math.floorDiv(z0 - m, net.cell); cz <= Math.floorDiv(z1 + m, net.cell); cz++)
             for (int cx = Math.floorDiv(x0 - m, net.cell); cx <= Math.floorDiv(x1 + m, net.cell); cx++) {
@@ -499,11 +650,15 @@ final class Civ {
                 for (final Site b : u.sites)
                     if (b.x - b.hx - SITE_BLEND < x1 && b.x + b.hx + SITE_BLEND > x0 && b.z - b.hz - SITE_BLEND < z1 && b.z + b.hz + SITE_BLEND > z0)
                         bl.add(b);
+                for (final City c : u.towns)
+                    if (c.x - c.reach < x1 && c.x + c.reach > x0 && c.z - c.reach < z1 && c.z + c.reach > z0)
+                        tl.add(c);
             }
         t.road = rl.toArray(new Road[0]);
         t.seg = sl.stream().mapToInt(Integer::intValue).toArray();
         t.farms = fl.toArray(new Farm[0]);
         t.sites = bl.toArray(new Site[0]);
+        t.towns = tl.toArray(new City[0]);
         t.fences = Rural.fences(this, x0, z0, x1, z1);
         return t;
     }
@@ -525,6 +680,21 @@ final class Civ {
     /** City whose levelled ground may cover (x, z), or null. */
     City city(final int x, final int z) {
         for (final City c : cities) {
+            final float dx = x - c.x, dz = z - c.z;
+            if (dx * dx + dz * dz < c.reach * c.reach)
+                return c;
+        }
+        return null;
+    }
+
+    /** The city or town whose levelled ground may cover (x, z), or null. */
+    City settlement(final int x, final int z) {
+        final City c = city(x, z);
+        return c != null ? c : town(tile(x, z), x, z);
+    }
+
+    private static City town(final Tile t, final int x, final int z) {
+        for (final City c : t.towns) {
             final float dx = x - c.x, dz = z - c.z;
             if (dx * dx + dz * dz < c.reach * c.reach)
                 return c;
@@ -558,7 +728,11 @@ final class Civ {
     static final class RoadHit {
         /** Distance to the nearest road of each class, its bed height, the side (signed distance) and the way along it. */
         final float[] d = new float[3], y = new float[3], v = new float[3], along = new float[3];
-        /** The most important class whose surface covers the column, or -1. */
+        /** How far it runs under the ground there: 0 not at all, 1 in a tunnel (see {@link RoadNet#under}). */
+        final float[] under = new float[3];
+        /** Whether it is dug out there: in a tunnel, or so close to its mouth that the slope above may spill onto the road. */
+        final boolean[] dug = new boolean[3];
+        /** The most important class whose surface covers the column, or -1; tunnels do not count. */
         int cls;
     }
 
@@ -570,6 +744,8 @@ final class Civ {
         for (int c = 0; c < 3; c++) {
             o.d[c] = Float.MAX_VALUE;
             o.y[c] = 0f;
+            o.under[c] = 0f;
+            o.dug[c] = false;
         }
         o.cls = -1;
         final int n = t.seg.length;
@@ -610,6 +786,8 @@ final class Civ {
                 o.d[c] = d;
                 o.v[c] = bs < 0f ? -d : d;
                 o.along[c] = (bi + bt) * r.step;
+                o.under[c] = RoadNet.under(lerp(r.cover[bi], r.cover[bi + 1], bt));
+                o.dug[c] = o.under[c] > 0f || Math.max(r.cover[bi], r.cover[bi + 1]) > 0f && RoadNet.under(Math.max(cover(r, bi, bt - MOUTH / r.step), cover(r, bi, bt + MOUTH / r.step))) > 0f;
             }
         }
         if (w0 > 0f)
@@ -619,8 +797,20 @@ final class Civ {
         if (w2 > 0f)
             o.y[2] /= w2;
         for (int c = 2; c >= 0 && o.cls < 0; c--)
-            if (o.d[c] <= RoadNet.HALF[c])
+            if (o.d[c] <= RoadNet.HALF[c] && o.under[c] <= 0f)
                 o.cls = c;
+    }
+
+    /** How far past the road surface a tunnel's wall reaches. */
+    static final float TUNNEL_WALL = 1.3f;
+    /** How far outside a tunnel's mouth the road is still dug out: the ground is only shaped to four blocks. */
+    private static final float MOUTH = 8f;
+
+    /** {@link Road#cover} at {@code t} segment lengths from point {@code i}. */
+    private static float cover(final Road r, final int i, final float t) {
+        final float at = clamp(i + t, 0f, r.cover.length - 1.001f);
+        final int k = (int) at;
+        return lerp(r.cover[k], r.cover[k + 1], at - k);
     }
 
     /** Tallest bank a road is laid on; over deeper hollows it runs on a bridge. */
@@ -631,7 +821,10 @@ final class Civ {
      * itself; far-terrain samples leave out what is finer than their cells.
      */
     void apply(final int x, final int z, final Column col, final int cell) {
-        final City c = city(x, z);
+        final Tile t = cell < 256 ? tile(x, z) : null;
+        City c = city(x, z);
+        if (c == null && t != null)
+            c = town(t, x, z);
         if (c != null) {
             final float w = 1f - smoothstep(0.97f, 1.25f, c.t(x, z));
             if (w > 0f) {
@@ -644,8 +837,7 @@ final class Civ {
                 }
             }
         }
-        if (cell < 256) {
-            final Tile t = tile(x, z);
+        if (t != null) {
             for (final Farm f : t.farms) {
                 final float out = f.dist(x, z);
                 if (out >= FARM_BLEND)
@@ -670,7 +862,7 @@ final class Civ {
             return;
         roads(t, x, z, hit);
         final boolean wet = col.riverKind != 0 || col.lakeLevel == col.lakeLevel;
-        col.roadDist = Math.min(hit.d[1] - RoadNet.HALF[1], hit.d[2] - RoadNet.HALF[2]);
+        col.roadDist = Math.min(hit.under[1] > 0f ? Float.MAX_VALUE : hit.d[1] - RoadNet.HALF[1], hit.under[2] > 0f ? Float.MAX_VALUE : hit.d[2] - RoadNet.HALF[2]);
         // the lesser roads first, so they ramp up or down to the bigger road they meet
         for (int c = 0; c < 3; c++) {
             if (c == 1) {
@@ -686,11 +878,16 @@ final class Civ {
             final float half = RoadNet.HALF[c], d = hit.d[c];
             if (d > half + RoadNet.REACH)
                 continue;
-            col.smooth = Math.max(col.smooth, 1f - smoothstep(half + 6f, half + 14f, d));
+            final float in = hit.under[c];
+            if (hit.dug[c] && d <= half + TUNNEL_WALL)
+                col.tunnel = 1 + c;
+            if (in >= 1f)
+                continue; // a tunnel: the land above it stays as it is
+            col.smooth = Math.max(col.smooth, (1f - in) * (1f - smoothstep(half + 6f, half + 14f, d)));
             final float y = hit.y[c], up = y - col.height;
             if (wet || up > BANK)
                 continue; // a bridge crosses the river, a viaduct this hollow
-            final float w = 1f - smoothstep(half + 1f, half + 3f + Math.min(RoadNet.REACH - 4f, Math.abs(up) * 1.4f), d);
+            final float w = (1f - in) * (1f - smoothstep(half + 1f, half + 3f + Math.min(RoadNet.REACH - 4f, Math.abs(up) * 1.4f), d));
             col.height = lerp(col.height, y, w);
         }
         if (hit.cls >= 0 && (hit.cls > 0 || col.site == 0 && col.farm == 0)) {
@@ -716,8 +913,8 @@ final class Civ {
                 return 0f;
             final RoadHit h = FAR_HIT.get();
             roads(t, x, z, h);
-            d1 = h.d[RoadNet.COUNTRY];
-            d2 = h.d[RoadNet.HIGHWAY];
+            d1 = h.under[RoadNet.COUNTRY] > 0.5f ? Float.MAX_VALUE : h.d[RoadNet.COUNTRY];
+            d2 = h.under[RoadNet.HIGHWAY] > 0.5f ? Float.MAX_VALUE : h.d[RoadNet.HIGHWAY];
             if (cell <= 16 && h.d[RoadNet.LANE] < 20f && Math.min(d1, d2) > RoadNet.HALF[RoadNet.HIGHWAY] + cell)
                 return -share(h.d[RoadNet.LANE], RoadNet.HALF[RoadNet.LANE], cell);
         } else {
@@ -756,6 +953,8 @@ final class Civ {
                 final int j = Math.min(r.x.length - 1, i + step);
                 if (Math.min(r.x[i], r.x[j]) > x1 || Math.max(r.x[i], r.x[j]) < x0 || Math.min(r.z[i], r.z[j]) > z1 || Math.max(r.z[i], r.z[j]) < z0)
                     continue;
+                if (RoadNet.under(r.cover[i]) > 0.5f && RoadNet.under(r.cover[j]) > 0.5f)
+                    continue; // in a tunnel
                 if (n + 5 > o.length)
                     o = Arrays.copyOf(o, o.length * 2);
                 o[n++] = r.x[i];
@@ -837,6 +1036,28 @@ final class Civ {
         return 0f;
     }
 
+    /** See {@link TerrainModel#farTown}. */
+    float farTown(final int x, final int z, final int cell) {
+        final int m = cell / 2;
+        for (int cz = Math.floorDiv(z - m, net.cell); cz <= Math.floorDiv(z + m, net.cell); cz++)
+            for (int cx = Math.floorDiv(x - m, net.cell); cx <= Math.floorDiv(x + m, net.cell); cx++)
+                for (final City c : rural(cx, cz).towns) {
+                    final float far = c.reach + cell * 0.71f, dx = x - c.x, dz = z - c.z;
+                    if (dx * dx + dz * dz >= far * far)
+                        continue;
+                    int n = 0;
+                    for (int j = 0; j < 8; j++)
+                        for (int i = 0; i < 8; i++) {
+                            final float b = CityPlan.covers(c, x - m + (2 * i + 1) * cell / 16, z - m + (2 * j + 1) * cell / 16);
+                            if (b == b)
+                                n++;
+                        }
+                    if (n > 0)
+                        return n / 64f;
+                }
+        return 0f;
+    }
+
     /** Marks city ground in a coarse far column, without changing its height. */
     void mark(final int x, final int z, final Column col) {
         final City c = city(x, z);
@@ -870,14 +1091,16 @@ final class Civ {
                 for (final Farm f : u.farms)
                     if (f.dist(x, z) < margin + FARM_BLEND)
                         return true;
+                for (final City c : u.towns)
+                    if (Math.hypot(x - c.x, z - c.z) < c.reach + margin)
+                        return true;
                 if (small)
                     for (final Site b : u.sites)
                         if (b.dist(x, z) < margin + SITE_BLEND)
                             return true;
-                if (small)
-                    for (final Road r : u.lanes)
-                        if (r.dist(x, z, margin + 6f, null) < margin + 6f)
-                            return true;
+                for (final Road r : u.lanes)
+                    if ((small || r.cls != RoadNet.LANE) && r.dist(x, z, margin + 6f, null) < margin + 6f)
+                        return true;
             }
         for (final Road r : roads.near(x, z, margin + 12f))
             if (r.dist(x, z, margin + 12f, null) < margin + 12f)

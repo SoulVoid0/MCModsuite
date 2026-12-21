@@ -32,6 +32,13 @@ final class RoadNet {
     static final int STEP = 32, LANE_STEP = 12;
     /** How far past its surface a road grades the ground. */
     static final float REACH = 50f;
+    /** Steepest a road climbs, by class, unless its two ends leave it no choice. Where the land is steeper it runs through a tunnel. */
+    static final float[] SLOPE = {0.30f, 0.15f, 0.11f};
+
+    /** Whether a road runs under ground that lies {@code cover} blocks above its bed: 0 in a cutting, 1 in a tunnel, between them at the portals. */
+    static float under(final float cover) {
+        return smoothstep(17f, 22f, cover);
+    }
 
     /** A graded road: points every {@code step} blocks with the road bed height at each. */
     static final class Road {
@@ -40,14 +47,17 @@ final class RoadNet {
         /** Positions as doubles: a float is two blocks coarse at the edge of the largest planets. */
         final double[] x, z;
         final float[] y;
+        /** How far the natural ground lies above the bed at each point (negative: below it). */
+        final float[] cover;
         final double minX, minZ, maxX, maxZ;
 
-        Road(final int cls, final float step, final double[] x, final double[] z, final float[] y) {
+        Road(final int cls, final float step, final double[] x, final double[] z, final float[] y, final float[] cover) {
             this.cls = cls;
             this.step = step;
             this.x = x;
             this.z = z;
             this.y = y;
+            this.cover = cover;
             double x0 = Double.MAX_VALUE, z0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, z1 = -Double.MAX_VALUE;
             for (int i = 0; i < x.length; i++) {
                 x0 = Math.min(x0, x[i]);
@@ -59,6 +69,19 @@ final class RoadNet {
             minZ = z0;
             maxX = x1;
             maxZ = z1;
+        }
+
+        /** True where the road lies more or less on the ground at point {@code i}, so something can stand or branch off beside it. */
+        boolean open(final int i) {
+            return cover[i] < 9f && cover[i] > -7f;
+        }
+
+        /** The deepest the road runs under the ground anywhere. */
+        float deepest() {
+            float m = -Float.MAX_VALUE;
+            for (final float c : cover)
+                m = Math.max(m, c);
+            return m;
         }
 
         /** Distance from (px, pz) to this road, or {@code max} if it is farther. Fills {@code at} with the nearest point's index if given. */
@@ -147,8 +170,9 @@ final class RoadNet {
                 return;
             final Column t = new Column();
             final int gx = i % nx + net.ox, gz = i / nx + net.oz;
-            float best = Float.MAX_VALUE;
-            for (int k = 0; k < 4; k++) {
+            float best = Float.MAX_VALUE, lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+            // four places will do in ordinary country; between mountains and fjords more are tried, to find a valley floor
+            for (int k = 0; k < 12 && (k < 4 || hi - lo > 130f || hi < sea + 3f); k++) {
                 final double x = (gx + 0.2 + 0.6 * TerrainModel.rnd(s, gx, gz, 2 * k + 1)) * net.cell;
                 final double z = (gz + 0.2 + 0.6 * TerrainModel.rnd(s, gx, gz, 2 * k + 2)) * net.cell;
                 boolean inCity = false;
@@ -157,6 +181,8 @@ final class RoadNet {
                 if (inCity)
                     continue;
                 final float g = heights.at((int) x, (int) z);
+                lo = Math.min(lo, g);
+                hi = Math.max(hi, g);
                 if (g < sea + 3f)
                     continue;
                 final float cost = 0.5f * g + water(x, z, g, t) + 0.25f * Math.max(0f, 1_600f - riverDist(i, x, z));
@@ -566,7 +592,7 @@ final class RoadNet {
             return 0f;
         };
         final Line line = new Line(px[i], pz[i], px[j], pz[j], STRAY);
-        refine(a, p[0], p[1], q[0], q[1], cls == HIGHWAY ? 1_100f : 640f, line, sub(s, id), ob);
+        course(a, p[0], p[1], q[0], q[1], cls == HIGHWAY ? 1_100f : 640f, line, sub(s, id), ob, cls);
         for (int k = b.size() - 1; k >= 0; k--)
             a.add(b.get(k));
         return grade(a, cls, STEP, nodeY(i), ga, nodeY(j), gb, cls == HIGHWAY ? 5 : 3);
@@ -656,6 +682,113 @@ final class RoadNet {
         }
     }
 
+    /** Adds the points of a road between a and b (exclusive): a quick course in easy country, a searched one through mountains. */
+    private void course(final List<double[]> out, final double ax, final double az, final double bx, final double bz, final float min, final Line line,
+                        final int salt, final Obstacle ob, final int cls) {
+        final List<double[]> easy = new ArrayList<>();
+        refine(easy, ax, az, bx, bz, min, line, salt, ob);
+        // how much climbing that asks for beyond what a road can do
+        final Column t = new Column();
+        double px = ax, pz = az;
+        float ph = roadHeight(ax, az, t), over = 0f;
+        for (int i = 0; i <= easy.size(); i++) {
+            final double qx = i < easy.size() ? easy.get(i)[0] : bx, qz = i < easy.size() ? easy.get(i)[1] : bz;
+            final int n = Math.max(1, Math.round((float) Math.hypot(qx - px, qz - pz) / 330f));
+            for (int k = 1; k <= n; k++) {
+                final float h = roadHeight(px + (qx - px) * k / n, pz + (qz - pz) * k / n, t);
+                over += Math.max(0f, Math.abs(h - ph) - SLOPE[cls] * (float) Math.hypot(qx - px, qz - pz) / n);
+                ph = h;
+            }
+            px = qx;
+            pz = qz;
+        }
+        if (over < 70f || !wind(out, ax, az, bx, bz, line, ob, cls))
+            out.addAll(easy);
+    }
+
+    /** The height a road would have on the open ground at (x, z). Leaves the wet column in {@code t}. */
+    private float roadHeight(final double x, final double z, final Column t) {
+        final float g = heights.at((int) Math.floor(x), (int) Math.floor(z));
+        return Math.max(sea + 2f, ground(x, z, g, t));
+    }
+
+    /**
+     * The cheapest way from a to b over a grid laid along the line between them (A*): along the valleys, round the
+     * mountains or over the lowest pass; where the climb is too steep all the same, a tunnel comes out of it. Adds its
+     * points (exclusive); false if there is none.
+     */
+    private boolean wind(final List<double[]> out, final double ax, final double az, final double bx, final double bz, final Line line, final Obstacle ob,
+                         final int cls) {
+        final double ex = bx - ax, ez = bz - az;
+        final float len = (float) Math.hypot(ex, ez);
+        final int nu = Math.max(4, Math.round(len / clamp(len / 70f, 90f, 170f)));
+        final float st = len / nu;
+        final int nv = Math.max(2, (int) (line.stray * len / st)), w = 2 * nv + 1, n = (nu + 1) * w;
+        final double ux = ex / len, uz = ez / len;
+        final float[] hh = new float[n], extra = new float[n], g = new float[n];
+        Arrays.fill(hh, Float.NaN);
+        Arrays.fill(g, Float.MAX_VALUE);
+        final int[] prev = new int[n];
+        final boolean[] closed = new boolean[n];
+        final Column t = new Column();
+        final int start = nv, goal = nu * w + nv;
+        hh[start] = roadHeight(ax, az, t);
+        g[start] = 0f;
+        final Heap heap = new Heap(1024);
+        heap.push(start, len);
+        while (heap.size > 0) {
+            final int c = heap.pop();
+            if (closed[c])
+                continue;
+            closed[c] = true;
+            if (c == goal)
+                break;
+            final int cu = c / w, cv = c % w;
+            for (int du = -2; du <= 2; du++)
+                for (int dv = -2; dv <= 2; dv++) {
+                    if (du * du + dv * dv != 1 && du * du + dv * dv != 2 && du * du + dv * dv != 5)
+                        continue;
+                    final int au = cu + du, av = cv + dv;
+                    if (au < 0 || av < 0 || au > nu || av >= w)
+                        continue;
+                    final int j = au * w + av;
+                    if (closed[j])
+                        continue;
+                    if (hh[j] != hh[j]) {
+                        final double x = ax + ux * au * st - uz * (av - nv) * st, z = az + uz * au * st + ux * (av - nv) * st;
+                        if (line.holds(x, z) || j == goal) {
+                            final float dry = heights.at((int) Math.floor(x), (int) Math.floor(z));
+                            hh[j] = Math.max(sea + 2f, ground(x, z, dry, t));
+                            extra[j] = j == goal ? 0f : water(x, z, dry, t) + ob.cost(x, z) + (dry < sea ? 1_800f : 0f);
+                        } else {
+                            hh[j] = 0f;
+                            extra[j] = Float.POSITIVE_INFINITY;
+                        }
+                    }
+                    if (extra[j] == Float.POSITIVE_INFINITY)
+                        continue;
+                    final float d = st * (float) Math.sqrt(du * du + dv * dv), up = Math.abs(hh[j] - hh[c]) / (SLOPE[cls] * d);
+                    final float ng = g[c] + d * (1f + 1.5f * Math.min(1f, up * up)) + (up > 1f ? 9f * (up - 1f) * SLOPE[cls] * d : 0f) + extra[j];
+                    if (ng < g[j]) {
+                        g[j] = ng;
+                        prev[j] = c;
+                        heap.push(j, ng + st * (float) Math.hypot(nu - au, nv - av));
+                    }
+                }
+        }
+        if (!closed[goal])
+            return false;
+        final List<double[]> way = new ArrayList<>();
+        for (int c = prev[goal]; c != start; c = prev[c]) {
+            final int au = c / w, av = c % w - nv;
+            way.add(new double[] {ax + ux * au * st - uz * av * st, az + uz * au * st + ux * av * st});
+        }
+        // from a to b, every other point: the bends come out rounder
+        for (int i = way.size() - 1; i >= 0; i -= 2)
+            out.add(way.get(i));
+        return true;
+    }
+
     /**
      * Adds points between a and b (exclusive), halving the way again and again: each new point is the best of seven
      * places across the line, weighing the detour against climbs, water and obstacles. Roads wind round hills and lakes
@@ -714,8 +847,24 @@ final class RoadNet {
     }
 
     /**
+     * A country road through the given places (first to last, each {x, z}), between heights ya and yb; it stays level
+     * for {@code levelA} blocks at its start. Places after the first {@code fixed} are joined by a course that suits the
+     * land.
+     */
+    Road country(final List<double[]> through, final int fixed, final float ya, final float levelA, final float yb, final int salt, final Obstacle ob) {
+        final List<double[]> p = new ArrayList<>(through.subList(0, fixed));
+        for (int i = fixed; i < through.size(); i++) {
+            final double[] a = through.get(i - 1), b = through.get(i);
+            course(p, a[0], a[1], b[0], b[1], 330f, new Line(a[0], a[1], b[0], b[1], 0.3f), sub(salt, i), ob, COUNTRY);
+            p.add(b);
+        }
+        return grade(p, COUNTRY, STEP, ya, levelA, yb, 0f, 3);
+    }
+
+    /**
      * Rounds the corners of a course, puts points every {@code step} blocks and grades it: the ground averaged over
-     * {@code win} points either way, over the water where there is any, level with the junctions at both ends.
+     * {@code win} points either way, over the water where there is any, level with the junctions at both ends, and never
+     * steeper than its class allows: it cuts through what stands in the way, in a tunnel if that is high.
      */
     private Road grade(final List<double[]> pts, final int cls, final float step, final float ya, final float levelA, final float yb, final float levelB,
                        final int win) {
@@ -759,24 +908,45 @@ final class RoadNet {
         final float[] low = new float[n]; // the least height that clears the water, with ramps up to it
         for (int i = 0; i < n; i++) {
             raw[i] = Math.max(sea + 2f, ground(x[i], z[i], heights.at((int) Math.floor(x[i]), (int) Math.floor(z[i])), c));
-            low[i] = c.lakeLevel == c.lakeLevel ? c.lakeLevel + CLEAR : -Float.MAX_VALUE;
+            low[i] = c.lakeLevel == c.lakeLevel ? c.lakeLevel + CLEAR : c.height < sea - 1f ? sea + CLEAR + 1f : -Float.MAX_VALUE;
         }
         for (int i = 1; i < n; i++)
             low[i] = Math.max(low[i], low[i - 1] - RAMP * st);
         for (int i = n - 2; i >= 0; i--)
             low[i] = Math.max(low[i], low[i + 1] - RAMP * st);
         final float blend = Math.min(cls == LANE ? 40f : 300f, 0.45f * total);
+        final float g = Math.max(SLOPE[cls], 1.15f * Math.abs(ya - yb) / Math.max(st, total - levelA - levelB));
         for (int i = 0; i < n; i++) {
+            final float da = Math.max(0f, i * st - levelA), db = Math.max(0f, (n - 1 - i) * st - levelB);
             float sum = 0f;
             int k = 0;
             for (int j = Math.max(0, i - win); j <= Math.min(n - 1, i + win); j++) {
                 sum += raw[j];
                 k++;
             }
-            y[i] = lerp(ya, Math.max(low[i], sum / k), smoothstep(0f, blend, i * st - levelA));
-            y[i] = lerp(yb, y[i], smoothstep(0f, blend, (n - 1 - i) * st - levelB));
+            y[i] = lerp(ya, Math.max(low[i], sum / k), smoothstep(0f, blend, da));
+            y[i] = lerp(yb, y[i], smoothstep(0f, blend, db));
+            // both ends must be within reach
+            y[i] = Math.min(Math.max(y[i], Math.max(ya - g * da, yb - g * db)), Math.min(ya + g * da, yb + g * db));
         }
-        return new Road(cls, st, x, z, y);
+        // no steeper than that: down from every height that is too much
+        for (int i = 1; i < n; i++)
+            y[i] = Math.min(y[i], y[i - 1] + g * st);
+        for (int i = n - 2; i >= 0; i--)
+            y[i] = Math.min(y[i], y[i + 1] + g * st);
+        // crests and dips rounded off
+        final float[] bed = new float[n], cover = new float[n];
+        for (int i = 0; i < n; i++) {
+            final float da = Math.max(0f, i * st - levelA), db = Math.max(0f, (n - 1 - i) * st - levelB);
+            final int w = Math.min(win, (int) (Math.min(da, db) / st));
+            float sum = 0f;
+            for (int j = i - w; j <= i + w; j++)
+                sum += y[j];
+            bed[i] = w == 0 ? y[i] : Math.max(sum / (2 * w + 1), Math.min(y[i], low[i]));
+            // the ground a town was levelled on is not the natural one
+            cover[i] = da <= 0.6f * levelA || db <= 0.6f * levelB ? 0f : raw[i] - bed[i];
+        }
+        return new Road(cls, st, x, z, bed, cover);
     }
 
     private static float segLen(final List<double[]> p, final int i) {

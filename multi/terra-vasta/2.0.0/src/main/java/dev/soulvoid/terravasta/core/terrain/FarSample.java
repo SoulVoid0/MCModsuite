@@ -54,9 +54,16 @@ public final class FarSample {
                 // and greys by its share, a little more than life size so no city gets lost between the samples
                 float town = 1f;
                 if (cell >= 512) {
-                    town = Math.min(1f, 1.6f * m.farCity(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell, col.continentId, sky));
+                    town = Math.min(1f, 2.3f * (float) Math.pow(m.farCity(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell, col.continentId, sky), 0.8));
                     col.city = town > 0f ? 1 : 0;
                     h[t] += town * sky[0];
+                }
+                else if (cell >= 128) { // towns are no bigger than such a cell: their share of it, like the cities' above
+                    final float share = m.farTown(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell, col.continentId);
+                    if (share > 0f) {
+                        town = Math.min(1f, 2.3f * (float) Math.pow(share, 0.8));
+                        col.city = 1;
+                    }
                 }
                 h[t + 1] = lake ? col.lakeLevel : sea;
                 h[t + 2] = col.rock + Math.min(col.rockWeight, 0.99f);

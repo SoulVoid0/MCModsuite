@@ -94,6 +94,7 @@ public final class Mat {
         "minecraft:stone",                     // 83
         "minecraft:dead_bush",                 // 84
         "minecraft:oak_leaves",                // 85
+        "minecraft:lantern",                   // 86 (hanging)
     };
 
     public static final int AIR = 0, STONE_BRICKS = 1, CRACKED = 2, MOSSY = 3, BRICKS = 4, GRAY_CONCRETE = 5, LIGHT_GRAY_CONCRETE = 6,
@@ -107,7 +108,7 @@ public final class Mat {
         PUMPKIN = 59, SPRUCE_SLAB = 60, STRIPPED_SPRUCE_LOG = 61, CHEST = 62, BARREL = 63, LADDER = 64, COBBLE_WALL = 65,
         MOSSY_COBBLE_WALL = 66, YELLOW_CONCRETE = 67, SPRUCE_LOG = 68, DARK_OAK_LOG = 69, MUD_BRICKS = 70, CRAFTING = 71, FURNACE = 72,
         CAMPFIRE = 73, BOOKSHELF = 74, RED_CONCRETE = 75, COBBLE_STAIRS = 76, OAK_STAIRS = 77, OAK_SLAB = 78, COBBLE_SLAB = 79,
-        ANDESITE_WALL = 80, SANDSTONE = 81, PACKED_MUD = 82, STONE = 83, DEAD_BUSH = 84, OAK_LEAVES = 85;
+        ANDESITE_WALL = 80, SANDSTONE = 81, PACKED_MUD = 82, STONE = 83, DEAD_BUSH = 84, OAK_LEAVES = 85, LANTERN = 86;
 
     public static final int NORTH = 0, EAST = 1, SOUTH = 2, WEST = 3;
 

@@ -9,6 +9,7 @@ import dev.soulvoid.terravasta.core.planet.Faults;
 import dev.soulvoid.terravasta.core.planet.OldFaults;
 import dev.soulvoid.terravasta.core.planet.Planet;
 import dev.soulvoid.terravasta.core.planet.Plates;
+import dev.soulvoid.terravasta.core.planet.Regions;
 
 /**
  * World shape 3 (Terra Vasta 2.0): a planet. Continents from {@link Continents} (at most 20, with peninsulas and
@@ -28,6 +29,7 @@ final class PlanetTerrain {
         final Plates.Hit hit = new Plates.Hit();
         final Faults.Out fo = new Faults.Out();
         final OldFaults.Out of = new OldFaults.Out();
+        final Regions.Out rg = new Regions.Out();
         final Climate.Out co = new Climate.Out();
         final float[] shadow = new float[3];
         final Civ.RoadHit road = new Civ.RoadHit();
@@ -74,8 +76,6 @@ final class PlanetTerrain {
 
     // ------------------------------------------------------------------ far-terrain stand-ins for cities and farms
 
-    private final java.util.Map<Civ.City, float[]> cityBoxes = new java.util.concurrent.ConcurrentHashMap<>();
-
     /**
      * The buildings of cities and farms in a block area as boxes for the far terrain, those at least {@code minHeight}
      * tall. Builds the networks of the continents it touches. Stops when the sink returns false.
@@ -91,11 +91,8 @@ final class PlanetTerrain {
                 final float e = c.reach;
                 if (c.x + e < minX || c.x - e > maxX || c.z + e < minZ || c.z - e > maxZ)
                     continue;
-                final float[] b = cityBoxes.computeIfAbsent(c, PlanetTerrain::cityBoxes);
-                for (int k = 0; k < b.length; k += 7)
-                    if (b[k + 3] >= minHeight && b[k] >= minX && b[k] < maxX && b[k + 1] >= minZ && b[k + 1] < maxZ
-                        && !sink.building((int) b[k], (int) b[k + 1], b[k + 2], b[k + 3], (int) b[k + 4], (int) b[k + 5], (int) b[k + 6]))
-                        return;
+                if (!boxes(c, minX, minZ, maxX, maxZ, minHeight, sink))
+                    return;
             }
             if (minHeight > 24f) // nothing in the country is that tall
                 continue;
@@ -106,11 +103,28 @@ final class PlanetTerrain {
                     for (final Civ.Farm f : u.farms)
                         if (minHeight <= 14f && f.x0 + f.w > minX && f.x0 < maxX && f.z0 + f.d > minZ && f.z0 < maxZ)
                             FarmPlan.buildings(f, sink);
+                    for (final Civ.City c : u.towns)
+                        if (c.x + c.reach > minX && c.x - c.reach < maxX && c.z + c.reach > minZ && c.z - c.reach < maxZ
+                            && !boxes(c, minX, minZ, maxX, maxZ, minHeight, sink))
+                            return;
                     for (final Civ.Site b : u.sites)
                         if (b.x >= minX && b.x < maxX && b.z >= minZ && b.z < maxZ && !SitePlan.far(b, minHeight, sink))
                             return;
                 }
         }
+    }
+
+    /** Hands the buildings of a city or town in an area to {@code sink}; false once that has enough. */
+    private static boolean boxes(final Civ.City c, final int minX, final int minZ, final int maxX, final int maxZ, final float minHeight,
+                                 final TerrainModel.BuildingSink sink) {
+        float[] b = c.boxes;
+        if (b == null)
+            c.boxes = b = cityBoxes(c);
+        for (int k = 0; k < b.length; k += 7)
+            if (b[k + 3] >= minHeight && b[k] >= minX && b[k] < maxX && b[k + 1] >= minZ && b[k + 1] < maxZ
+                && !sink.building((int) b[k], (int) b[k + 1], b[k + 2], b[k + 3], (int) b[k + 4], (int) b[k + 5], (int) b[k + 6]))
+                return false;
+        return true;
     }
 
     /** One box per standing building of a city: x, z, half width, height, wall colour, roof colour, shape. */
@@ -186,7 +200,7 @@ final class PlanetTerrain {
                 final Civ civ = civ(col.continentId);
                 final boolean wet = col.riverKind != 0 || col.lakeLevel == col.lakeLevel || col.height < sea;
                 if (col.city != 0) {
-                    final Civ.City c = civ.city(x, z);
+                    final Civ.City c = civ.settlement(x, z);
                     if (c != null && !wet && Math.abs(col.height - c.ground) < 0.6f)
                         CityPlan.build(c, x, z, sp[0], sp[1], sink);
                     continue;
@@ -198,6 +212,12 @@ final class PlanetTerrain {
                     continue;
                 }
                 final Civ.Tile t = civ.tile(x, z);
+                if (col.tunnel != 0) {
+                    Civ.roads(t, x, z, rd);
+                    RoadPlan.tunnel(sub(s, 90), model, x, z, rd, col.tunnel - 1, sea, sink);
+                    if ((rd.cls < 0 || rd.cls == col.tunnel - 1) && rd.d[col.tunnel - 1] <= RoadNet.HALF[col.tunnel - 1])
+                        continue;
+                }
                 if (col.road > 0f) {
                     final float ground = col.height, water = col.lakeLevel == col.lakeLevel ? col.lakeLevel : Float.NaN;
                     Civ.roads(t, x, z, rd);
@@ -256,7 +276,7 @@ final class PlanetTerrain {
 
     String cityShape(final int x, final int z) {
         final int ci = planet.continents.nearest(x, z);
-        final Civ.City c = ci < 0 ? null : civ(ci).city(x, z);
+        final Civ.City c = ci < 0 ? null : civ(ci).settlement(x, z);
         return c == null ? null : Civ.City.SHAPES[c.shape];
     }
 
@@ -268,7 +288,7 @@ final class PlanetTerrain {
     int cityGround(final int x, final int z, final int continent) {
         if (continent < 0)
             return 0;
-        final Civ.City c = civ(continent).city(x, z);
+        final Civ.City c = civ(continent).settlement(x, z);
         if (c == null)
             return 0;
         final CityPlan.Spot o = spots.get()[0];
@@ -343,7 +363,7 @@ final class PlanetTerrain {
             n = nets[continent];
             if (n == null) {
                 final Continents cs = planet.continents;
-                n = new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], planet.riverCell, this::sampleNode, this::terrainHeight);
+                n = new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], planet.riverCell, this::riverNode, this::sampleNode, this::terrainHeight);
                 nets[continent] = n;
             }
         }
@@ -407,10 +427,13 @@ final class PlanetTerrain {
             vd = (float) Math.sqrt(dx * dx + dz * dz) / vr;
         }
 
+        sc.plat = 0f;
         float hills = 0f;
         out.oldFault = 0;
         out.oldFaultAge = 0f;
         out.oldFaultDist = Float.MAX_VALUE;
+        out.region = Regions.ROLLING;
+        out.plains = 0f;
         float eOcean = 0f, eLand = 0f, hillN = 0f, M = fo.mountain, ridge = fo.ridge, river = 0f, rockW = fo.rockWeight;
         int rock = fo.rock;
 
@@ -441,11 +464,21 @@ final class PlanetTerrain {
             final float landT = smoothstep(0f, 0.03f, c);
             hillN = fbm(sub(s, 21), xi, xf, zi, zf, 1536, 4, 0.5f);
             final float h01 = hillN * 0.5f + 0.5f;
-            final float lowland = 2f + inland * 110f + h01 * h01 * 70f * (0.35f + inland) * landT
-                + fbm(sub(s, 22), xi, xf, zi, zf, 256, 3, 0.5f) * 5f;
-            hills = hills(xi, xf, zi, zf, tmp) * smoothstep(0f, 0.012f, c);
+            // what kind of country this is (wide regions, blending into each other over a few thousand blocks)
+            final Regions.Out rg = t.rg;
+            planet.regions.apply(x, z, rg);
+            final float flat = rg.w[Regions.PLAINS], fjord = rg.w[Regions.FJORDS], table = rg.w[Regions.TABLELAND], high = rg.w[Regions.HIGHLANDS];
+            out.region = rg.main;
+            out.plains = flat;
+            final float lowland = 2f + inland * 110f + h01 * h01 * 70f * (0.35f + inland) * landT * (1f - 0.85f * flat)
+                + fbm(sub(s, 22), xi, xf, zi, zf, 256, 3, 0.5f) * (5f - 3f * flat);
+            hills = hills(xi, xf, zi, zf, tmp) * smoothstep(0f, 0.012f, c) * (1f - 0.93f * flat - 0.75f * fjord - 0.55f * table);
+            if (flat > 0f) // long swells one hardly notices
+                hills += flat * 14f * (fbm(sub(s, 90), xi, xf, zi, zf, 7_168, 2, 0.5f) * 0.5f + 0.5f);
+            // how much of the old mountains is left standing there
+            final float keep = 1f - 0.96f * flat - 0.9f * fjord - 0.7f * table - 0.3f * high;
             // old worn highlands inside the continents, away from today's plate boundaries
-            final float hiN = smoothstep(0.15f, 0.55f, fbm(sub(s, 70), xi, xf, zi, zf, 49_152 * ms, 3, 0.5f)) * inland;
+            final float hiN = smoothstep(0.15f, 0.55f, fbm(sub(s, 70), xi, xf, zi, zf, 49_152 * ms, 3, 0.5f)) * inland * keep;
             float old = 0f;
             if (hiN > 0f) {
                 final float rr = ridged(sub(s, 71), xi, xf, zi, zf, 6144 * ms, ms > 1 ? 6 : 5, tmp);
@@ -460,7 +493,7 @@ final class PlanetTerrain {
             // the seams of older plates: many more of them than active faults, each worn down for its own age
             final OldFaults.Out of = t.of;
             oldFaults.apply(x, z, tmp, of);
-            final float quiet = landT * (1f - 0.75f * clamp(fo.mountain, 0f, 1f));
+            final float quiet = landT * (1f - 0.75f * clamp(fo.mountain, 0f, 1f)) * keep;
             out.oldFault = of.kind;
             out.oldFaultAge = of.age;
             out.oldFaultDist = of.dist;
@@ -474,6 +507,53 @@ final class PlanetTerrain {
                 }
             }
             old = Math.max(old, 3f - lowland); // worn valleys stay above the sea
+            float shape = 0f;
+            if (high > 0f) {
+                // rounded ridges, long and broad, with wide valleys between them
+                final float rr = smoothstep(0.08f, 0.9f, ridged(sub(s, 94), xi, xf, zi, zf, 5_120, 4, tmp));
+                shape += high * landT * clamp(0.042f * mh, 180f, 500f) * (0.08f + 0.92f * rr);
+                M = Math.max(M, high * rr * 0.42f);
+                ridge = Math.max(ridge, high * rr * 0.4f);
+                if (rock == 0) {
+                    rock = 3;
+                    rockW = high * rr * 0.4f;
+                }
+            }
+            if (table > 0f) {
+                // flat-topped steps with cliffs between them, cut by canyons
+                final float v = smoothstep(-0.3f, 0.42f, fbm(sub(s, 95), xi, xf, zi, zf, 4_608, 3, 0.5f)) * 3f, fl = (float) Math.floor(v);
+                final float step = (fl + smoothstep(0.86f, 1f, v - fl)) / 3f;
+                final float canyon = 1f - smoothstep(0.012f, 0.06f, Math.abs(fbm(sub(s, 96), xi, xf, zi, zf, 5_120, 3, 0.5f)));
+                shape += table * landT * clamp(0.022f * mh, 120f, 260f) * step * (1f - 0.9f * canyon);
+                M = Math.max(M, table * 0.3f * step);
+                ridge = Math.max(ridge, table * 0.45f * step);
+                if (rock == 0 || rockW < table * 0.7f * step) {
+                    rock = 4;
+                    rockW = table * 0.7f * step;
+                }
+            }
+            if (fjord > 0f) {
+                final float n = Math.abs(fjordLine(xi, xf, zi, zf));
+                // a flat floor, walls steepest at the foot, rounding off into the high ground
+                final float wt = clamp((n - 0.05f) / 0.22f, 0f, 1f), wall = 1f - (float) Math.pow(1f - wt, 2.2);
+                final float rr = ridged(sub(s, 93), xi, xf, zi, zf, 3_584, 5, tmp);
+                // hanging side valleys, their floors half way up
+                final float hang = smoothstep(0.03f, 0.3f, Math.abs(fbm(sub(s, 92), xi, xf, zi, zf, 2_900, 2, 0.5f)));
+                final float top = lowland + clamp(0.10f * mh, 260f, 1_250f) * (0.45f + 0.55f * rr) * lerp(0.55f, 1f, hang);
+                // near the coast the valleys lie below the sea; further in their floors rise to the land's own height
+                final float arm = 0.15f / planet.scale;
+                float floor = lerp(-130f, 12f, smoothstep(0.25f * arm, arm, c));
+                floor = lerp(floor, Math.max(12f, 0.7f * lowland), smoothstep(arm, 3f * arm, c));
+                shape += fjord * landT * (lerp(floor, top, wall) - lowland);
+                M = Math.max(M, fjord * wall * 0.85f);
+                ridge = Math.max(ridge, fjord * wall * (0.35f + 0.65f * rr));
+                if (rockW < fjord * wall * 0.7f) {
+                    rock = 3;
+                    rockW = fjord * wall * 0.7f;
+                }
+            }
+            sc.plat = table * 0.6f;
+            old += shape;
             eLand = lowland + hills + old + fo.land * landT;
             // fault troughs and sags stay above the sea; only true basins (rift grabens, pull-aparts) may sink below it
             if (fo.land < 0f)
@@ -513,8 +593,42 @@ final class PlanetTerrain {
         out.continentId = t.which[0];
         sc.hillN = hillN;
         sc.hills = c >= 0.02f ? hills : 0f;
-        sc.plat = 0f;
         sc.inland = inland;
+    }
+
+    /** 0 along the valleys of the fjord country, further from 0 the higher up their walls. */
+    private float fjordLine(final int xi, final float xf, final int zi, final float zf) {
+        return fbm(sub(s, 91), xi, xf, zi, zf, 7_168, 3, 0.45f);
+    }
+
+    /**
+     * Where to put the river network's node of the cell around (x, z): in fjord country the deepest of a few places near
+     * by, so rivers keep to the valleys. Returns {x, z}.
+     */
+    private int[] riverNode(final int x, final int z) {
+        final Tmp t = tmps.get();
+        planet.regions.apply(x, z, t.rg);
+        final int[] at = {x, z};
+        if (t.rg.w[Regions.FJORDS] < 0.4f)
+            return at;
+        float best = Float.MAX_VALUE;
+        final float reach = 0.13f * planet.riverCell;
+        for (int k = 0; k < 24; k++) {
+            final double a = k * 2.399963, d = reach * Math.sqrt(k / 23.0);
+            final int px = x + (int) (d * Math.cos(a)), pz = z + (int) (d * Math.sin(a));
+            final float wx = warp(1, 3, px, pz), wz = warp(2, 4, px, pz), fx = (float) Math.floor(wx), fz = (float) Math.floor(wz);
+            final float n = Math.abs(fjordLine(px + (int) fx, wx - fx, pz + (int) fz, wz - fz));
+            if (n < best) {
+                best = n;
+                at[0] = px;
+                at[1] = pz;
+            }
+        }
+        return at;
+    }
+
+    private float warp(final int k1, final int k2, final int x, final int z) {
+        return fbm(sub(s, k1), x, 0f, z, 0f, 8192, 3, 0.5f) * 1100f + fbm(sub(s, k2), x, 0f, z, 0f, 1024, 2, 0.5f) * 140f;
     }
 
     /**
@@ -549,5 +663,8 @@ final class PlanetTerrain {
         out.rain = t.co.rain;
         out.temperature = t.co.tParam;
         out.humidity = t.co.hParam;
+        // the plains are grassland (vanilla's plains and savanna band), whatever grows round them
+        if (out.plains > 0f && t.co.zone != Climate.DRY)
+            out.humidity = lerp(out.humidity, clamp(out.humidity, -0.31f, -0.19f), smoothstep(0.25f, 0.6f, out.plains));
     }
 }

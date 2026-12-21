@@ -3,6 +3,7 @@ package dev.soulvoid.terravasta.core.terrain;
 import static dev.soulvoid.terravasta.core.noise.Noise.*;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import dev.soulvoid.terravasta.core.noise.Noise;
@@ -14,29 +15,34 @@ import dev.soulvoid.terravasta.core.terrain.Civ.Site;
 import dev.soulvoid.terravasta.core.terrain.RoadNet.Road;
 
 /**
- * The countryside of one cell of the river network (12 km across on a vast planet): hamlets at road junctions, service
- * stations on the highways, farms along the roads, and lone buildings scattered through the woods and plains (log
- * cabins, lodges, lookout towers, ruined cottages and chapels, shacks). Every farm and building has a lane that leads
- * to the nearest road, or to a lane that does; only the remotest cabins, far from any road, have none. Everything lies
- * inside the cell, so cells never depend on each other. Immutable once built.
+ * The countryside of one cell of the river network (12 km across on a vast planet): hamlets at road junctions, small
+ * towns beside the roads far from the cities, side roads that branch off into the empty country between the main ones,
+ * service stations on the highways, a farm here and there, and lone buildings scattered through the woods and plains
+ * (log cabins, lodges, lookout towers, ruined cottages and chapels, shacks). Nothing stands alone: every town, farm and
+ * building has a road or lane that leads to the nearest road, or to a lane that does, and what cannot be reached is not
+ * built. Everything lies inside the cell, so cells never depend on each other. Immutable once built.
  */
 final class Rural {
 
     final Farm[] farms;
     final Site[] sites;
+    /** The lanes, and the side roads (country roads) of this cell. */
     final Road[] lanes;
+    final City[] towns;
 
     private final Civ civ;
     private final int s, sea;
     private final double x0, z0, x1, z1;
     private final List<Farm> farmList = new ArrayList<>();
     private final List<Site> siteList = new ArrayList<>();
-    private final List<Road> laneList = new ArrayList<>();
+    private final List<Road> laneList = new ArrayList<>(), sideList = new ArrayList<>();
+    private final List<City> townList = new ArrayList<>();
+    /** The main roads near the cell and its own side roads. */
     private final List<Road> roads;
     private final List<City> near = new ArrayList<>();
     private final Column tmp = new Column();
 
-    /** Longest lane (straight-line blocks); buildings farther from every road stand alone. */
+    /** Longest lane (straight-line blocks); nothing is built farther from every road. */
     private static final float LANE_MAX = 3_600f;
     /** Lone buildings are looked for on a grid of this many cells across the river cell. */
     private static final int GRID = 7;
@@ -58,20 +64,25 @@ final class Rural {
                 land |= ax >= 0 && az >= 0 && ax < civ.net.nx && az < civ.net.nz && civ.net.land[az * civ.net.nx + ax];
             }
         if (!land) {
-            roads = List.of();
+            roads = new ArrayList<>();
         } else {
             for (final City c : civ.cities)
                 if (c.x > x0 - 14_000 && c.x < x1 + 14_000 && c.z > z0 - 14_000 && c.z < z1 + 14_000)
                     near.add(c);
-            roads = civ.roads.near((x0 + x1) / 2, (z0 + z1) / 2, cell / 2f + 60f);
-            if (gx >= 0 && gz >= 0 && gx < civ.net.nx && gz < civ.net.nz)
+            roads = new ArrayList<>(civ.roads.near((x0 + x1) / 2, (z0 + z1) / 2, cell / 2f + 60f));
+            if (gx >= 0 && gz >= 0 && gx < civ.net.nx && gz < civ.net.nz) {
                 hamlet(gz * civ.net.nx + gx);
+                towns();
+                sideRoads(civ.net.zone[gz * civ.net.nx + gx]);
+            }
             stations();
             farms();
             loneBuildings();
         }
         farms = farmList.toArray(new Farm[0]);
         sites = siteList.toArray(new Site[0]);
+        towns = townList.toArray(new City[0]);
+        laneList.addAll(sideList);
         lanes = laneList.toArray(new Road[0]);
     }
 
@@ -103,6 +114,8 @@ final class Rural {
             final int n = r.x.length;
             for (int k = 1; k <= 7 && k + 1 < n; k++) {
                 final int i = fwd ? k : n - 1 - k, j = fwd ? k + 1 : n - 2 - k;
+                if (!r.open(i))
+                    break;
                 for (int side = -1; side <= 1; side += 2) {
                     final int h = Noise.hash3(s, dir * 16 + k, 2, side);
                     if (rnd(h, 1) > crowd * (1.15f - 0.1f * k))
@@ -134,7 +147,7 @@ final class Rural {
             if (r.cls != RoadNet.HIGHWAY)
                 continue;
             for (int i = 20; i + 20 < r.x.length; i += 40) {
-                if (!inside(r.x[i], r.z[i], 60f))
+                if (!r.open(i) || !inside(r.x[i], r.z[i], 60f))
                     continue;
                 final int h = Noise.hash3(civ.s, (int) Math.floor(r.x[i]), 3, (int) Math.floor(r.z[i]));
                 if (rnd(h, 1) < 0.3f)
@@ -159,10 +172,256 @@ final class Rural {
         final Site t = fit(x, z, kind, rot, seed, zone, 9f, r.y[i]);
         if (t == null || Math.abs(t.ground - r.y[i]) > 3f + 0.15f * (float) off)
             return;
-        if (kind == SitePlan.WELL)
-            siteList.add(t);
-        else
-            join(t, 400f, false);
+        join(t, 400f);
+    }
+
+    // ------------------------------------------------------------------ small towns
+
+    /** At most this many towns in a cell, those at the end of side roads not counted. */
+    private static final int TOWNS = 3;
+
+    /** Towns beside the roads, out of sight of the cities. */
+    private void towns() {
+        for (final Road r : List.copyOf(roads))
+            for (int i = 10; i + 10 < r.x.length && townList.size() < TOWNS; i += 10) {
+                if (!r.open(i) || !inside(r.x[i], r.z[i], 120f))
+                    continue;
+                final int h = Noise.hash3(civ.s, (int) Math.floor(r.x[i]), 8, (int) Math.floor(r.z[i]));
+                final int zone = civ.net.zone[node(r.x[i], r.z[i])];
+                if (rnd(h, 1) > (zone == Climate.POLAR ? 0.012f : zone == Climate.DRY ? 0.04f : zone == Climate.TEMPERATE ? 0.1f : 0.08f))
+                    continue;
+                final int side = rnd(h, 2) < 0.5f ? 1 : -1;
+                if (!townBeside(r, i, side, h, zone))
+                    townBeside(r, i, -side, sub(h, 9), zone);
+            }
+    }
+
+    private boolean townBeside(final Road r, final int i, final int side, final int seed, final int zone) {
+        final double tx = r.x[i + 1] - r.x[i - 1], tz = r.z[i + 1] - r.z[i - 1], tl = Math.hypot(tx, tz), nx = -tz / tl * side, nz = tx / tl * side;
+        final City plan = plan(seed, zone, (float) tx, (float) tz);
+        // as near the road as its houses allow, and a little farther
+        for (float off = 40f; off < plan.reach + 80f; off += 8f) {
+            final int x = (int) Math.floor(r.x[i] + nx * off), z = (int) Math.floor(r.z[i] + nz * off);
+            if (roadThrough(plan, x, z, r))
+                continue;
+            off += 40f * rnd(seed, 5);
+            return town(plan, (int) Math.floor(r.x[i] + nx * off), (int) Math.floor(r.z[i] + nz * off), r.y[i], 500f);
+        }
+        return false;
+    }
+
+    /** A town of at least three street blocks and ten houses, most of them small. */
+    private static City plan(final int seed, final int zone, final float alongX, final float alongZ) {
+        final float k = rnd(seed, 4);
+        for (float size = 52f + 118f * k * k; ; size += 12f) {
+            final City c = City.town(0, 0, size, 0, seed, zone, alongX, alongZ);
+            if (c.size() >= 3 && CityPlan.houses(c) >= 10)
+                return c;
+        }
+    }
+
+    /** True if a road runs over the level ground of a town laid out at (x, z). */
+    private static boolean roadThrough(final City plan, final int x, final int z, final Road r) {
+        final float m = plan.reach + 20f;
+        if (r.minX > x + m || r.maxX < x - m || r.minZ > z + m || r.maxZ < z - m)
+            return false;
+        final int n = Math.max(1, Math.round(r.step / 11f));
+        for (int i = 0; i + 1 < r.x.length; i++) {
+            if (Math.abs(r.x[i] - x) > m + r.step || Math.abs(r.z[i] - z) > m + r.step)
+                continue;
+            for (int k = 0; k < n; k++)
+                if (plan.t(r.x[i] + (r.x[i + 1] - r.x[i]) * k / n - x + plan.x, r.z[i] + (r.z[i + 1] - r.z[i]) * k / n - z + plan.z) < 1.03f + 0.007f * RoadNet.HALF[r.cls])
+                    return true;
+        }
+        return false;
+    }
+
+    /**
+     * Builds a town laid out as {@code plan} at (x, z) with a road of its own to the nearest road, at most {@code max}
+     * blocks away: on fairly level dry land, clear of everything else. {@code road}: height of the road it lies beside, NaN
+     * if none is near. False if the place will not do.
+     */
+    private boolean town(final City plan, final int x, final int z, final float road, final float max) {
+        final float reach = plan.reach;
+        if (!inside(x, z, reach + 30f) || civ.lakes.cost(x, z) > 0f)
+            return false;
+        for (final City c : near)
+            if (Math.hypot(x - c.x, z - c.z) < c.reach + reach + (c.town ? 1_800f : 2_500f))
+                return false;
+        for (final Site b : siteList)
+            if (Math.hypot(x - b.x, z - b.z) < reach + 24f)
+                return false;
+        for (final Road r : roads)
+            if (roadThrough(plan, x, z, r))
+                return false;
+        for (final Road r : laneList)
+            if (roadThrough(plan, x, z, r))
+                return false;
+        float sum = 0f, lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+        int n = 0;
+        for (int k = 0; k < 49; k++) {
+            final int dx = Math.round((k % 7 - 3) * reach / 3f), dz = Math.round((k / 7 - 3) * reach / 3f), px = x + dx, pz = z + dz;
+            if (plan.t(plan.x + dx, plan.z + dz) > 1.2f)
+                continue;
+            final float g = civ.heights.at(px, pz);
+            sum += g;
+            n++;
+            lo = Math.min(lo, g);
+            hi = Math.max(hi, g);
+            if (hi - lo > 22f + 0.05f * reach || lo < sea + 4f || wet(px, pz, g) || civ.lakes.cost(px, pz) > 0f)
+                return false;
+        }
+        final City c = plan.at(x, z, Math.round(road == road ? lerp(sum / n, road, 0.25f) : sum / n));
+        // the road: out along the main street that leads most nearly to the nearest road
+        final double[] to = nearest(x, z, reach + max);
+        if (to == null)
+            return false;
+        final int k = c.gateTowards((float) (to[0] - x), (float) (to[1] - z));
+        final double ax = c.axisX(k), az = c.axisZ(k);
+        final float g = c.gate[k];
+        final double[] end = nearest(x + ax * (g + 12f), z + az * (g + 12f), max);
+        if (end == null)
+            return false;
+        final List<double[]> through = new ArrayList<>();
+        through.add(new double[] {x, z});
+        through.add(new double[] {x + ax * g, z + az * g});
+        if (end[3] > 40f)
+            through.add(new double[] {x + ax * (g + 16f), z + az * (g + 16f)});
+        through.add(new double[] {end[0], end[1]});
+        final Road out = civ.roads.country(through, through.size() - 1, c.ground, g + 4f, (float) end[2], c.seed, obstacles(null, null));
+        if (Math.abs(c.ground - end[2]) > 0.13f * (end[3] + 8f) || !goodSide(out, c, g, false, true, max < 1_000f ? 9f : 1e9f))
+            return false;
+        townList.add(c);
+        near.add(c);
+        addRoad(out);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ side roads
+
+    private void addRoad(final Road r) {
+        sideList.add(r);
+        roads.add(r);
+    }
+
+    /**
+     * Country roads that leave the main ones for the emptiest parts of the cell: some end in a town, some at a lone
+     * building, others go on until they meet the next road.
+     */
+    private void sideRoads(final int zone) {
+        final float many = zone == Climate.POLAR ? 1.2f : zone == Climate.DRY ? 2.2f : zone == Climate.TEMPERATE ? 4.2f : 3.4f;
+        final int n = Math.round(many * (0.6f + 0.7f * rnd(s, 200)));
+        for (int k = 0; k < n; k++) {
+            final int h = sub(s, 210 + k);
+            // farthest from every road
+            double bx = 0, bz = 0;
+            double[] from = null;
+            float best = 0f;
+            for (int q = 0; q < 22; q++) {
+                final double x = x0 + 400 + (x1 - x0 - 800) * rnd(h, 2 * q + 1), z = z0 + 400 + (z1 - z0 - 800) * rnd(h, 2 * q + 2);
+                final double[] end = nearest(x, z, 6_000f);
+                if (end == null || end[3] < 900f)
+                    continue;
+                final float score = (float) Math.min(end[3], 4_000f) * (0.5f + 0.5f * rnd(h, 60 + q));
+                if (score <= best)
+                    continue;
+                final float g = civ.heights.at((int) x, (int) z);
+                if (g < sea + 5f || Math.abs(g - end[2]) > 0.12f * end[3] || inCity(x, z) || civ.lakes.cost(x, z) > 0f || wet((int) x, (int) z, g))
+                    continue;
+                best = score;
+                bx = x;
+                bz = z;
+                from = end;
+            }
+            if (from == null)
+                continue;
+            final float kind = rnd(h, 90);
+            final int px = (int) Math.floor(bx), pz = (int) Math.floor(bz);
+            if (kind < 0.45f && town(plan(h, zone, rnd(h, 91) - 0.5f, rnd(h, 92) - 0.5f), px, pz, Float.NaN, 6_000f))
+                continue;
+            final List<double[]> through = new ArrayList<>();
+            through.add(new double[] {from[0], from[1]});
+            through.add(new double[] {bx, bz});
+            final double[] on = kind < 0.75f ? onward(bx, bz, from) : null;
+            if (on != null) {
+                through.add(new double[] {on[0], on[1]});
+                final Road r = civ.roads.country(through, 1, (float) from[2], 0f, (float) on[2], h, obstacles(null, null));
+                if (goodSide(r, null, 0f, true, true, 1e9f)) {
+                    addRoad(r);
+                    continue;
+                }
+                through.remove(2);
+            }
+            // to a building at its end, which looks back along the road
+            final double dx = bx - from[0], dz = bz - from[1], dl = Math.hypot(dx, dz);
+            final Site b = lone((int) Math.floor(bx + dx / dl * 34), (int) Math.floor(bz + dz / dl * 34), sub(h, 93));
+            if (b == null)
+                continue;
+            final Road r = civ.roads.country(through, 1, (float) from[2], 0f, b.ground, h, obstacles(b, null));
+            if (!goodSide(r, null, 0f, true, false, 1e9f) || crosses(r, b, 4f))
+                continue;
+            addRoad(r);
+            final int rot = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 1 : 3) : (dz > 0 ? 2 : 0);
+            final Site t = fit(b.x, b.z, b.kind, rot, b.seed, b.zone, 8f, Float.NaN);
+            if (t == null || !join(t, 300f)) { // a road to nowhere is not worth building
+                roads.remove(roads.size() - 1);
+                sideList.remove(sideList.size() - 1);
+            }
+        }
+    }
+
+    /** The nearest road from (x, z) in any direction but back towards {@code from}, or null. */
+    private double[] onward(final double x, final double z, final double[] from) {
+        final double fx = from[0] - x, fz = from[1] - z, fl = Math.hypot(fx, fz);
+        double best = 5_000.0 * 5_000.0;
+        double[] o = null;
+        for (final Road r : roads)
+            for (int i = 1; i + 1 < r.x.length; i++) {
+                final double dx = r.x[i] - x, dz = r.z[i] - z, d = dx * dx + dz * dz;
+                if (d < best && d > 600 * 600 && (dx * fx + dz * fz) / (Math.sqrt(d) * fl) < 0.1 && r.open(i) && inside(r.x[i], r.z[i], 40f) && !inCity(r.x[i], r.z[i])) {
+                    best = d;
+                    o = new double[] {r.x[i], r.z[i], r.y[i], Math.sqrt(d)};
+                }
+            }
+        return o;
+    }
+
+    /**
+     * True if a finished side road keeps to open ground and meets other roads only where it begins or ends on one.
+     *
+     * @param town the town it starts in (up to {@code gate} blocks from its first point), or null
+     * @param deep how far it may run under the ground
+     */
+    private boolean goodSide(final Road r, final City town, final float gate, final boolean fromRoad, final boolean toRoad, final float deep) {
+        if (r.deepest() > deep)
+            return false;
+        final int n = r.x.length;
+        for (int i = 0; i < n; i++) {
+            final double x = r.x[i], z = r.z[i];
+            final float ds = i * r.step, de = (n - 1 - i) * r.step;
+            if (!inside(x, z, 12f) || civ.lakes.cost(x, z) > 0f)
+                return false;
+            if (town != null) {
+                if (ds > gate + 8f && town.t(x, z) < 0.9f)
+                    return false;
+                if (ds <= gate)
+                    continue;
+            }
+            if (inCity(x, z))
+                return false;
+            for (final Site b : siteList)
+                if (b.dist(x, z) < 9f)
+                    return false;
+            if (fromRoad && ds < 60f || toRoad && de < 60f)
+                continue;
+            for (final Road q : roads)
+                if (q.dist(x, z, 40f, null) < 40f)
+                    return false;
+            for (final Road q : laneList)
+                if (q.dist(x, z, 24f, null) < 24f)
+                    return false;
+        }
+        return true;
     }
 
     // ------------------------------------------------------------------ farms
@@ -170,7 +429,7 @@ final class Rural {
     private void farms() {
         for (final Road r : roads)
             for (int i = 6; i + 6 < r.x.length; i += 5) {
-                if (!inside(r.x[i], r.z[i], 130f))
+                if (!r.open(i) || !inside(r.x[i], r.z[i], 130f))
                     continue;
                 final int h = Noise.hash3(civ.s, (int) Math.floor(r.x[i]), 4, (int) Math.floor(r.z[i]));
                 final int zone = civ.net.zone[node(r.x[i], r.z[i])];
@@ -178,15 +437,19 @@ final class Rural {
                     continue;
                 float city = 0f;
                 for (final City c : near)
-                    city = Math.max(city, smoothstep(8_000f, 2_500f, (float) Math.hypot(c.x - r.x[i], c.z - r.z[i])));
+                    if (!c.town)
+                        city = Math.max(city, smoothstep(8_000f, 2_500f, (float) Math.hypot(c.x - r.x[i], c.z - r.z[i])));
                 final float fertile = fbm(sub(civ.s, 51), (int) r.x[i], 0f, (int) r.z[i], 0f, 9_000, 2, 0.5f);
-                float p = 0.03f + 0.75f * smoothstep(0.02f, 0.4f, fertile) + 0.5f * city;
+                float p = 0.009f + 0.07f * smoothstep(0.02f, 0.4f, fertile) + 0.02f * city;
                 p *= zone == Climate.DRY ? 0.15f : zone == Climate.CONTINENTAL ? 0.7f : 1f;
                 for (int side = -1; side <= 1; side += 2)
                     if (rnd(h, 10 + side) < p)
                         farm(r, i, side, Noise.hash3(h, side, 5, 0));
             }
     }
+
+    /** Farms keep this far from each other. */
+    private static final float FARM_SPACE = 900f;
 
     private void farm(final Road r, final int i, final int side, final int seed) {
         final double tx = r.x[i + 1] - r.x[i], tz = r.z[i + 1] - r.z[i], tl = Math.hypot(tx, tz);
@@ -201,7 +464,7 @@ final class Rural {
         final int corner = (east ? 1 : 0) | (south ? 2 : 0);
         Farm f = new Farm(fx, fz, w, d, 0, seed, corner);
         for (final Farm o : farmList)
-            if (fx < o.x0 + o.w + 34 && fx + w > o.x0 - 34 && fz < o.z0 + o.d + 34 && fz + d > o.z0 - 34)
+            if (Math.hypot(fx - o.x0, fz - o.z0) < FARM_SPACE)
                 return;
         for (final Site b : siteList)
             if (f.dist(b.x, b.z) < 30f + Math.max(b.hx, b.hz))
@@ -211,6 +474,9 @@ final class Rural {
                 return;
         for (final Road q : laneList)
             if (touches(q, f, 9f))
+                return;
+        for (final City c : near)
+            if (c.town && f.dist(c.x, c.z) < c.reach)
                 return;
         for (final City c : near)
             for (int k = 0; k < 9; k++)
@@ -303,7 +569,7 @@ final class Rural {
             }
             final Site t = fit(c.x, c.z, c.kind, rot, c.seed, c.zone, 8f, Float.NaN);
             if (t != null)
-                join(t, LANE_MAX, t.kind == SitePlan.CABIN || t.kind == SitePlan.LOOKOUT || t.kind == SitePlan.COTTAGE);
+                join(t, LANE_MAX);
         }
     }
 
@@ -389,22 +655,20 @@ final class Rural {
         return false;
     }
 
-    /** Joins a building to the nearest road or lane and adds both; without a road in reach it is added only if {@code remote}. */
-    private void join(final Site t, final float max, final boolean remote) {
+    /** Joins a building to the nearest road or lane and adds both; without a road in reach there is no building. */
+    private boolean join(final Site t, final float max) {
         final int fx = t.faceX(), fz = t.faceZ();
         final int depth = SitePlan.halfDepth(t.kind);
         final double ax = t.x + 0.5 + fx * (depth + 1.0), az = t.z + 0.5 + fz * (depth + 1.0);
         final double[] end = nearest(ax, az, max);
-        if (end == null) {
-            if (remote)
-                siteList.add(t);
-            return;
-        }
+        if (end == null)
+            return false;
         final Road lane = civ.roads.lane(ax, az, fx, fz, t.ground, end[0], end[1], (float) end[2], t.seed, obstacles(t, null));
         if (!good(lane, t, null))
-            return;
+            return false;
         siteList.add(t);
         laneList.add(lane);
+        return true;
     }
 
     // ------------------------------------------------------------------ lanes
@@ -417,7 +681,7 @@ final class Rural {
             for (final Road r : l == 0 ? roads : laneList)
                 for (int i = 0; i < r.x.length; i++) {
                     final double dx = r.x[i] - x, dz = r.z[i] - z, d = dx * dx + dz * dz;
-                    if (d < best && inside(r.x[i], r.z[i], 2f) && !inCity(r.x[i], r.z[i])) {
+                    if (d < best && r.open(i) && inside(r.x[i], r.z[i], 2f) && !inCity(r.x[i], r.z[i])) {
                         best = d;
                         o = new double[] {r.x[i], r.z[i], r.y[i], 0};
                     }
@@ -455,6 +719,8 @@ final class Rural {
 
     /** True if a finished lane keeps to open ground: inside the cell, off farms, plots, city blocks and lakes. */
     private boolean good(final Road r, final Site self, final Farm own) {
+        if (r.deepest() > 12f)
+            return false; // a dirt track goes round a hill, not under it
         for (int i = 0; i < r.x.length; i++) {
             final double x = r.x[i], z = r.z[i];
             if (!inside(x, z, 1f) || inCity(x, z) || civ.lakes.cost(x, z) > 0f)
