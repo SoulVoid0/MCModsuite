@@ -52,6 +52,7 @@
     "ModernFixPrefetchMixin",
 
     "MineshaftStructureMixin",
+    "StructureMixin",
 
 
     "PalettedContainerPackMixin",

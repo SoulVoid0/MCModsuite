@@ -52,11 +52,11 @@ class CityTest {
         final PlanetTerrain pt = m.planetTerrain();
         int bad = 0, n = 0;
         for (final Civ.City c : pt.civ(0).cities) {
-            final Column col = m.column((int) (c.x - c.r / 2), (int) c.z);
+            final Column col = m.column(c.x + 9, c.z + 9);
             n++;
             if (col.city == 0 || Math.abs(col.height - c.ground) > 0.6f) {
                 bad++;
-                System.out.printf("city at %.0f %.0f r %.0f ground %d: column continent %d height %.1f city %d river %.2f%n", c.x, c.z, c.r,
+                System.out.printf("city at %d %d r %.0f ground %d: column continent %d height %.1f city %d river %.2f%n", c.x, c.z, c.r,
                     c.ground, col.continentId, col.height, col.city, col.river);
             }
         }
@@ -81,7 +81,7 @@ class CityTest {
             System.out.printf("  %d west: height %.1f city %d continent %d river %.2f%n", d, col.height, col.city, col.continentId, col.river);
         }
         assertNotNull(city, "the city belongs to the continent it stands on");
-        final Column in = m.column((int) (c[0] - city.r / 2), (int) c[1]);
+        final Column in = m.column((int) c[0] - 60, (int) c[1]);
         assertEquals(1, in.city, "inside the city");
         assertEquals(city.ground, in.height, 0.6f, "city ground is level (ruins stand only there)");
     }
@@ -97,13 +97,19 @@ class CityTest {
         for (int c = 0; c < Math.min(cs.count, 4); c++) {
             final long t0 = System.nanoTime();
             final Civ civ = pt.civ(c);
-            System.out.printf("continent %d: %d cities, %d roads (%d ms)%n", c, civ.cities.length, civ.roads.length, (System.nanoTime() - t0) / 1_000_000);
+            final RoadNet r = civ.roads;
+            int stretches = 0;
+            for (int i = 0; i < r.nx * r.nz; i++)
+                for (int d = 0; d < 4; d++)
+                    if (r.cls(i, d) >= 0) {
+                        stretches++;
+                        roadLen += Math.hypot(r.px[i] - r.px[r.step(i, d)], r.pz[i] - r.pz[r.step(i, d)]);
+                    }
+            System.out.printf("continent %d: %d cities, %d road stretches (%d ms)%n", c, civ.cities.length, stretches, (System.nanoTime() - t0) / 1_000_000);
             cities += civ.cities.length;
-            roads += civ.roads.length;
-            for (final Civ.Road r : civ.roads)
-                roadLen += r.x.length * Civ.STEP;
+            roads += stretches;
             for (final Civ.City city : civ.cities)
-                assertTrue(city.r >= 450f && city.r <= 1100f);
+                assertTrue(city.reach <= Civ.City.MAX_REACH && city.reach > city.r * 0.7f, "size of the city at " + city.x + " " + city.z);
         }
         System.out.printf("cities %d, roads %d, road length %.0f km%n", cities, roads, roadLen / 1000);
         assertTrue(cities >= 8, "cities");
@@ -147,7 +153,7 @@ class CityTest {
                 });
             }
         });
-        System.out.printf("city of radius %.0f at %.0f %.0f rendered in %d ms%n", big.r, big.x, big.z, (System.nanoTime() - t0) / 1_000_000);
+        System.out.printf("city of size %.0f at %d %d rendered in %d ms%n", big.r, big.x, big.z, (System.nanoTime() - t0) / 1_000_000);
         final BufferedImage img = new BufferedImage(N, N, BufferedImage.TYPE_INT_RGB);
         for (int z = 0; z < N; z++)
             for (int x = 0; x < N; x++) {
@@ -200,12 +206,15 @@ class CityTest {
         final PlanetTerrain pt = m.planetTerrain();
         final int cont = m.column(1748639, -3506172).continentId;
         final Civ civ = pt.civ(cont);
-        System.out.printf("farms: %d on continent %d with %d cities%n", civ.farms.length, cont, civ.cities.length);
-        assertTrue(civ.farms.length >= civ.cities.length * 3, "several farms per city");
+        final java.util.List<Civ.Farm> list = new java.util.ArrayList<>();
+        civ.around(1748639, -3506172, 24_000, u -> list.addAll(java.util.Arrays.asList(u.farms)));
+        final Civ.Farm[] farms = list.toArray(new Civ.Farm[0]);
+        System.out.printf("farms: %d within 24 km%n", farms.length);
+        assertTrue(farms.length >= 60, "farms round the city");
         int level = 0, checked = 0;
         final int[] mats = new int[Mat.IDS.length];
-        for (int k = 0; k < civ.farms.length; k += Math.max(1, civ.farms.length / 12)) {
-            final Civ.Farm f = civ.farms[k];
+        for (int k = 0; k < farms.length; k += Math.max(1, farms.length / 12)) {
+            final Civ.Farm f = farms[k];
             checked++;
             final Column c = m.column(f.x0 + f.w / 2, f.z0 + f.d / 2);
             if (Math.abs(c.height - f.ground) < 0.6f && c.farm != 0)
@@ -216,10 +225,10 @@ class CityTest {
                 for (int cx = f.x0 >> 4; cx <= (f.x0 + f.w) >> 4; cx++)
                     m.ruins(cx << 4, cz << 4, (x, y, z, code) -> mats[Mat.id(code)]++);
         }
-        final Civ.Farm f0 = civ.farms[0];
+        final Civ.Farm f0 = farms[0];
         if (Boolean.getBoolean("tv.maps"))
             for (int fk = 0; fk < 3; fk++) {
-                final Civ.Farm f = civ.farms[fk * 37];
+                final Civ.Farm f = farms[fk * 37];
                 final int W = f.w + 20, D = f.d + 20, X0 = f.x0 - 10, Z0 = f.z0 - 10;
                 final int[] top = new int[W * D], tid = new int[W * D];
                 java.util.Arrays.fill(top, Integer.MIN_VALUE);

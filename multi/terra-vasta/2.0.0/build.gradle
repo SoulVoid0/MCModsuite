@@ -29,6 +29,7 @@ tasks.named('test') {
     useJUnitPlatform()
     testLogging { events 'failed'; showStandardStreams = true }
     maxHeapSize = '4g'
+    maxParallelForks = 2 // the test classes do not depend on each other
     systemProperties System.getProperties().findAll { it.key.toString().startsWith('tv.') }
     outputs.upToDateWhen { false }
 }

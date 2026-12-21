@@ -85,18 +85,37 @@ public final class TerrainModel {
         return out;
     }
 
-    /** Shape 3: the farmsteads of the continent around (x, z) as {x0, z0, width, depth, ground} rows; none elsewhere. */
-    public int[][] farms(final int x, final int z) {
+    /** Shape 3: the farmsteads within about {@code range} blocks of (x, z) as {x0, z0, width, depth, ground} rows. */
+    public int[][] farms(final int x, final int z, final int range) {
         if (planet == null)
             return new int[0][];
         final int ci = planet.planet.continents.nearest(x, z);
         if (ci < 0)
             return new int[0][];
-        final Civ.Farm[] fs = planet.civ(ci).farms;
-        final int[][] out = new int[fs.length][];
-        for (int i = 0; i < fs.length; i++)
-            out[i] = new int[] {fs[i].x0, fs[i].z0, fs[i].w, fs[i].d, fs[i].ground};
-        return out;
+        final java.util.List<int[]> out = new java.util.ArrayList<>();
+        planet.civ(ci).around(x, z, range, u -> {
+            for (final Civ.Farm f : u.farms)
+                out.add(new int[] {f.x0, f.z0, f.w, f.d, f.ground});
+        });
+        return out.toArray(new int[0][]);
+    }
+
+    /** Shape 3: the lone buildings within about {@code range} blocks of (x, z) as {x, z, ground, kind, facing} rows. */
+    public int[][] buildings(final int x, final int z, final int range) {
+        final int ci = planet == null ? -1 : planet.planet.continents.nearest(x, z);
+        if (ci < 0)
+            return new int[0][];
+        final java.util.List<int[]> out = new java.util.ArrayList<>();
+        planet.civ(ci).around(x, z, range, u -> {
+            for (final Civ.Site b : u.sites)
+                out.add(new int[] {b.x, b.z, b.ground, b.kind, b.rot});
+        });
+        return out.toArray(new int[0][]);
+    }
+
+    /** Names of the building kinds of {@link #buildings}. */
+    public static String buildingName(final int kind) {
+        return SitePlan.NAMES[kind];
     }
 
     /** Shape 3's planet (null in older shapes). */
@@ -109,15 +128,23 @@ public final class TerrainModel {
      * reused column (the lake rims') never carries them over from an earlier one.
      */
     private void base(final int x, final int z, final Column out, final Noise.Sample tmp, final Scratch sc) {
-        out.city = 0;
-        out.road = 0f;
-        out.farm = 0;
+        clearBuilt(out);
         out.lakeLevel = Float.NaN;
         out.riverKind = 0;
         if (planet != null)
             planet.base(x, z, out, tmp, sc);
         else
             continentalBase(x, z, out, tmp, sc);
+    }
+
+    private static void clearBuilt(final Column out) {
+        out.city = 0;
+        out.road = 0f;
+        out.roadClass = 0;
+        out.roadDist = Float.MAX_VALUE;
+        out.farm = 0;
+        out.site = 0;
+        out.smooth = 0f;
     }
 
     public static int foldSeed(final long seed) {
@@ -127,7 +154,7 @@ public final class TerrainModel {
     /** Cached column at block (x, z). The returned object is reused by this thread: copy what you keep. */
     public Column column(final int x, final int z) {
         final Cache c = cache.get();
-        if (c.coarse) {
+        if (c.farCell != 0) {
             final Column f = c.far;
             if (!c.farValid || f.x != x || f.z != z) {
                 compute(x, z, f, c.tmp);
@@ -150,22 +177,23 @@ public final class TerrainModel {
     /**
      * Far-terrain mode for this thread, for samples every {@code cell} blocks: in planet worlds, cells of 1024 blocks or
      * more leave out rivers, lakes, cities and roads. They are finer than a texel there, and drawing the whole planet
-     * would otherwise build every continent's river and road networks. Columns made in this mode bypass the cache (so
-     * world generation never sees them). Pair with {@link #endFar}.
+     * would otherwise build every continent's river and road networks. Cells of 128 blocks and more leave out what is
+     * smaller than they are: roads (see {@link #farRoad}), lone buildings, fences. Columns made in this mode bypass the
+     * cache (so world generation never sees them). Pair with {@link #endFar}.
      */
     public void beginFar(final int cell) {
-        if (planet != null && cell >= 1024) {
+        if (planet != null && cell >= 128) {
             final Cache c = cache.get();
-            c.coarse = true;
+            c.farCell = cell;
             c.farValid = false;
-            planet.coarse(true);
+            planet.far(cell);
         }
     }
 
     public void endFar() {
         if (planet != null) {
-            cache.get().coarse = false;
-            planet.coarse(false);
+            cache.get().farCell = 0;
+            planet.far(0);
         }
     }
 
@@ -177,6 +205,77 @@ public final class TerrainModel {
         } finally {
             endFar();
         }
+    }
+
+    /**
+     * Shape 3: how much of a far-terrain cell of {@code cell} blocks centred at (x, z) a country road or highway takes
+     * up, 0..1, a little more than life size so roads can be made out from afar; negative for a dirt lane (small cells
+     * only). 0 for cells of 1024 blocks and up.
+     */
+    public float farRoad(final int x, final int z, final int cell) {
+        return planet == null || cell >= 1024 ? 0f : planet.farRoad(x, z, cell);
+    }
+
+    /**
+     * Shape 3: the share (0..1) of a big far-terrain cell of {@code cell} blocks centred at (x, z) that a city covers;
+     * {@code sky[0]} is set to the mean height of its buildings there. One sample per cell would miss narrow cities.
+     */
+    float farCity(final int x, final int z, final int cell, final int continent, final float[] sky) {
+        return planet == null ? 0f : planet.farCity(x, z, cell, continent, sky);
+    }
+
+    /**
+     * Shape 3: a place to start on, on a highway outside a city near (x, z): {x, z, block Y of the road surface, yaw
+     * towards the city}; null in older shapes or if there is no such road.
+     */
+    public float[] roadStart(final int x, final int z) {
+        return planet == null ? null : planet.roadStart(x, z);
+    }
+
+    /**
+     * Cost for roads and buildings of a place where a (big) lake of one of the lake cells may lie: 0 where none can.
+     */
+    float lakeRisk(final double x, final double z) {
+        final int cell = LAKE_CELL[0], cx = (int) Math.floor(x / cell), cz = (int) Math.floor(z / cell);
+        if (rnd(s, cx, cz, 100) >= LAKE_CHANCE[0])
+            return 0f;
+        final float r = LAKE_R0[0] + LAKE_R1[0] * rnd(s, cx, cz, 101);
+        final double dx = x - (cx * cell + (int) (1.5f * r + rnd(s, cx, cz, 102) * (cell - 3f * r)));
+        final double dz = z - (cz * cell + (int) (1.5f * r + rnd(s, cx, cz, 103) * (cell - 3f * r)));
+        return dx * dx + dz * dz < 1.5f * r * 1.5f * r ? 2_500f : 0f;
+    }
+
+    /** Shape 3: true if a city, road, farm or lone building lies within {@code margin} blocks of (x, z). */
+    public boolean built(final int x, final int z, final float margin) {
+        return planet != null && planet.built(x, z, margin);
+    }
+
+    /** What lies at (x, z) in a city: 0 nothing, 1 street, 2 pavement, 3 open lot, 4 building. */
+    int cityGround(final int x, final int z, final int continent) {
+        return planet == null ? 0 : planet.cityGround(x, z, continent);
+    }
+
+    /** Shape 3: where highways and country roads within {@code range} blocks of (x, z) cross water: {x, z} rows. */
+    public int[][] bridges(final int x, final int z, final int range) {
+        final java.util.List<int[]> out = new java.util.ArrayList<>();
+        final int ci = planet == null ? -1 : planet.planet.continents.nearest(x, z);
+        if (ci >= 0)
+            for (final RoadNet.Road r : planet.civ(ci).roads.near(x, z, range)) {
+                boolean on = false;
+                for (int i = 0; i < r.x.length; i++) {
+                    final Column c = column((int) Math.floor(r.x[i]), (int) Math.floor(r.z[i]));
+                    final boolean w = c.lakeLevel > c.height;
+                    if (w && !on)
+                        out.add(new int[] {c.x, c.z});
+                    on = w;
+                }
+            }
+        return out.toArray(new int[0][]);
+    }
+
+    /** Shape 3: the outline of the city at (x, z), such as "star" or "crescent"; null where there is none. */
+    public String cityShape(final int x, final int z) {
+        return planet == null ? null : planet.cityShape(x, z);
     }
 
     /** Shape 3: the abandoned city nearest to (x, z) as {x, z, ground level}, or null (other shapes, or no cities). */
@@ -196,9 +295,10 @@ public final class TerrainModel {
         // shape 2: the column being computed, a column for lake rim samples, and lakes per cell
         final Scratch scratch = new Scratch(), rimScratch = new Scratch();
         final Column rim = new Column();
-        final Lake[] lakes = new Lake[64];
-        // far-terrain mode: one uncached column
-        boolean coarse, farValid;
+        final Lake[] lakes = new Lake[64], farLakes = new Lake[64];
+        // far-terrain mode (cells of 128 blocks or more, 0 off): one uncached column
+        int farCell;
+        boolean farValid;
         final Column far = new Column();
     }
 
@@ -208,6 +308,8 @@ public final class TerrainModel {
 
         int xi, zi;
         float xf, zf, hillN, plat, inland;
+        /** Height the small hills add to the land (left out of the river network's nodes, see PlanetTerrain). */
+        float hills;
     }
 
     /** A lake (or pond) of one lake cell. */
@@ -227,9 +329,7 @@ public final class TerrainModel {
         out.lakeLevel = Float.NaN;
         out.rock = 0;
         out.rockWeight = 0f;
-        out.city = 0;
-        out.road = 0f;
-        out.farm = 0;
+        clearBuilt(out);
         if (ts.continental()) {
             computeContinental(x, z, out, tmp);
             return;
@@ -375,13 +475,13 @@ public final class TerrainModel {
         final Cache cc = cache.get();
         final Scratch sc = cc.scratch;
         base(x, z, out, tmp, sc);
-        final boolean lake = !cc.coarse && lakes(x, z, out, tmp, cc);
+        final boolean lake = cc.farCell < 1024 && lakes(x, z, out, tmp, cc);
 
         final float height = clamp(out.height, ts.floorY(), ts.ceilingY());
         out.height = height;
         out.elevation = height - ts.seaLevel();
         if (!lake)
-            out.roughness = out.city != 0 || out.road > 0f ? 0f : out.elevation > 8f ? 4f + 28f * out.mountain * out.ridge : 2f;
+            out.roughness = (1f - out.smooth) * (out.elevation > 8f ? 4f + 28f * out.mountain * out.ridge : 2f);
 
         // --- climate (as shape 1)
         final int xi = sc.xi, zi = sc.zi;
@@ -649,9 +749,10 @@ public final class TerrainModel {
     private Lake lake(final int g, final int cx, final int cz, final int lx, final int lz, final float r, final Noise.Sample tmp,
                       final Cache cc) {
         final int slot = (Noise.hash2(g, cx, cz) >>> 26) & 63;
-        Lake k = cc.lakes[slot];
+        final Lake[] lakes = cc.farCell == 0 ? cc.lakes : cc.farLakes;
+        Lake k = lakes[slot];
         if (k == null)
-            k = cc.lakes[slot] = new Lake();
+            k = lakes[slot] = new Lake();
         if (k.levelDone && k.grid == g && k.cx == cx && k.cz == cz)
             return k;
         k.grid = g;
@@ -666,7 +767,7 @@ public final class TerrainModel {
         final int sea = settings.seaLevel();
         base(lx, lz, col, tmp, cc.rimScratch);
         if (col.continent < 0.03f || col.mountain > 0.45f || col.rock == 5 || col.river > 0.02f || col.height < sea + 4f
-            || col.city != 0 || col.road > 0f || planet != null && planet.nearCity(lx, lz, 1.5f * r))
+            || col.city != 0 || col.road > 0f || planet != null && planet.occupied(lx, lz, 1.5f * r))
             return k;
         final float centre = col.height;
         float level = Float.MAX_VALUE;
@@ -700,13 +801,50 @@ public final class TerrainModel {
                 + a * 0.4f * grad3(sub(s, 61), x / 17.0, y / 13.0, z / 17.0);
         }
         double dens = d / 8.0;
-        if (settings.caves() && d > 6 && y > settings.minY() + 10) {
+        // no cave mouths under roads, buildings and fields
+        if (settings.caves() && d > 6 + 9 * col.smooth && y > settings.minY() + 10) {
             if (d < 260)
                 dens = Math.min(dens, caves(x, y, z, d, col));
             if (massiveCaves && d > 40 && y > settings.minY() + 48)
                 dens = Math.min(dens, caverns(x, y, z, col));
         }
         return Math.max(-64.0, Math.min(64.0, dens));
+    }
+
+    /**
+     * Y of the top solid block of column (x, z) as chunks are really built: the density is worked out at the corners
+     * of cells of 4 x 8 x 4 blocks and interpolated between them, so the ground can differ by a block or two from
+     * {@link Column#height} where overhang noise is at work.
+     */
+    int top(final int x, final int z) {
+        final int cx = Math.floorDiv(x, 4) * 4, cz = Math.floorDiv(z, 4) * 4;
+        final float fx = (x - cx) / 4f, fz = (z - cz) / 4f;
+        float hi = -Float.MAX_VALUE, a = 0f, mean = 0f;
+        for (int k = 0; k < 4; k++) {
+            final Column c = column(cx + 4 * (k & 1), cz + 4 * (k >> 1));
+            hi = Math.max(hi, c.height);
+            a = Math.max(a, c.roughness);
+            mean += c.height * ((k & 1) == 0 ? 1f - fx : fx) * ((k >> 1) == 0 ? 1f - fz : fz);
+        }
+        if (a == 0f)
+            return (int) Math.ceil(mean) - 1;
+        double lo = 0, up = 0;
+        int cell = Integer.MIN_VALUE;
+        for (int y = (int) Math.ceil(hi + 1.6f * a + 1f); y > hi - 64f - 3f * a; y--) {
+            final int cy = Math.floorDiv(y, 8);
+            if (cy != cell) {
+                cell = cy;
+                lo = layer(cx, cy * 8, cz, fx, fz);
+                up = layer(cx, cy * 8 + 8, cz, fx, fz);
+            }
+            if (lo + (up - lo) * (y - cy * 8) / 8.0 > 0.0)
+                return y;
+        }
+        return (int) Math.ceil(mean) - 1;
+    }
+
+    private double layer(final int cx, final int y, final int cz, final float fx, final float fz) {
+        return (density(cx, y, cz) * (1f - fx) + density(cx + 4, y, cz) * fx) * (1f - fz) + (density(cx, y, cz + 4) * (1f - fx) + density(cx + 4, y, cz + 4) * fx) * fz;
     }
 
     private double caves(final int x, final int y, final int z, final double depthBelow, final Column col) {

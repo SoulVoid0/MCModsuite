@@ -103,7 +103,11 @@ public final class TerraVastaNeoForge implements Platform {
 
 
 
-        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, e -> send(e.getEntity()));
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, e -> {
+            send(e.getEntity());
+            if (e.getEntity() instanceof ServerPlayer sp)
+                dev.soulvoid.terravasta.worldgen.TvSpawn.face(sp);
+        });
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerChangedDimensionEvent.class, e -> send(e.getEntity()));
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerRespawnEvent.class, e -> send(e.getEntity()));
     }

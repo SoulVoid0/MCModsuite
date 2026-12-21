@@ -6,6 +6,7 @@ uniform int uRing;
 uniform vec2 uTreeOrigin;        // world origin of the tree positions, relative to the camera
 uniform float uCamYNeg;          // -camera Y
 uniform vec4 uDrawRect;          // area this ring draws (relative to the camera): min x, min z, max x, max z
+uniform vec4 uBuildRect;         // the same for buildings: the last tree ring draws the cities of the rings beyond it too
 uniform vec4 uFinerRect;         // area a finer ring draws (min > max = none)
 uniform float uCellF;
 uniform int uBoxes;              // 3 = trunk + two crown boxes, 2 = crowns only
@@ -44,7 +45,8 @@ void main() {
     vec4 a = tex(gl_InstanceID * 2);
     vec4 d = tex(gl_InstanceID * 2 + 1);
     vec2 pos = uTreeOrigin + a.xz;
-    if (pos.x < uDrawRect.x || pos.y < uDrawRect.y || pos.x >= uDrawRect.z || pos.y >= uDrawRect.w
+    vec4 area = d.y < -0.5 ? uBuildRect : uDrawRect;
+    if (pos.x < area.x || pos.y < area.y || pos.x >= area.z || pos.y >= area.w
         || (pos.x >= uFinerRect.x && pos.y >= uFinerRect.y && pos.x < uFinerRect.z && pos.y < uFinerRect.w)
         || vanillaAt(pos)) {
         cullV();

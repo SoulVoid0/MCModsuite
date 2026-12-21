@@ -256,6 +256,9 @@ public final class FarTerrain {
                 .f2("uTreeOrigin", (float) (biomes.treeOX[L] - camX), (float) (biomes.treeOZ[L] - camZ))
                 .f4("uDrawRect", (float) (originX[L] + c - camX), (float) (originZ[L] + c - camZ),
                     (float) (originX[L] + (long) c * (n + 1) - camX), (float) (originZ[L] + (long) c * (n + 1) - camZ));
+            final int B = L == FarBiomes.TREE_RINGS - 1 ? Math.min(rings - 1, L + FarBiomes.CITY_RINGS) : L;
+            tree.f4("uBuildRect", (float) (originX[B] + cell[B] - camX), (float) (originZ[B] + cell[B] - camZ),
+                (float) (originX[B] + (long) cell[B] * (n + 1) - camX), (float) (originZ[B] + (long) cell[B] * (n + 1) - camZ));
             if (L > 0) {
                 final int f = cell[L - 1];
                 tree.f4("uFinerRect", (float) (originX[L - 1] + f - camX), (float) (originZ[L - 1] + f - camZ),

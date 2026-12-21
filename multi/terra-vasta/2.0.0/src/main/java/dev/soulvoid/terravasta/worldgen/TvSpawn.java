@@ -2,8 +2,15 @@ package dev.soulvoid.terravasta.worldgen;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.storage.ServerLevelData;
 
 import dev.soulvoid.terravasta.TerraVasta;
 import dev.soulvoid.terravasta.core.terrain.TerrainModel;
@@ -12,6 +19,7 @@ import dev.soulvoid.terravasta.core.terrain.TerrainModel;
  * World spawn for Terra Vasta worlds. Vanilla looks for land only ~2000 blocks around 0,0 and then accepts any chunk,
  * which in a world of ocean basins thousands of blocks wide drops the player on the sea floor. This searches the
  * terrain model (cheap, no chunk generation) outwards in rings for gentle dry land, then picks the exact block there.
+ * Planet worlds start on a road, a few hundred blocks outside a city.
  */
 public final class TvSpawn {
 
@@ -21,12 +29,20 @@ public final class TvSpawn {
         return m != null && m.height(pos.getX(), pos.getZ()) < m.settings.seaLevel() + 1;
     }
 
+    /** Where players enter the world, and which way they face there. */
+    public record Start(BlockPos pos, float yaw, boolean road) {}
+
     // nullable: null if the level is not a Terra Vasta level
-    public static BlockPos find(final ServerLevel level) {
+    public static Start find(final ServerLevel level) {
         final TerrainModel m = TerraWorlds.model(level);
         if (m == null)
             return null;
         final long t0 = System.nanoTime();
+        final Start road = onRoad(level, m);
+        if (road != null) {
+            TerraVasta.LOGGER.info("Terra Vasta spawn on a road at {} (searched {} ms)", road.pos, (System.nanoTime() - t0) / 1_000_000);
+            return road;
+        }
         final int sea = m.settings.seaLevel();
         // continental worlds are mostly ocean: first find the nearest continent with a coarse search (a few thousand
         // samples), then look for a good spot from there
@@ -79,7 +95,61 @@ public final class TvSpawn {
         if (pos == null)
             pos = new BlockPos(bx, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz), bz);
         TerraVasta.LOGGER.info("Terra Vasta spawn at {} (searched {} ms)", pos, (System.nanoTime() - t0) / 1_000_000);
-        return pos;
+        return new Start(pos, 0f, false);
+    }
+
+    /**
+     * Sets the world spawn. On a road, new players appear on exactly that block (vanilla would scatter them up to ten
+     * blocks around it), unless the world was made with a spawn radius of its own.
+     */
+    public static void set(final ServerLevel level, final ServerLevelData data, final Start start) {
+        data.setSpawn(start.pos, start.yaw);
+        final GameRules.IntegerValue radius = level.getGameRules().getRule(GameRules.RULE_SPAWN_RADIUS);
+        if (start.road && radius.get() == 10)
+            radius.set(0, level.getServer());
+    }
+
+    /** Turns a player who has just entered the world for the first time along the road, towards the city. */
+    public static void face(final ServerPlayer player) {
+        final ServerLevel level = player.serverLevel();
+        final BlockPos p = level.getSharedSpawnPos();
+        final TerrainModel m = TerraWorlds.model(level);
+        if (m == null || m.planet() == null || player.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)) > 0
+            || !player.blockPosition().closerThan(p, 3) || m.column(p.getX(), p.getZ()).roadClass == 0)
+            return;
+        player.connection.teleport(player.getX(), player.getY(), player.getZ(), level.getSharedSpawnAngle(), 0f);
+    }
+
+    /** Planet worlds: a place on the road into the nearest temperate city; null if there is none. */
+    private static Start onRoad(final ServerLevel level, final TerrainModel m) {
+        final int[] from = m.planet() != null ? temperateStart(m) : null;
+        final float[] r = from == null ? null : m.roadStart(from[0], from[1]);
+        if (r == null)
+            return null;
+        // the nearest block of the road's own surface with open sky: neither moss nor a tree's crown over it
+        BlockPos any = null;
+        final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int d = 0; d <= 12; d++)
+            for (int dx = -d; dx <= d; dx++)
+                for (int dz = -d; dz <= d; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != d)
+                        continue;
+                    final int x = (int) r[0] + dx, z = (int) r[1] + dz;
+                    if (m.column(x, z).roadClass < 2)
+                        continue;
+                    level.getChunk(x >> 4, z >> 4);
+                    final int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                    if (Math.abs(y - 1 - r[2]) > 2)
+                        continue;
+                    final BlockState under = level.getBlockState(p.set(x, y - 1, z));
+                    if (!under.isCollisionShapeFullBlock(level, p) || !level.getBlockState(p.set(x, y, z)).isAir())
+                        continue;
+                    if (!under.is(BlockTags.DIRT) && !under.is(Blocks.GRAVEL))
+                        return new Start(new BlockPos(x, y, z), r[3], true);
+                    if (any == null)
+                        any = new BlockPos(x, y, z);
+                }
+        return any == null ? null : new Start(any, r[3], true);
     }
 
     /**

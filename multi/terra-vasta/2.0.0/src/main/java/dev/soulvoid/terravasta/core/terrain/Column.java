@@ -30,6 +30,9 @@ public final class Column {
     /** Shape 3: dominant fault kind near the column ({@code Plates.KIND_*}) and distance to the nearest fault. */
     public int fault;
     public float faultDist;
+    /** Shape 3: nearest inactive (ancient) fault: kind, distance and age in million years; 0 kind = none near. */
+    public int oldFault;
+    public float oldFaultDist = Float.MAX_VALUE, oldFaultAge;
     /** Shape 3: which continent (-1 none) and the continent field before coast detail. */
     public int continentId = -1;
     /** Shape 3: river here (pattern | regime | tributary flag, see RiverNet), 0 none. */
@@ -41,6 +44,14 @@ public final class Column {
     public float cityT;
     /** Shape 3: on a farmstead, 1 + what this part of it is ({@code FarmPlan} kinds), 0 off farms. */
     public int farm;
+    /** Shape 3: on the plot of a lone building, 1 + its kind ({@code SitePlan}), 0 elsewhere. */
+    public int site;
+    /** Shape 3: road surface here: 1 a lane, 2 a country road, 3 a highway, 0 none. */
+    public int roadClass;
+    /** Shape 3: blocks to the edge of the nearest country road or highway (0 or less on it), if one is near. */
+    public float roadDist = Float.MAX_VALUE;
+    /** Shape 3: 0..1 how far the ground was levelled for something built here (no overhang noise there). */
+    public float smooth;
 
     // Vanilla multi-noise climate parameters (same ranges as vanilla), so any mod's biomes keep working.
     public float temperature, humidity, continentalness, erosion, weirdness;

@@ -717,6 +717,8 @@ public final class AutoTestClient {
             }
             return;
         }
+        if (sceneTick == 390 && (cur.name.startsWith("58") || cur.name.startsWith("53")))
+            lootCheck(cur.name);
         final boolean fall = cur.name.startsWith("09") || cur.name.startsWith("10");
         if (fall && sceneTick <= 200)
             cmd(cur.name.startsWith("09") ? "execute as @p at @s run tp @s ~ ~-2 ~" : "execute as @p at @s run tp @s ~4 ~ ~");
@@ -906,7 +908,7 @@ public final class AutoTestClient {
             // the farmstead nearest the city: yard, barn, silo and fields
             int[] farm = null;
             double fd = Double.MAX_VALUE;
-            for (final int[] f : m.farms(cx, cz)) {
+            for (final int[] f : m.farms(cx, cz, 24_000)) {
                 final double d = Math.hypot(f[0] - cx, f[1] - cz);
                 if (d < fd) {
                     fd = d;
@@ -921,6 +923,7 @@ public final class AutoTestClient {
         } else {
             LOG.warn("[TV auto] no city on the spawn continent");
         }
+        planCountry(m, sx, sz, cities);
         // high above spawn, looking down: continents and climate belts at planet scale
         SCENES.add(new Scene("26_planet_view", "time set 6000", new int[] {sx, sz}, 0f, 80f, 20000, false));
         // where a network lake used to stand on a wall 1400 blocks above the land (2.0.1): now level ground
@@ -974,6 +977,172 @@ public final class AutoTestClient {
         } else {
             LOG.info("[TV auto] no meandering river within 60k");
         }
+    }
+
+    /** 2.1 scenes: the spawn road, highway, junction, lone buildings, a fence, worn mountains, hills, a shaped city. */
+    /** Looks at a mountain from the lowest ground five kilometres round it. */
+    private static void rangeScene(final TerrainModel m, final String name, final int[] peak) {
+        int bx = 0, bz = 0;
+        float low = Float.MAX_VALUE;
+        for (int k = 0; k < 24; k++) {
+            final int x = peak[0] + (int) (5000 * Math.cos(k * Math.PI / 12)), z = peak[1] + (int) (5000 * Math.sin(k * Math.PI / 12));
+            final float e = m.column(x, z).elevation;
+            if (e > 5f && e < low) {
+                low = e;
+                bx = x;
+                bz = z;
+            }
+        }
+        LOG.info("[TV auto] {} seen from {},{} height {}", name, bx, bz, (int) low);
+        SCENES.add(new Scene(name, "time set 3000", new int[] {bx, bz}, (float) Math.toDegrees(Math.atan2(-(peak[0] - bx), peak[1] - bz)), 0f, 90, false));
+    }
+
+    private static void planCountry(final TerrainModel m, final int sx, final int sz, final float[][] cities) {
+        final Minecraft mc = Minecraft.getInstance();
+        final var server = mc.getSingleplayerServer();
+        final net.minecraft.core.BlockPos sp = server.overworld().getSharedSpawnPos();
+        final float yaw = server.overworld().getSharedSpawnAngle();
+        final Column at = m.column(mc.player.getBlockX(), mc.player.getBlockZ());
+        LOG.info("[TV auto] first spawn: player {} yaw {} on {} (road class {}, city {}); world spawn {} angle {}; spawn radius {}", mc.player.blockPosition(),
+            (int) mc.player.getYRot(), mc.level.getBlockState(mc.player.blockPosition().below()).getBlock().getDescriptionId(), at.roadClass, at.city, sp, (int) yaw,
+            server.overworld().getGameRules().getInt(net.minecraft.world.level.GameRules.RULE_SPAWN_RADIUS));
+        SCENES.add(new Scene("50_spawn", "time set 5000", new int[] {sp.getX(), sp.getZ()}, yaw, 6f, 2, false));
+        SCENES.add(new Scene("51_highway", "time set 5000", new int[] {sp.getX(), sp.getZ()}, yaw + 180f, 24f, 45, false));
+        SCENES.add(new Scene("52_roads_far", "time set 6000", new int[] {sp.getX(), sp.getZ()}, yaw + 180f, 20f, 420, false));
+        // the nearest lone building of each kind, seen from the front
+        final int[][] best = new int[16][];
+        for (final int[] b : m.buildings(sx, sz, 24_000))
+            if (best[b[3]] == null || Math.hypot(b[0] - sx, b[1] - sz) < Math.hypot(best[b[3]][0] - sx, best[b[3]][1] - sz))
+                best[b[3]] = b;
+        for (final int[] b : best) {
+            if (b == null)
+                continue;
+            final String name = TerrainModel.buildingName(b[3]);
+            final int fx = b[4] == 1 ? -1 : b[4] == 3 ? 1 : 0, fz = b[4] == 0 ? 1 : b[4] == 2 ? -1 : 0;
+            LOG.info("[TV auto] nearest {} at {},{} ground {} facing {},{}", name, b[0], b[1], b[2], fx, fz);
+            // from the front and a little to the side
+            final int x = b[0] + fx * 24 + fz * 10, z = b[1] + fz * 24 - fx * 10;
+            SCENES.add(new Scene("53_" + name.replace(' ', '_').replace('-', '_'), "time set 6000", new int[] {x, z},
+                (float) Math.toDegrees(Math.atan2(-(b[0] - x), b[1] - z)), 22f, 14, false));
+        }
+        // where a road crosses a river
+        for (final int[] b : m.bridges(sx, sz, 16_000)) {
+            LOG.info("[TV auto] bridge at {},{}", b[0], b[1]);
+            SCENES.add(new Scene("59_bridge", "time set 4500", new int[] {b[0] - 60, b[1] - 60}, -45f, 30f, 45, false));
+            break;
+        }
+        // a stretch of old fence in open country
+        final int[] fence = new int[3];
+        search:
+        for (int r = 4; r < 160; r++)
+            for (int i = -r; i <= r; i++)
+                for (int k = 0; k < 4; k++) {
+                    final int cx = (sx >> 4) + (k == 0 ? i : k == 1 ? r : k == 2 ? -i : -r), cz = (sz >> 4) + (k == 0 ? -r : k == 1 ? i : k == 2 ? r : -i);
+                    fence[2] = 0;
+                    m.ruins(cx << 4, cz << 4, (x, y, z, code) -> {
+                        final int id = dev.soulvoid.terravasta.core.terrain.Mat.id(code);
+                        final Column c = id == dev.soulvoid.terravasta.core.terrain.Mat.OAK_FENCE || id == dev.soulvoid.terravasta.core.terrain.Mat.SPRUCE_FENCE ? m.column(x, z) : null;
+                        if (c != null && c.farm == 0 && c.site == 0 && c.roadClass == 0 && c.city == 0) {
+                            fence[0] = x;
+                            fence[1] = z;
+                            fence[2]++;
+                        }
+                    });
+                    if (fence[2] >= 14)
+                        break search;
+                }
+        if (fence[2] >= 14) {
+            LOG.info("[TV auto] fence at {},{}", fence[0], fence[1]);
+            SCENES.add(new Scene("54_fence", "time set 6000", new int[] {fence[0] - 14, fence[1] - 14}, -45f, 26f, 16, false));
+        } else
+            LOG.warn("[TV auto] no fence found");
+        // mountains on a young and on a very old dead fault
+        int[] young = null, mid = null, old = null, low = null;
+        for (int r = 4000; r <= 160_000 && (young == null || mid == null || old == null || low == null); r += 1000)
+            for (int i = -r; i <= r; i += 1000)
+                for (int k = 0; k < 4; k++) {
+                    final int x = sx + (k == 0 ? i : k == 1 ? r : k == 2 ? -i : -r), z = sz + (k == 0 ? -r : k == 1 ? i : k == 2 ? r : -i);
+                    final Column c = m.column(x, z);
+                    if (c.elevation > 20 && c.oldFault != 0 && c.oldFaultDist < 2500 && c.faultDist > 20_000) {
+                        if (young == null && c.oldFaultAge < 160f && c.elevation > 700)
+                            young = new int[] {x, z, (int) c.oldFaultAge, (int) c.elevation};
+                        if (mid == null && c.oldFaultAge > 300f && c.oldFaultAge < 700f && c.elevation > 1100)
+                            mid = new int[] {x, z, (int) c.oldFaultAge, (int) c.elevation};
+                        if (old == null && c.oldFaultAge > 700f && c.elevation > 800)
+                            old = new int[] {x, z, (int) c.oldFaultAge, (int) c.elevation};
+                    }
+                    if (low == null && c.elevation > 20 && c.elevation < 250 && c.faultDist > 20_000 && c.oldFaultDist > 20_000 && c.mountain < 0.1f)
+                        low = new int[] {x, z};
+                }
+        if (young != null) {
+            LOG.info("[TV auto] young dead fault at {},{}: {} million years, height {}", young[0], young[1], young[2], young[3]);
+            rangeScene(m, "55_fault_young", young);
+        }
+        if (old != null) {
+            LOG.info("[TV auto] old dead fault at {},{}: {} million years, height {}", old[0], old[1], old[2], old[3]);
+            rangeScene(m, "55_fault_old", old);
+        }
+        if (mid != null) {
+            LOG.info("[TV auto] middle-aged dead fault at {},{}: {} million years, height {}", mid[0], mid[1], mid[2], mid[3]);
+            rangeScene(m, "55_fault_mid", mid);
+        }
+        if (low != null)
+            {
+            SCENES.add(new Scene("56_hills", "time set 1200", low, -60f, 8f, 35, false));
+            SCENES.add(new Scene("56_hills_b", "time set 1200", new int[] {low[0] + 1500, low[1] + 900}, 120f, 8f, 35, false));
+        }
+        java.util.Arrays.sort(cities, java.util.Comparator.comparingDouble(c -> Math.hypot(c[0] - sx, c[1] - sz)));
+        // a city that is anything but round, from high above
+        for (final float[] c : cities) {
+            final String shape = m.cityShape((int) c[0], (int) c[1]);
+            if ("crescent".equals(shape) || "star".equals(shape) || "L".equals(shape)) {
+                LOG.info("[TV auto] {} city at {},{}", shape, (int) c[0], (int) c[1]);
+                SCENES.add(new Scene("57_city_" + shape, "time set 6000", new int[] {(int) c[0] - 900, (int) c[1]}, -90f, 52f, 1300, false));
+                break;
+            }
+        }
+        // inside the nearest city: do its chests hold anything?
+        SCENES.add(new Scene("58_loot", "time set 6000", new int[] {(int) cities[0][0], (int) cities[0][1]}, 0f, 20f, 60, false));
+    }
+
+    /** Counts the chests and barrels around the player that still carry a loot table, and opens a few. */
+    private static void lootCheck(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        final var server = mc.getSingleplayerServer();
+        final int px = mc.player.getBlockX() >> 4, pz = mc.player.getBlockZ() >> 4;
+        server.execute(() -> {
+            final var lvl = server.overworld();
+            int with = 0, bare = 0, opened = 0, empty = 0;
+            final java.util.Map<String, Integer> tables = new java.util.TreeMap<>();
+            for (int dx = -7; dx <= 7; dx++)
+                for (int dz = -7; dz <= 7; dz++) {
+                    final var c = lvl.getChunkSource().getChunkNow(px + dx, pz + dz);
+                    if (c == null)
+                        continue;
+                    for (final var be : new ArrayList<>(c.getBlockEntities().values()))
+                        if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity box) {
+                            final var table = box.getLootTable();
+                            if (table == null) {
+                                bare++;
+                                continue;
+                            }
+                            with++;
+                            tables.merge(table.location().toString(), 1, Integer::sum);
+                            if (opened < 6) {
+                                opened++;
+                                box.unpackLootTable(null);
+                                final StringBuilder in = new StringBuilder();
+                                for (int i = 0; i < box.getContainerSize(); i++)
+                                    if (!box.getItem(i).isEmpty())
+                                        in.append(' ').append(box.getItem(i));
+                                if (in.isEmpty())
+                                    empty++;
+                                LOG.info("[TV auto] {} {} at {}:{}", box.getBlockState().getBlock().getDescriptionId(), table.location(), box.getBlockPos().toShortString(), in);
+                            }
+                        }
+                }
+            LOG.info("[TV auto] loot {}: {} chests and barrels with a loot table {}, {} without, {} opened, {} of them empty", name, with, tables, bare, opened, empty);
+        });
     }
 
     /** 1.6 scenes: coast, island, lake, the five mountain kinds, and the ocean at four depths. */

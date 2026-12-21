@@ -6,7 +6,8 @@ import dev.soulvoid.terravasta.core.noise.Noise;
 
 /**
  * The layout of an abandoned city, as a pure function of the city and the block position, so every chunk builds its
- * own part with no stored structure. A rotated street grid (streets 10 wide, avenues 16) divides the city into blocks;
+ * own part with no stored structure. A street grid (streets 10 wide, avenues 16, two boulevards 18 that
+ * lead out into the highways) divides the city into blocks, laid out over the city's own outline ({@link Civ.City});
  * districts ring the centre: towers downtown (skyscrapers of glass and concrete, 60 to 250 blocks tall), apartment
  * blocks around them, then large houses with yards. Everything is decayed: tops broken off, floors fallen in, windows
  * smashed, walls cracked and mossy, whole buildings collapsed to rubble, streets cracked and overgrown, vines and
@@ -14,7 +15,8 @@ import dev.soulvoid.terravasta.core.noise.Noise;
  */
 final class CityPlan {
 
-    static final int PU = 60, PV = 44, STREET = 10, AVENUE = 16;
+    /** Street and avenue widths, and half the width of the two boulevards (that of a highway). */
+    static final int STREET = 10, AVENUE = 16, BOULEVARD = 9;
     static final int PARK = 0, HOUSES = 1, APARTMENTS = 2, TOWERS = 3, RUBBLE = 4;
 
     /** What a column of the city holds. Mutable; reused. */
@@ -22,9 +24,14 @@ final class CityPlan {
         /** 0 outside, 1 street, 2 sidewalk, 3 open lot or park, 4 building. */
         int kind;
         boolean avenue, centreLine;
+        /** On one of the two boulevards: signed distance from its middle and position along it. */
+        boolean boulevard;
+        float across;
+        int along;
         // building
         int district, h, floorH, wall, frame, glass, roof, floorMat, seed;
         int fa, fb, fw, fd; // position in the footprint and its size
+        int ou, ov; // the footprint's corner in city coordinates
         float decay;
         boolean collapsed, cut;
         /** Local axis pointing out of the street-facing side (0 -u, 1 +u, 2 -v, 3 +v). */
@@ -36,46 +43,63 @@ final class CityPlan {
         return c.ground - 1;
     }
 
-    private static float h01(final int seed, final int x, final int y, final int z) {
+    static float h01(final int seed, final int x, final int y, final int z) {
         return (Noise.hash3(seed, x, y, z) >>> 8) * 0x1.0p-24f;
+    }
+
+    /** The distance measure of the street block (x, z) lies in (0 downtown .. 0.9), NaN outside the built-up area. */
+    static float covers(final Civ.City c, final int x, final int z) {
+        final int u = (int) Math.floor(c.u(x + 0.5, z + 0.5)), v = (int) Math.floor(c.v(x + 0.5, z + 0.5));
+        return c.block(Math.floorDiv(u, c.pu), Math.floorDiv(v, c.pv));
     }
 
     /** Where (x, z) falls in the city's plan. */
     static void spot(final Civ.City c, final int x, final int z, final Spot o) {
         o.kind = 0;
-        final float dx = x - c.x, dz = z - c.z;
-        final float d = (float) Math.sqrt(dx * dx + dz * dz);
-        final float t = d / c.r + 0.1f * fbm(sub(c.seed, 1), x, 0f, z, 0f, 384, 2, 0.5f);
-        if (t > 0.9f)
-            return;
+        o.boulevard = false;
         // local, rotated coordinates; integer so every block lands in exactly one cell
-        final int u = (int) Math.floor(dx * c.cos + dz * c.sin) + 4096 * PU, v = (int) Math.floor(-dx * c.sin + dz * c.cos) + 4096 * PV;
+        final int u = (int) Math.floor(c.u(x + 0.5, z + 0.5)), v = (int) Math.floor(c.v(x + 0.5, z + 0.5));
+        final int PU = c.pu, PV = c.pv;
         final int bu = Math.floorDiv(u, PU), bv = Math.floorDiv(v, PV);
+        final float at = c.block(bu, bv);
+        if (at != at)
+            return;
         final int a = u - bu * PU, b = v - bv * PV;
-        final int swa = Math.floorMod(bu + c.seed, 4) == 0 ? AVENUE : STREET, swb = Math.floorMod(bv + (c.seed >> 4), 5) == 0 ? AVENUE : STREET;
-        if (a < swa || b < swb) {
+        // the two boulevards run along u = 0 and v = 0 and lead out into the highways; other streets start their block
+        final int swa = bu == 0 ? BOULEVARD : Math.floorMod(bu + c.seed, 4) == 0 ? AVENUE : STREET;
+        final int swb = bv == 0 ? BOULEVARD : Math.floorMod(bv + (c.seed >> 4), 5) == 0 ? AVENUE : STREET;
+        final int enda = bu == -1 ? PU - BOULEVARD : PU, endb = bv == -1 ? PV - BOULEVARD : PV;
+        if (a < swa || b < swb || a >= enda || b >= endb) {
             o.kind = 1;
+            final boolean ma = Math.abs(u + 0.5f) < BOULEVARD, mb = Math.abs(v + 0.5f) < BOULEVARD;
+            if (ma || mb) {
+                o.avenue = true;
+                o.boulevard = true;
+                o.across = ma && mb ? 3f : ma ? u + 0.5f : v + 0.5f;
+                o.along = ma ? v : u;
+                o.centreLine = false;
+                return;
+            }
             o.avenue = a < swa && swa == AVENUE || b < swb && swb == AVENUE;
             o.centreLine = a < swa && swa == AVENUE && (a == swa / 2) && Math.floorMod(v, 8) < 4
                 || b < swb && swb == AVENUE && (b == swb / 2) && Math.floorMod(u, 8) < 4;
             return;
         }
-        final int la = a - swa, lb = b - swb, bw = PU - swa, bd = PV - swb;
+        final int la = a - swa, lb = b - swb, bw = enda - swa, bd = endb - swb;
         if (la < 2 || lb < 2 || la >= bw - 2 || lb >= bd - 2) {
             o.kind = 2;
             return;
         }
         final int ia = la - 2, ib = lb - 2, iw = bw - 4, id = bd - 4;
         // district from the block's distance to the centre
-        final float bcu = bu * PU + swa + bw * 0.5f - 4096 * PU, bcv = bv * PV + swb + bd * 0.5f - 4096 * PV;
-        final float bt = (float) Math.hypot(bcu, bcv) / c.r + 0.15f * (h01(c.seed, bu, 7, bv) - 0.5f);
+        final float bt = at + 0.12f * (h01(c.seed, bu, 7, bv) - 0.5f);
         final float pick = h01(c.seed, bu, 8, bv);
         int district;
-        if (pick < 0.05f)
+        if (pick < 0.06f)
             district = PARK;
-        else if (bt < 0.3f)
+        else if (bt < 0.29f)
             district = TOWERS;
-        else if (bt < 0.6f)
+        else if (bt < 0.55f)
             district = APARTMENTS;
         else
             district = HOUSES;
@@ -96,13 +120,13 @@ final class CityPlan {
                 setback = 1;
             }
             default -> {
-                nu = 3;
-                nv = 2;
-                setback = 3;
+                nu = Math.max(1, Math.round(iw / 15.5f));
+                nv = id >= 26 ? 2 : 1;
+                setback = nv == 1 ? 4 : 2;
             }
         }
         final int lu = Math.min(nu - 1, ia * nu / iw), lv = Math.min(nv - 1, ib * nv / id);
-        final int a0 = lu * iw / nu, a1 = (lu + 1) * iw / nu, b0 = lv * id / nv, b1 = (lv + 1) * id / nv;
+        final int a0 = (lu * iw + nu - 1) / nu, a1 = ((lu + 1) * iw + nu - 1) / nu, b0 = (lv * id + nv - 1) / nv, b1 = ((lv + 1) * id + nv - 1) / nv;
         final int seed = Noise.hash3(c.seed, bu * 8 + lu, 11, bv * 8 + lv);
         final float r0 = h01(seed, 1, 0, 0), r1 = h01(seed, 2, 0, 0), r2 = h01(seed, 3, 0, 0), r3 = h01(seed, 4, 0, 0);
         // some lots stand empty (overgrown)
@@ -115,10 +139,12 @@ final class CityPlan {
         if (district == HOUSES)
             sb += (int) (r2 * 2f);
         final int fa0 = a0 + sb, fa1 = a1 - sb, fb0 = b0 + sb, fb1 = b1 - sb;
-        if (ia < fa0 || ia >= fa1 || ib < fb0 || ib >= fb1) {
+        if (ia < fa0 || ia >= fa1 || ib < fb0 || ib >= fb1 || fa1 - fa0 < 5 || fb1 - fb0 < 5) {
             o.kind = 3;
             return;
         }
+        o.ou = bu * PU + swa + 2 + fa0;
+        o.ov = bv * PV + swb + 2 + fb0;
         o.kind = 4;
         o.district = district;
         o.seed = seed;
@@ -132,7 +158,7 @@ final class CityPlan {
         o.cut = r2 < 0.5f && district != HOUSES;
         switch (district) {
             case TOWERS -> {
-                final float central = 1f - smoothstep(0f, 0.3f, bt);
+                final float central = 1f - smoothstep(0f, 0.29f, bt);
                 o.floorH = 5;
                 o.h = o.floorH * (12 + (int) ((10 + 36 * central) * r1));
                 o.frame = pick(r2, Mat.LIGHT_GRAY_CONCRETE, Mat.WHITE_CONCRETE, Mat.GRAY_CONCRETE, Mat.POLISHED_ANDESITE);
@@ -197,6 +223,11 @@ final class CityPlan {
 
     private static void street(final Civ.City c, final int x, final int z, final Spot o, final Mat.Sink sink) {
         final int G = floorY(c), s = c.seed;
+        if (o.boulevard) {
+            RoadPlan.surface(sub(s, 12), x, G, z, RoadNet.HIGHWAY, o.across, o.along, false, sink);
+            rubble(c, x, z, sink);
+            return;
+        }
         final float crack = fbm(sub(s, 5), x, 0f, z, 0f, 24, 2, 0.5f);
         final float green = fbm(sub(s, 6), x, 0f, z, 0f, 64, 3, 0.5f) + 0.35f * (h01(s, x, 4, z) - 0.5f);
         int m;
@@ -267,6 +298,9 @@ final class CityPlan {
                 final float r = h01(s, x, G + y, z);
                 sink.set(x, G + y, z, r < 0.25f ? Mat.COBBLE : r < 0.45f ? Mat.GRAVEL : r < 0.6f ? o.wall : r < 0.75f ? Mat.CRACKED : r < 0.88f ? Mat.MOSSY_COBBLE : Mat.ANDESITE);
             }
+            // now and then something is left under the rubble
+            if (h01(s, 6, 0, 0) < 0.4f && x == worldX(c, o, 0.5f * o.fw, 0.5f * o.fd) && z == worldZ(c, o, 0.5f * o.fw, 0.5f * o.fd))
+                sink.set(x, G + 1, z, Mat.loot(Mat.CHEST, Mat.SOUTH, table(o)));
             if (perim && h01(s, x, 2, z) < 0.5f) // stumps of the walls
                 for (int y = hgt + 1; y <= hgt + 1 + (int) (h01(s, x, 3, z) * 5f); y++)
                     sink.set(x, G + y, z, wallMat(o, x, G + y, z));
@@ -283,10 +317,28 @@ final class CityPlan {
         final int along = edgeB ? o.fa : o.fb;
         final boolean frontWall = o.front == 2 ? o.fb == 0 : o.fb == o.fd - 1;
         final boolean door = frontWall && !corner && Math.abs(o.fa - o.fw / 2) <= (o.district == HOUSES ? 0 : 1);
+        // a way up (a pillar with a ladder on its south side) and loot on some floors
+        final boolean stairs = o.fw >= 7 && o.fd >= 7 && top > o.floorH;
+        final int sx = stairs ? worldX(c, o, 3.5f, 3.5f) : 0, sz = stairs ? worldZ(c, o, 3.5f, 3.5f) : 0;
+        final boolean pillar = stairs && x == sx && z == sz, ladder = stairs && x == sx && z == sz + 1;
+        final int upTo = (top - 1) / o.floorH * o.floorH;
+        final int chest = perim || pillar || ladder ? -1 : chestAt(c, o, x, z);
         for (int y = 1; y <= top; y++) {
             final int fy = y % o.floorH;
             final int Y = G + y;
             int m;
+            if ((pillar || ladder) && y <= upTo) {
+                sink.set(x, Y, z, pillar ? (o.district == HOUSES ? Mat.OAK_LOG : o.frame) : Mat.facing(Mat.LADDER, Mat.SOUTH));
+                continue;
+            }
+            if (chest >= 0 && (fy == 1 || fy == 0) && y + 2 <= top) {
+                final int floor = y / o.floorH;
+                final int loot = floor % CHESTS == chest ? chestOn(o, floor) : 0;
+                if (loot != 0) {
+                    sink.set(x, Y, z, fy == 0 ? o.floorMat : loot);
+                    continue;
+                }
+            }
             if (perim) {
                 if (door && y <= 2) {
                     m = Mat.AIR;
@@ -335,7 +387,41 @@ final class CityPlan {
         }
     }
 
-    /** A hip roof of stairs over a house: each layer one step in from the edge below. */
+    /** Places for chests in a building; each floor uses one of them. */
+    private static final int CHESTS = 3;
+
+    /** Which chest place of its building column (x, z) is, or -1. */
+    private static int chestAt(final Civ.City c, final Spot o, final int x, final int z) {
+        for (int k = 0; k < CHESTS; k++) {
+            final float a = 2.2f + (o.fw - 4.4f) * h01(o.seed, k, 20, 0), b = 2.2f + (o.fd - 4.4f) * h01(o.seed, k, 21, 0);
+            if (x == worldX(c, o, a, b) && z == worldZ(c, o, a, b))
+                return k;
+        }
+        return -1;
+    }
+
+    /** The chest or barrel on a floor of a building, 0 none. */
+    private static int chestOn(final Spot o, final int floor) {
+        final float p = h01(o.seed, floor, 22, 0);
+        final float chance = o.district == HOUSES ? 0.55f : o.district == APARTMENTS ? 0.3f : 0.24f;
+        if (p > chance)
+            return 0;
+        return Mat.loot(p < 0.3f * chance ? Mat.BARREL : Mat.CHEST, (int) (h01(o.seed, floor, 23, 0) * 4f) & 3, table(o));
+    }
+
+    private static int table(final Spot o) {
+        return o.district == HOUSES ? Mat.LOOT_HOUSE : o.district == APARTMENTS ? Mat.LOOT_APARTMENT : Mat.LOOT_TOWER;
+    }
+
+    /** World block of a place in a building's footprint. */
+    static int worldX(final Civ.City c, final Spot o, final float a, final float b) {
+        return (int) Math.floor(c.x + (double) ((o.ou + a) * c.cos - (o.ov + b) * c.sin));
+    }
+
+    static int worldZ(final Civ.City c, final Spot o, final float a, final float b) {
+        return (int) Math.floor(c.z + (double) ((o.ou + a) * c.sin + (o.ov + b) * c.cos));
+    }
+
     /** World facing (Mat.NORTH..WEST) of a local direction: 0 -v, 1 +u, 2 +v, 3 -u. */
     static int worldDir(final Civ.City c, final int local) {
         final float vx, vz;
@@ -350,6 +436,7 @@ final class CityPlan {
         return vz > 0f ? Mat.SOUTH : Mat.NORTH;
     }
 
+    /** A hip roof of stairs over a house: each layer one step in from the edge below. */
     private static void roof(final Civ.City c, final Spot o, final int x, final int z, final int y0, final Mat.Sink sink) {
         final int ka = Math.min(o.fa, o.fw - 1 - o.fa), kb = Math.min(o.fb, o.fd - 1 - o.fb);
         final int k = Math.min(ka, kb);
