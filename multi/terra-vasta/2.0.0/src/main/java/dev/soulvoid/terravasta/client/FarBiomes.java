@@ -115,7 +115,7 @@ public final class FarBiomes {
 
     /** The far terrain moved ring {@code L}: compute biomes for its new placement. */
     public void request(final int L, final int ox, final int oz, final int cell) {
-        if (sampler == null || L >= FarTerrain.MAX_RINGS)
+        if (sampler == null || L >= FarTerrain.MAX_RINGS || cell <= 0) // cell 0: the far terrain has not placed this ring yet
             return;
         if (wantOX[L] == ox && wantOZ[L] == oz && wantCell[L] == cell && (biomeOk[L] || pending[L] != null))
             return;
@@ -222,7 +222,7 @@ public final class FarBiomes {
                 if (r != null && r.stamp == stamp.get())
                     done.add(r);
             } catch (final RuntimeException e) {
-                TerraVasta.LOGGER.warn("[Terra Vasta] far biome sampling failed: {}", e.toString());
+                TerraVasta.LOGGER.warn("[Terra Vasta] far biome sampling failed", e);
                 try {
                     Thread.sleep(2000);
                 } catch (final InterruptedException ie) {

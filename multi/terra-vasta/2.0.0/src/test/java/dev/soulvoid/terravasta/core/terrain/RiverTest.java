@@ -140,7 +140,9 @@ class RiverTest {
         final Column base = new Column();
         final Noise.Sample tmp = new Noise.Sample();
         final TerrainModel.Scratch sc = new TerrainModel.Scratch();
-        int water = 0, floating = 0, walls = 0, segs = 0;
+        final Civ civ = pt.civ(cont);
+        final Civ.RoadHit road = new Civ.RoadHit();
+        int water = 0, floating = 0, walls = 0, segs = 0, banks = 0;
         float worst = 0f;
         String worstAt = "";
         for (int i = 0; i < net.kind.length && segs < 400; i += 7) {
@@ -169,6 +171,16 @@ class RiverTest {
                     }
                     final float up = col.height - base.height;
                     if (up > 4f && col.city == 0) {
+                        // the embankment of a road that crosses low ground or shallow water is not the river's
+                        Civ.roads(civ.tile(x, z), x, z, road);
+                        boolean bank = false;
+                        for (int q = 0; q < 3; q++)
+                            bank |= road.d[q] < RoadNet.HALF[q] + RoadNet.REACH;
+                        if (bank) {
+                            banks++;
+                            assertTrue(up < 30f, "a road on a wall at " + x + "," + z);
+                            continue;
+                        }
                         walls++;
                         if (up > worst) {
                             worst = up;
@@ -178,8 +190,8 @@ class RiverTest {
                 }
             }
         }
-        System.out.printf("rivers: %d segments, %d water columns, %d leaking, %d raised > 4 (worst %.0f at %s)%n",
-            segs, water, floating, walls, worst, worstAt);
+        System.out.printf("rivers: %d segments, %d water columns, %d leaking, %d raised > 4 (worst %.0f at %s), %d on road banks%n",
+            segs, water, floating, walls, worst, worstAt, banks);
         if (!worstAt.isEmpty()) {
             final int wx = Integer.parseInt(worstAt.split(",")[0]), wz = Integer.parseInt(worstAt.split(",")[1]);
             for (int d = -400; d <= 400; d += 50) {

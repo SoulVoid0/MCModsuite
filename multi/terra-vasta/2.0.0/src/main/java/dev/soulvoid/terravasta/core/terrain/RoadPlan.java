@@ -115,12 +115,51 @@ final class RoadPlan {
                 rail(s, civ, x - 1, z, null)));
     }
 
+    /**
+     * A road under the land: a lined tube with its bed on the road's grade. {@code c}: the class of the road; columns just
+     * past its surface get the wall. Where the land lies lower than the roof the tube is open: its portal.
+     */
+    static void tunnel(final int s, final TerrainModel model, final int x, final int z, final Civ.RoadHit h, final int c, final int sea, final Mat.Sink sink) {
+        final float half = RoadNet.HALF[c], a = Math.abs(h.v[c]);
+        final int y = Math.max(Math.round(h.y[c]), sea + 2) - 1, top = model.top(x, z);
+        final int roof = y + (c == RoadNet.HIGHWAY ? a < 5f ? 7 : a < 7.2f ? 6 : 5 : c == RoadNet.COUNTRY ? a < 2.2f ? 5 : 4 : 3);
+        if (h.d[c] > half) {
+            for (int py = y - 1; py <= roof + 1 && py <= top; py++)
+                sink.set(x, py, z, lining(s, x, py, z));
+            return;
+        }
+        sink.set(x, y - 1, z, lining(s, x, y - 1, z));
+        surface(s, x, y, z, c, h.v[c], h.along[c], true, sink);
+        // a row of lamps down the middle (one down each side of a highway); in most stretches they are long gone
+        final boolean lamp = top > roof && mod(h.along[c], 14f) < 1f && Math.abs(c == RoadNet.HIGHWAY ? a - 3.5f : h.v[c]) < 0.5f
+            && fbm(sub(s, 9), x, 0f, z, 0f, 60, 2, 0.5f) > 0.02f && h01(s, x, 11, z) < 0.6f;
+        // rubble where some of the lining has come down
+        final float fallen = fbm(sub(s, 8), x, 0f, z, 0f, 13, 2, 0.5f);
+        final int heap = top > roof && fallen > 0.4f ? 1 + (int) ((fallen - 0.4f) * 9f) : 0;
+        for (int py = y + 1; py <= roof; py++) {
+            final float r = h01(s, x, py, z);
+            if (py - y <= heap)
+                sink.set(x, py, z, r < 0.4f ? Mat.COBBLE : r < 0.65f ? Mat.GRAVEL : r < 0.85f ? Mat.MOSSY_COBBLE : Mat.CRACKED);
+            else if (lamp && py == roof)
+                sink.set(x, py, z, Mat.LANTERN);
+            else if (py <= top + 2)
+                sink.set(x, py, z, py == roof && top > roof && r < 0.05f ? Mat.COBWEB : Mat.AIR);
+        }
+        if (top > roof)
+            sink.set(x, roof + 1, z, lining(s, x, roof + 1, z));
+    }
+
+    private static int lining(final int s, final int x, final int y, final int z) {
+        final float r = h01(s, x, y, z);
+        return r < 0.16f ? Mat.CRACKED : r < 0.34f ? Mat.MOSSY : r < 0.38f ? Mat.COBBLE : Mat.STONE_BRICKS;
+    }
+
     /** True if a piece of guard rail (or bridge parapet, {@code cls} given) stands at (x, z). */
     private static boolean rail(final int s, final Civ civ, final int x, final int z, final Integer cls) {
         final Civ.RoadHit h = HIT.get();
         Civ.roads(civ.tile(x, z), x, z, h);
         final int c = cls == null ? RoadNet.HIGHWAY : cls;
-        if (h.cls != c || Math.abs(h.v[c]) < RoadNet.HALF[c] - 1f)
+        if (h.cls != c || h.d[c] > RoadNet.HALF[c] || Math.abs(h.v[c]) < RoadNet.HALF[c] - 1f)
             return false;
         for (int k = 0; k < 3; k++)
             if (k != c && h.d[k] < RoadNet.HALF[k] + 1.5f)

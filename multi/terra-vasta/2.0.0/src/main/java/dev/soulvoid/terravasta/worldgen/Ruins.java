@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.StairBlock;
@@ -64,6 +65,8 @@ public final class Ruins {
                     st = crop.getStateForAge(Math.round(d * crop.getMaxAge() / 3f));
                 if (st.hasProperty(FarmBlock.MOISTURE))
                     st = st.setValue(FarmBlock.MOISTURE, FarmBlock.MAX_MOISTURE);
+                if (st.getBlock() instanceof LanternBlock)
+                    st = st.setValue(LanternBlock.HANGING, true);
                 if (st.getBlock() instanceof CampfireBlock)
                     st = st.setValue(CampfireBlock.LIT, false);
                 s[i][d] = st;

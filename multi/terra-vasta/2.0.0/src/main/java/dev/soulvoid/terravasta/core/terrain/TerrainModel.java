@@ -144,6 +144,7 @@ public final class TerrainModel {
         out.roadDist = Float.MAX_VALUE;
         out.farm = 0;
         out.site = 0;
+        out.tunnel = 0;
         out.smooth = 0f;
     }
 
@@ -222,6 +223,38 @@ public final class TerrainModel {
      */
     float farCity(final int x, final int z, final int cell, final int continent, final float[] sky) {
         return planet == null ? 0f : planet.farCity(x, z, cell, continent, sky);
+    }
+
+    /** {@link #farCity} for the small towns along the roads, for cells of 128 to 256 blocks. */
+    float farTown(final int x, final int z, final int cell, final int continent) {
+        return planet == null || cell > 256 || continent < 0 ? 0f : planet.civ(continent).farTown(x, z, cell);
+    }
+
+    /** Shape 3: the small towns within about {@code range} blocks of (x, z) as {x, z, ground, reach, street blocks} rows. */
+    public int[][] towns(final int x, final int z, final int range) {
+        final int ci = planet == null ? -1 : planet.planet.continents.nearest(x, z);
+        if (ci < 0)
+            return new int[0][];
+        final java.util.List<int[]> out = new java.util.ArrayList<>();
+        planet.civ(ci).around(x, z, range, u -> {
+            for (final Civ.City c : u.towns)
+                out.add(new int[] {c.x, c.z, c.ground, (int) c.reach, c.size()});
+        });
+        return out.toArray(new int[0][]);
+    }
+
+    /** Shape 3: where main roads within {@code range} blocks of (x, z) enter a tunnel: {x, z, road Y, dx, dz} rows, (dx, dz) leading in (x 100). */
+    public int[][] tunnels(final int x, final int z, final int range) {
+        final java.util.List<int[]> out = new java.util.ArrayList<>();
+        final int ci = planet == null ? -1 : planet.planet.continents.nearest(x, z);
+        if (ci >= 0)
+            for (final RoadNet.Road r : planet.civ(ci).roads.near(x, z, range))
+                for (int i = 1; i + 4 < r.x.length; i++)
+                    if (r.open(i - 1) && RoadNet.under(r.cover[i]) <= 0.5f && RoadNet.under(r.cover[i + 1]) > 0.5f && r.cover[i + 3] > 30f) {
+                        final double dx = r.x[i + 1] - r.x[i], dz = r.z[i + 1] - r.z[i], l = Math.max(1e-3, Math.hypot(dx, dz));
+                        out.add(new int[] {(int) r.x[i], (int) r.z[i], Math.round(r.y[i]), (int) (100 * dx / l), (int) (100 * dz / l)});
+                    }
+        return out.toArray(new int[0][]);
     }
 
     /**
@@ -503,6 +536,8 @@ public final class TerrainModel {
                 final boolean mushroom = fbm(sub(s, 44), xi, xf, zi, zf, 8192, 1, 0.5f) > 0.62f;
                 cp = mushroom ? -1.1f : (out.elevation < 5f ? -0.15f : 0.05f);
             }
+        } else if (planet != null && out.elevation < -3f && !lake && out.riverKind == 0) {
+            cp = out.elevation < -25f ? -0.32f : -0.17f; // arms of the sea: fjords, sunken rifts
         } else if (c < 0.02f && out.elevation < 6f) {
             cp = -0.15f;
         } else {

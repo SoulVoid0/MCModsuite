@@ -33,6 +33,11 @@ public final class Column {
     /** Shape 3: nearest inactive (ancient) fault: kind, distance and age in million years; 0 kind = none near. */
     public int oldFault;
     public float oldFaultDist = Float.MAX_VALUE, oldFaultAge;
+    /** Shape 3: the kind of region ({@code Regions}), and how much of plains it is here (0..1). */
+    public int region;
+    public float plains;
+    /** Shape 3: 1 + class of the road that runs under this column in a tunnel, 0 none. */
+    public int tunnel;
     /** Shape 3: which continent (-1 none) and the continent field before coast detail. */
     public int continentId = -1;
     /** Shape 3: river here (pattern | regime | tributary flag, see RiverNet), 0 none. */

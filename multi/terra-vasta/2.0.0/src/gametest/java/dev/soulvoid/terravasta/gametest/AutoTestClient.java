@@ -1103,6 +1103,102 @@ public final class AutoTestClient {
         }
         // inside the nearest city: do its chests hold anything?
         SCENES.add(new Scene("58_loot", "time set 6000", new int[] {(int) cities[0][0], (int) cities[0][1]}, 0f, 20f, 60, false));
+        planRegions(m, sx, sz);
+    }
+
+    /** 2.2 scenes: the nearest of each kind of region, a small town, side roads, a tunnel. */
+    private static void planRegions(final TerrainModel m, final int sx, final int sz) {
+        final var rg = m.planet().regions;
+        final var o = new dev.soulvoid.terravasta.core.planet.Regions.Out();
+        for (int kind = 1; kind < dev.soulvoid.terravasta.core.planet.Regions.KINDS; kind++) {
+            int[] at = null, sea = null;
+            final int around = 5_000;
+            for (int r = 4_000; r <= 700_000 && (at == null || kind == 3 && sea == null); r += 4_000)
+                for (int i = -r; i <= r; i += 4_000)
+                    for (int k = 0; k < 4; k++) {
+                        if (at != null && (kind != 3 || sea != null))
+                            continue;
+                        final int x = sx + (k == 0 ? i : k == 1 ? r : k == 2 ? -i : -r), z = sz + (k == 0 ? -r : k == 1 ? i : k == 2 ? r : -i);
+                        rg.apply(x, z, o);
+                        if (o.main != kind || o.w[kind] < 0.95f || m.planet().continents.nearest(x, z) < 0)
+                            continue;
+                        boolean all = true;
+                        for (int d = 0; d < 4 && all; d++) {
+                            rg.apply(x + (d == 0 ? around : d == 1 ? -around : 0), z + (d == 2 ? around : d == 3 ? -around : 0), o);
+                            all = o.main == kind;
+                        }
+                        if (!all)
+                            continue;
+                        final Column c = m.column(x, z);
+                        if (kind == 3 && sea == null && c.elevation < -20f && c.elevation > -200f) {
+                            // an arm of the sea with high walls close by on two sides
+                            int walls = 0;
+                            for (int d = 0; d < 8; d++)
+                                for (int q = 300; q <= 1_200; q += 300)
+                                    if (m.column(x + (int) (q * Math.cos(d * Math.PI / 4)), z + (int) (q * Math.sin(d * Math.PI / 4))).elevation > 350f) {
+                                        walls++;
+                                        break;
+                                    }
+                            if (walls >= 3)
+                                sea = new int[] {x, z};
+                        }
+                        if (at == null && c.elevation > (kind == 3 ? 5f : 20f) && c.elevation < (kind == 3 ? 160f : 900f) && c.faultDist > 20_000 && c.riverKind == 0)
+                            at = new int[] {x, z};
+                    }
+            final String name = new String[] {"", "60_plains", "64_highlands", "61_fjord", "65_tableland"}[kind];
+            for (int q = 0; q < 2; q++) {
+                final int[] p = q == 0 ? at : sea;
+                if (p == null)
+                    continue;
+                final String n = q == 0 ? name : name + "_sea";
+                LOG.info("[TV auto] {} at {},{} height {}", n, p[0], p[1], (int) m.column(p[0], p[1]).height);
+                SCENES.add(new Scene(n, "time set 3000", p, 40f, 4f, kind == 3 ? 60 : 30, false));
+                SCENES.add(new Scene(n + "_high", "time set 5000", p, 40f, 18f, kind == 3 ? 1100 : 500, false));
+            }
+        }
+        // the nearest small town with more than a handful of blocks: along its street, from above, from afar
+        int[] town = null;
+        for (final int[] t : m.towns(sx, sz, 40_000))
+            if (t[4] >= 5 && (town == null || Math.hypot(t[0] - sx, t[1] - sz) < Math.hypot(town[0] - sx, town[1] - sz)))
+                town = t;
+        if (town != null) {
+            LOG.info("[TV auto] town at {},{} ground {} reach {} blocks {}", town[0], town[1], town[2], town[3], town[4]);
+            SCENES.add(new Scene("62_town_street", "time set 5000", new int[] {town[0], town[1]}, 40f, 8f, 5, false));
+            SCENES.add(new Scene("62_town_above", "time set 6000", new int[] {town[0] - 220, town[1] - 220}, -45f, 30f, 170, false));
+            SCENES.add(new Scene("62_town_far", "time set 6000", new int[] {town[0] - 1_300, town[1] - 1_300}, -45f, 10f, 260, false));
+            SCENES.add(new Scene("66_side_roads", "time set 6000", new int[] {town[0] - 1_300, town[1]}, -90f, 28f, 620, false));
+        }
+        // the nearest tunnel: its mouth and the inside
+        int[] tun = null;
+        for (final int[] t : m.tunnels(sx, sz, 60_000))
+            if (tun == null || Math.hypot(t[0] - sx, t[1] - sz) < Math.hypot(tun[0] - sx, tun[1] - sz))
+                tun = t;
+        if (tun != null) {
+            LOG.info("[TV auto] tunnel at {},{} road {} leading {},{}", tun[0], tun[1], tun[2], tun[3], tun[4]);
+            final float yaw = (float) Math.toDegrees(Math.atan2(-tun[3], tun[4]));
+            final int[] out = {tun[0] - tun[3] * 55 / 100, tun[1] - tun[4] * 55 / 100}, in = {tun[0] + tun[3] * 45 / 100, tun[1] + tun[4] * 45 / 100};
+            SCENES.add(new Scene("63_tunnel_mouth", "time set 5000", out, yaw, 6f, 9, false));
+            // the nearest lantern that still hangs, seen from below
+            final int[] lamp = {0, 0, 0, Integer.MAX_VALUE};
+            for (int r = 0; r < 60 && lamp[3] == Integer.MAX_VALUE; r++)
+                for (int i = -r; i <= r; i++)
+                    for (int k = -r; k <= r; k += Math.abs(i) == r ? 1 : Math.max(1, 2 * r))
+                        m.ruins((in[0] >> 4) + i << 4, (in[1] >> 4) + k << 4, (x, y, z, code) -> {
+                            final int d = Math.abs(x - in[0]) + Math.abs(z - in[1]);
+                            if (dev.soulvoid.terravasta.core.terrain.Mat.id(code) == dev.soulvoid.terravasta.core.terrain.Mat.LANTERN && d < lamp[3]) {
+                                lamp[0] = x;
+                                lamp[1] = y;
+                                lamp[2] = z;
+                                lamp[3] = d;
+                            }
+                        });
+            LOG.info("[TV auto] lantern at {},{},{}", lamp[0], lamp[1], lamp[2]);
+            if (lamp[3] < Integer.MAX_VALUE) {
+                final int[] at = {lamp[0] + 1, lamp[2] + 1};
+                for (int q = 0; q < 4; q++)
+                    SCENES.add(new Scene("63_tunnel_lamp_" + q, "time set 5000", at, 45f + 90f * q, 5f, lamp[1] - 3.5 - Math.max(m.column(at[0], at[1]).height, 63), false));
+            }
+        }
     }
 
     /** Counts the chests and barrels around the player that still carry a loot table, and opens a few. */

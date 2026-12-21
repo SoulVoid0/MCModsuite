@@ -146,7 +146,11 @@ public final class BiomeLook {
 
 
 
-        final List<HolderSet<PlacedFeature>> steps = b.getGenerationSettings().features();
+        List<HolderSet<PlacedFeature>> steps = b.getGenerationSettings().features();
+        // Dynamic Trees swaps the trees of every biome for one feature that knows by itself what grows where: go by the
+        // biome as it was before that, or plains and peaks would all get the same number of oaks
+        if (dynamicTrees(steps))
+            steps = b.modifiableBiomeInfo().getOriginalBiomeInfo().generationSettings().features();
         final int idx = GenerationStep.Decoration.VEGETAL_DECORATION.ordinal();
         if (steps.size() <= idx)
             return out;
@@ -203,6 +207,19 @@ public final class BiomeLook {
     }
 
 
+
+    private static boolean dynamicTrees(final List<HolderSet<PlacedFeature>> steps) {
+        for (final HolderSet<PlacedFeature> step : steps)
+            for (final Holder<PlacedFeature> pf : step)
+                try {
+                    final ResourceLocation k = BuiltInRegistries.FEATURE.getKey(pf.value().feature().value().feature());
+                    if (k != null && k.getNamespace().equals("dynamictrees") && k.getPath().contains("tree"))
+                        return true;
+                } catch (final RuntimeException e) {
+                    // an unreadable feature: not this one
+                }
+        return false;
+    }
 
     /** A block from a feature's provider; there is no world here, so one that needs it throws and the feature is skipped. */
     private static BlockState state(final net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider p, final RandomSource r) {

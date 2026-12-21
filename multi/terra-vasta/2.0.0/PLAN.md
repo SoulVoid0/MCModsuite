@@ -151,3 +151,36 @@ The terrain changes, so 2.1.0 needs a new world (old worlds would get seams at t
   not lost between samples. Far ground now matches the brightness of near chunks.
 - **Structures** of the game and of other mods (villages, outposts) keep off cities, roads, farms and lone buildings
   (`StructureMixin`, `FarStructures`).
+
+## 2.2.0
+
+The terrain changes, so 2.2.0 needs a new world.
+
+- **Regions** (`core/planet/Regions`): the land is a patchwork of cells some 30 km across on the vast planet, each of one
+  kind, blending over about 2.5 km; like kinds gather in belts, so flatlands run on for tens of kilometres:
+  - *plains*: flat, open grassland (vanilla's plains and savanna climate; like the middle of North America), mostly inland, in wide belts;
+  - *fjords*: high ground cut by deep, steep-sided valleys with flat floors, flooded by the sea near the coast (like
+    Norway), mostly on cool coasts;
+  - *highlands*: long rounded ridges with broad valleys;
+  - *tableland*: stepped plateaus and canyons, mostly in the dry belts;
+  - *rolling hills*: the country as it was.
+
+  Rivers keep to the valleys in fjord country (the nodes of their network move to the nearest valley floor), and their
+  own valleys widen with their depth in high ground.
+- **Roads in the mountains** (`RoadNet`): roads have a steepest grade (11% highways, 15% country roads, 30% lanes). In rough
+  land their course is searched on a fine grid, so they follow the valleys and take the lowest passes; what is still in the
+  way they pass in **tunnels** (`RoadPlan.tunnel`): a lined tube, mossy and cracked, with fallen rubble
+  and here and there a lantern that still hangs.
+- **Towns** (`Rural.towns`, `Civ.City.town`): at least ten houses on 3 to 20 street blocks, the cities' houses with wider gardens and narrower
+  streets, now and then a low apartment house, never a tower; along main roads at least 2 km from any city's edge, about
+  two per 12 km square, each with its own road to the main road.
+- **Side roads** (`Rural.sideRoads`): 2 to 5 country roads per 12 km square branch off the main roads into the emptiest
+  country; some end in a town, some at a lone building, some join the next road.
+- **Farms**: about one per 5 km of main road (was more than one per km), at least 900 blocks apart.
+- **Everything is on the road network**: nothing is built that no road or lane can reach (the lone cabins without a lane are
+  gone). City and town blocks have a street on all four sides and blocks cut off from the rest are dropped, so every front
+  door opens on a street that leads out to the highway.
+- **Far trees**: with Dynamic Trees installed every biome got the same two oaks per chunk far off, so plains looked like
+  woods; the far terrain now goes by the biome's own trees (`BiomeLook.trees`).
+- **Far terrain**: towns are drawn as ground, streets and boxes near by and by their share of a cell farther off; tunnels
+  are not drawn on the mountain above them.

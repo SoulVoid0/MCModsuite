@@ -50,7 +50,45 @@ final class CityPlan {
     /** The distance measure of the street block (x, z) lies in (0 downtown .. 0.9), NaN outside the built-up area. */
     static float covers(final Civ.City c, final int x, final int z) {
         final int u = (int) Math.floor(c.u(x + 0.5, z + 0.5)), v = (int) Math.floor(c.v(x + 0.5, z + 0.5));
-        return c.block(Math.floorDiv(u, c.pu), Math.floorDiv(v, c.pv));
+        final int bu = Math.floorDiv(u, c.pu), bv = Math.floorDiv(v, c.pv);
+        final float at = c.block(bu, bv);
+        return at == at ? at : edgeStreet(c, bu, bv, u - bu * c.pu, v - bv * c.pv);
+    }
+
+    /** Width of the street at the low side of the blocks with index b along an axis, and where their ground ends. */
+    private static int width(final Civ.City c, final int b, final boolean first) {
+        return b == 0 ? c.boulevard : Math.floorMod(b + (first ? c.seed : c.seed >> 4), first ? 4 : 5) == 0 ? c.avenue : c.street;
+    }
+
+    private static int end(final Civ.City c, final int b, final int pitch) {
+        return b == -1 ? pitch - c.boulevard : pitch;
+    }
+
+    /**
+     * Blocks that were never built up still hold the streets of the blocks next to them, so that every building stands
+     * between streets that lead to the others: the measure of the block such a street at (a, b) of block (bu, bv) belongs
+     * to, or NaN where there is none.
+     */
+    private static float edgeStreet(final Civ.City c, final int bu, final int bv, final int a, final int b) {
+        final int du = a < width(c, bu, true) ? -1 : a >= end(c, bu, c.pu) ? 1 : 0, dv = b < width(c, bv, false) ? -1 : b >= end(c, bv, c.pv) ? 1 : 0;
+        float at = du == 0 ? Float.NaN : c.block(bu + du, bv);
+        if (at != at && dv != 0)
+            at = c.block(bu, bv + dv);
+        return at != at && du != 0 && dv != 0 ? c.block(bu + du, bv + dv) : at;
+    }
+
+    /** How many buildings a town's plan has. */
+    static int houses(final Civ.City c) {
+        final Spot o = new Spot();
+        final java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+        final int e = (int) Math.ceil(c.reach);
+        for (int v = -e; v <= e; v += 4)
+            for (int u = -e; u <= e; u += 4) {
+                spot(c, Math.round(c.x + u * c.cos - v * c.sin), Math.round(c.z + u * c.sin + v * c.cos), o);
+                if (o.kind == 4)
+                    seen.add(o.seed);
+            }
+        return seen.size();
     }
 
     /** Where (x, z) falls in the city's plan. */
@@ -62,27 +100,25 @@ final class CityPlan {
         final int PU = c.pu, PV = c.pv;
         final int bu = Math.floorDiv(u, PU), bv = Math.floorDiv(v, PV);
         final float at = c.block(bu, bv);
-        if (at != at)
-            return;
         final int a = u - bu * PU, b = v - bv * PV;
+        if (at != at && edgeStreet(c, bu, bv, a, b) != edgeStreet(c, bu, bv, a, b))
+            return;
         // the two boulevards run along u = 0 and v = 0 and lead out into the highways; other streets start their block
-        final int swa = bu == 0 ? BOULEVARD : Math.floorMod(bu + c.seed, 4) == 0 ? AVENUE : STREET;
-        final int swb = bv == 0 ? BOULEVARD : Math.floorMod(bv + (c.seed >> 4), 5) == 0 ? AVENUE : STREET;
-        final int enda = bu == -1 ? PU - BOULEVARD : PU, endb = bv == -1 ? PV - BOULEVARD : PV;
+        final int swa = width(c, bu, true), swb = width(c, bv, false), enda = end(c, bu, PU), endb = end(c, bv, PV);
         if (a < swa || b < swb || a >= enda || b >= endb) {
             o.kind = 1;
-            final boolean ma = Math.abs(u + 0.5f) < BOULEVARD, mb = Math.abs(v + 0.5f) < BOULEVARD;
+            final boolean ma = Math.abs(u + 0.5f) < c.boulevard, mb = Math.abs(v + 0.5f) < c.boulevard;
             if (ma || mb) {
                 o.avenue = true;
                 o.boulevard = true;
-                o.across = ma && mb ? 3f : ma ? u + 0.5f : v + 0.5f;
+                o.across = ma && mb ? (c.town ? 2f : 3f) : (ma ? u : v) + (c.town ? 0f : 0.5f);
                 o.along = ma ? v : u;
                 o.centreLine = false;
                 return;
             }
-            o.avenue = a < swa && swa == AVENUE || b < swb && swb == AVENUE;
-            o.centreLine = a < swa && swa == AVENUE && (a == swa / 2) && Math.floorMod(v, 8) < 4
-                || b < swb && swb == AVENUE && (b == swb / 2) && Math.floorMod(u, 8) < 4;
+            o.avenue = a < swa && swa == c.avenue || b < swb && swb == c.avenue;
+            o.centreLine = a < swa && swa == c.avenue && (a == swa / 2) && Math.floorMod(v, 8) < 4
+                || b < swb && swb == c.avenue && (b == swb / 2) && Math.floorMod(u, 8) < 4;
             return;
         }
         final int la = a - swa, lb = b - swb, bw = enda - swa, bd = endb - swb;
@@ -97,6 +133,8 @@ final class CityPlan {
         int district;
         if (pick < 0.06f)
             district = PARK;
+        else if (c.town) // houses, and in the middle of the bigger towns some low apartment houses
+            district = c.r > 130f && bt < 0.4f && pick < 0.45f ? APARTMENTS : HOUSES;
         else if (bt < 0.29f)
             district = TOWERS;
         else if (bt < 0.55f)
@@ -120,7 +158,7 @@ final class CityPlan {
                 setback = 1;
             }
             default -> {
-                nu = Math.max(1, Math.round(iw / 15.5f));
+                nu = Math.max(1, Math.round(iw / (c.town ? 18f : 15.5f)));
                 nv = id >= 26 ? 2 : 1;
                 setback = nv == 1 ? 4 : 2;
             }
@@ -168,7 +206,7 @@ final class CityPlan {
             }
             case APARTMENTS -> {
                 o.floorH = 4;
-                o.h = o.floorH * (4 + (int) (9 * r1));
+                o.h = o.floorH * (c.town ? 2 + (int) (2 * r1) : 4 + (int) (9 * r1));
                 o.wall = pick(r2, Mat.BRICKS, Mat.TERRACOTTA, Mat.WHITE_TERRACOTTA, Mat.LIGHT_GRAY_TERRACOTTA, Mat.STONE_BRICKS, Mat.CYAN_TERRACOTTA);
                 o.frame = o.wall == Mat.STONE_BRICKS ? Mat.POLISHED_ANDESITE : Mat.STONE_BRICKS;
                 o.glass = Mat.GLASS;
@@ -224,7 +262,7 @@ final class CityPlan {
     private static void street(final Civ.City c, final int x, final int z, final Spot o, final Mat.Sink sink) {
         final int G = floorY(c), s = c.seed;
         if (o.boulevard) {
-            RoadPlan.surface(sub(s, 12), x, G, z, RoadNet.HIGHWAY, o.across, o.along, false, sink);
+            RoadPlan.surface(sub(s, 12), x, G, z, c.town ? RoadNet.COUNTRY : RoadNet.HIGHWAY, o.across, o.along, false, sink);
             rubble(c, x, z, sink);
             return;
         }
