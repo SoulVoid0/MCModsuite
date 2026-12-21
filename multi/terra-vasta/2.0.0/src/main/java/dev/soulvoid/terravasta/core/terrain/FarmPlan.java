@@ -227,7 +227,13 @@ final class FarmPlan {
                 for (int yy = top + 1; yy < top + 1 + (HZ1 - HZ0) / 2 - Math.abs(az - mid); yy++)
                     sink.set(x, yy, z, wall);
         } else if (inside) {
-            if (h01(f.seed, x, 8, z) < 0.05f)
+            if (ax == HX0 + 1 && az == HZ0 + 1)
+                sink.set(x, y + 1, z, Mat.loot(Mat.CHEST, dirZ(f, true), Mat.LOOT_HOUSE));
+            else if (ax == HX0 + 2 && az == HZ0 + 1)
+                sink.set(x, y + 1, z, Mat.CRAFTING);
+            else if (ax == HX1 - 1 && az == HZ0 + 1)
+                sink.set(x, y + 1, z, Mat.facing(Mat.FURNACE, dirZ(f, true)));
+            else if (h01(f.seed, x, 8, z) < 0.05f)
                 sink.set(x, top, z, Mat.COBWEB);
             else if (h01(f.seed, x, 9, z) < 0.1f)
                 sink.set(x, y + 1, z, Mat.MOSS_CARPET);
@@ -268,7 +274,9 @@ final class FarmPlan {
                         sink.set(x, yy, z, wall);
         } else if (in) {
             final float hr = h01(f.seed, x >> 1, 11, z >> 1);
-            if (Math.abs(az - mid) > 2 && hr < 0.35f)
+            if (ax == BX0 + 2 && az == BZ0 + 1 || ax == BX1 - 2 && az == BZ1 - 1 && (f.seed & 1) == 0)
+                sink.set(x, y + 1, z, Mat.loot(Mat.BARREL, dirZ(f, az < mid), Mat.LOOT_FARM));
+            else if (Math.abs(az - mid) > 2 && hr < 0.35f)
                 for (int yy = y + 1; yy <= y + 1 + (int) (hr * 6f); yy++)
                     sink.set(x, yy, z, Mat.HAY);
         }

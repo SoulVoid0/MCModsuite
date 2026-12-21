@@ -44,7 +44,9 @@ public final class FarBiomes {
     private static final int[] CAP_PER_CELL = {3, 2, 1, 1};
     private static final int STRUCTURE_CAP = 6144;
     /** Smallest city or farm building drawn in each tree ring. */
-    private static final float[] FAR_MIN_HEIGHT = {0f, 6f, 20f, 40f};
+    private static final float[] FAR_MIN_HEIGHT = {0f, 5f, 16f, 25f};
+    /** Rings beyond the last tree ring whose cities are drawn as buildings along with it (16 km out at resolution 128). */
+    public static final int CITY_RINGS = 2;
     public static final int UNKNOWN = 0xFFFF;
 
     /** Biome at a block, from the world's biome source. */
@@ -267,7 +269,7 @@ public final class FarBiomes {
         final int tex = q.tex, cell = q.cell;
         final short[] out = new short[tex * tex];
         final float[] h = new float[tex * tex];
-        final boolean[] bare = new boolean[tex * tex]; // ruined cities and roads: no trees drawn there
+        final boolean[] bare = new boolean[tex * tex]; // ruined cities, farms, plots and roads: no trees drawn there
         final int sea = m.settings.seaLevel();
         final Grid prev = last[q.ring];
         final boolean reuse = prev != null && prev.cell == cell && prev.tex == tex && prev.stamp == q.stamp
@@ -291,7 +293,7 @@ public final class FarBiomes {
                 try {
                     final Column c = m.column(x, z);
                     h[j * tex + i] = c.height;
-                    bare[j * tex + i] = c.city != 0 || c.road > 0f || c.farm != 0;
+                    bare[j * tex + i] = c.city != 0 || c.farm != 0 || c.site != 0 || cell <= 32 && Math.abs(m.farRoad(x, z, cell)) > 0.25f;
                     final int y = (int) Math.floor(Math.max(c.height, sea - 40));
                     out[j * tex + i] = (short) idOf(s.at(x, y, z));
                 } finally {
@@ -331,7 +333,8 @@ public final class FarBiomes {
                 };
                 final int x0 = q.ox + cell, z0 = q.oz + cell, x1 = q.ox + (tex - 1) * cell, z1 = q.oz + (tex - 1) * cell;
                 // the mod's own cities and farms first (nearer rings show smaller buildings), then vanilla's structures
-                m.farBuildings(x0, z0, x1, z1, FAR_MIN_HEIGHT[q.ring], sink::building);
+                final int more = q.ring == TREE_RINGS - 1 ? (x1 - x0) / 2 * ((1 << CITY_RINGS) - 1) + 1024 : 0;
+                m.farBuildings(x0 - more, z0 - more, x1 + more, z1 + more, FAR_MIN_HEIGHT[q.ring], sink::building);
                 if (sc != null)
                     sc.scan(x0, z0, x1, z1, sink);
                 count = n[0];

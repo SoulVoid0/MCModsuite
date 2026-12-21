@@ -118,3 +118,36 @@ what to improve. Principal's choices: planet with poles at z = ±1,000,000 (equa
   concrete colours, apartments, houses with pitched roofs; ring 0 all, then 6+, 20+ and 40+ blocks tall), and every
   farm its house, barn and silo. Far ground shows grey cities, field colours and bare yards, also in the coarse rings
   once a continent's cities are known; no far trees on fields.
+
+## 2.1.0
+
+The terrain changes, so 2.1.0 needs a new world (old worlds would get seams at the edge of explored land).
+
+- **City shapes.** Seven outlines (rectangle, ribbon, star, twin towns, L, crescent, sprawl), each stretched, turned to
+  its own street grid and frayed block by block; boulevards leave through gates where the highways arrive. Test: no
+  city's edge is close to a circle.
+- **One road network** (`RoadNet`): long highways from coast to coast (one, and one more per ten cities) plus a spanning tree and
+  shortcuts, so every city is on a highway (A* over the river network's nodes, going round mountains, lakes and rivers);
+  country roads branch off in trees with loops between them; lanes lead to the farms and lone buildings (`Rural`).
+  Roads follow the valley floors, are smoothed, graded and banked, bridge only water, and meet at one height.
+  Tests: one connected network per continent (6,554 junctions on the vast test continent), 340,000 road blocks with
+  2 steps of two blocks, no lane that leads nowhere.
+- **Broken roads** (`RoadPlan`): asphalt with worn markings, moss, grass, gravel, stones and potholes, broken guard rails,
+  holes in bridge decks. About a quarter of the surface near spawn is moss, gravel or stone.
+- **Buildings all over** (`SitePlan`): log cabins, lodges, lookout towers, cottage and chapel ruins, shacks, houses,
+  mud-brick huts, service stations, wells; hamlets at junctions; cabins in the woods at the end of a lane, the remotest
+  without one. Farms are now placed per 12 km cell all over the country, not only near cities.
+- **Fences** round pieces of forest and plain: oak, spruce and mossy cobble, following the ground, about a quarter missing.
+- **Dead faults** (`OldFaults`): a second, denser plate pattern of inactive faults aged 40 to 1,400 million years. Their
+  mountains wear down and round off with age: median rise over the land around them, by kind of fault, 390 to 2,040
+  blocks below 160 million years, 80 to 490 above 700. Near active faults 2.1% of the land, near dead ones 13.3%.
+- **Hills**: rolling ground everywhere on the continents. Height range in 500 x 500 blocks: median 52 (tenth percentile 27).
+- **Loot**: chests and barrels in city buildings (by floor), farms, cabins, ruins, stations and lookouts, eight loot
+  tables under `data/terravasta/loot_table/chests`, seeded by position.
+- **Spawn on a road** a few hundred blocks outside a temperate city, looking towards it. `spawnRadius` is set to 0 in new
+  planet worlds (if it was the default 10) so every new player stands on the road.
+- **Far terrain**: roads are drawn by the share of a cell they cover (`FarSample`, `lod.vsh`), lone buildings as boxes,
+  cities as buildings to 16 km and beyond that as a skyline by the share of each cell they cover, so narrow cities are
+  not lost between samples. Far ground now matches the brightness of near chunks.
+- **Structures** of the game and of other mods (villages, outposts) keep off cities, roads, farms and lone buildings
+  (`StructureMixin`, `FarStructures`).

@@ -8,7 +8,7 @@ package dev.soulvoid.terravasta.core.terrain;
 public final class FarSample {
 
     public final int ox, oz, cell, tex;
-    /** height, water, rock, 0 per texel. */
+    /** height, water, rock, built ground (0..1) per texel. */
     public final float[] h;
     /** r, g, b, temperature per texel. */
     public final byte[] c;
@@ -33,7 +33,7 @@ public final class FarSample {
         final boolean reuse = reusable(prev, ox, oz, cell, tex);
         final int di = reuse ? (ox - prev.ox) / cell : 0, dj = reuse ? (oz - prev.oz) / cell : 0;
         final int sea = m.settings.seaLevel();
-        final float[] rgb = new float[3];
+        final float[] rgb = new float[3], sky = new float[1];
         for (int j = j0; j < j1; j++)
             for (int i = 0; i < tex; i++) {
                 final int t = (j * tex + i) * 4;
@@ -49,15 +49,39 @@ public final class FarSample {
                 final Column col = m.farColumn(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell);
                 final boolean lake = col.lakeLevel > col.height; // NaN: no lake or river water
                 h[t] = col.height;
-                // beyond the rings that draw building boxes (cells of 128+ blocks), a city rises as a grey skyline:
-                // towers downtown, apartment blocks round them, low houses at the edge
-                if (col.city != 0 && cell >= 128)
-                    h[t] += skyline(col.cityT);
+                // beyond the rings that draw building boxes (cells of 512+ blocks), a city rises as a grey skyline:
+                // towers downtown, apartment blocks round them, low houses at the edge; a cell that is only partly city rises
+                // and greys by its share, a little more than life size so no city gets lost between the samples
+                float town = 1f;
+                if (cell >= 512) {
+                    town = Math.min(1f, 1.6f * m.farCity(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell, col.continentId, sky));
+                    col.city = town > 0f ? 1 : 0;
+                    h[t] += town * sky[0];
+                }
                 h[t + 1] = lake ? col.lakeLevel : sea;
                 h[t + 2] = col.rock + Math.min(col.rockWeight, 0.99f);
-                // 1: built ground (city, road, farm): the far shader keeps this texel's own colour over the biome's
-                h[t + 3] = col.city != 0 || col.road > 0f || col.farm != 0 ? 1f : 0f;
+                // built ground (city, farm, or the share of the cell a road takes): the far shader lays this texel's own
+                // colour over the biome's by that much
+                h[t + 3] = col.city != 0 ? town : col.farm != 0 ? 1f : 0f;
                 color(col, lake, rgb);
+                if (col.city != 0 && cell <= 16)
+                    switch (m.cityGround(ox + i * cell + cell / 2, oz + j * cell + cell / 2, col.continentId)) {
+                        case 1 -> set(rgb, 0.25f, 0.26f, 0.27f); // streets
+                        case 2 -> set(rgb, 0.46f, 0.46f, 0.45f);
+                        case 3 -> set(rgb, 0.36f, 0.45f, 0.24f); // overgrown lots
+                        default -> {
+                        }
+                    }
+                if (h[t + 3] == 0f && !lake && col.elevation > 0f) {
+                    final float road = m.farRoad(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell);
+                    if (road > 0.02f) { // asphalt
+                        h[t + 3] = road;
+                        set(rgb, 0.27f, 0.27f, 0.28f);
+                    } else if (road < -0.02f) { // a dirt lane
+                        h[t + 3] = -road;
+                        set(rgb, 0.50f, 0.42f, 0.28f);
+                    }
+                }
                 c[t] = (byte) Math.round(clamp01(rgb[0]) * 255f);
                 c[t + 1] = (byte) Math.round(clamp01(rgb[1]) * 255f);
                 c[t + 2] = (byte) Math.round(clamp01(rgb[2]) * 255f);
@@ -70,7 +94,7 @@ public final class FarSample {
         return 4f + 14f * ss(0.68f, 0.55f, t) + (30f + 70f * Math.max(0f, 1f - t / 0.3f)) * ss(0.36f, 0.26f, t);
     }
 
-    /** ringgen.fsh tv_biomeColor, plus the grey of ruined cities and roads. */
+    /** ringgen.fsh tv_biomeColor, plus the grey of ruined cities. */
     static void color(final Column c, final boolean lake, final float[] o) {
         final float T = c.temperature, H = c.humidity;
         if (lake) {
@@ -121,15 +145,11 @@ public final class FarSample {
         r = lerp(r, 0.86f * 0.95f, k);
         g = lerp(g, 0.79f * 0.95f, k);
         b = lerp(b, 0.56f * 0.95f, k);
-        // ruins: weathered concrete under the cities, dark asphalt on the roads
+        // ruins: weathered concrete under the cities
         if (c.city != 0) {
-            r = lerp(r, 0.47f, 0.8f);
-            g = lerp(g, 0.48f, 0.8f);
-            b = lerp(b, 0.48f, 0.8f);
-        } else if (c.road > 0f) {
-            r = lerp(r, 0.30f, 0.7f);
-            g = lerp(g, 0.30f, 0.7f);
-            b = lerp(b, 0.31f, 0.7f);
+            r = lerp(r, 0.41f, 0.85f);
+            g = lerp(g, 0.42f, 0.85f);
+            b = lerp(b, 0.40f, 0.85f);
         } else if (c.farm != 0) {
             // farms: strips of ripe wheat, green crops, pasture and bare yards
             final float[] f = new float[3];

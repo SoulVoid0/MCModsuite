@@ -65,7 +65,7 @@ public final class FarStructures {
                         for (final var e : set.structures()) {
                             final net.minecraft.world.level.levelgen.structure.Structure st = e.structure().value();
                             if (st.step() != net.minecraft.world.level.levelgen.GenerationStep.Decoration.SURFACE_STRUCTURES
-                                || !st.biomes().contains(biome))
+                                || !st.biomes().contains(biome) || dev.soulvoid.terravasta.worldgen.Ruins.blocks(model, st, bx, bz))
                                 continue;
                             final String name = e.structure().unwrapKey().map(k -> k.location().toString()).orElse("?");
                             if (!emit(name, bx, bz, seed, sink))

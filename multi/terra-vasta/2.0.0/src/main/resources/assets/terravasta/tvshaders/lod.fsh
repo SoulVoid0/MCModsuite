@@ -15,6 +15,8 @@ void main() {
     float shadow = ndl > 0.0 ? tv_terrainShadow(vRel + n * 2.0) : 0.0;
     // vertical faces also get some light bounced from the ground and sky, so 1-block steps do not read as black lines
     vec3 light = uAmbient * (0.78 + 0.22 * n.y) + uSunColor * (ndl * shadow * 1.08 + 0.16 * (1.0 - abs(n.y)));
+    // vanilla shows a block's own colour in full daylight: keep sunlit far ground at that, so it matches the chunks near by
+    light /= max(1.0, 0.83 + 0.555 * dot(light, vec3(0.30, 0.59, 0.11)));
     vec3 col = vColor * light;
     float alpha = vAlpha;
     if (vWater > 0.5) {
