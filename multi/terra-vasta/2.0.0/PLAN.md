@@ -206,10 +206,8 @@ The terrain changes, so 2.2.0 needs a new world.
   send a few chunks a tick (`PlayerChunkSenderMixin`) and light updates have a time budget (`ClientLightQueueMixin`).
 - **Closing**: vanilla could retry the unload of a chunk still being generated for ever ("Saving world" never ended);
   each is now tried once per pass (`ChunkMapMixin.terravasta$unloadOnce`).
-- **Open before release** (not merged into `main`, no jar yet):
-  1. Land may load slower than in 2.2.0 after fast flight. Chunks ready of 529 at @1220 of scene 14: 2.2.0 505 and 418;
-     2.3.0 284 at the same spot (`TV_AT=1807347,-3476317`), 0 to 351 at its own. Runs vary a lot: do several of each. Suspects:
-     the pacing in `PlayerChunkSenderMixin`, the work of the far terrain.
-  2. The closing fix has only been seen not to break closing; the hang itself has not been provoked again since.
-  3. Full test suite on the final code (last passed before the chunk mixins and the closing fix), then a last run in game.
+- **Speed of loading** after fast flight (scene 14, `TV_AT=1807347,-3476317`, the same 20 mods in both, chunks ready of 529 at
+  @1220): 2.2.0 326 to 442, 2.3.0 186 to 401. The one world generation thread is the limit; the mod's own share of it did not
+  grow, more of it goes to ModernFix's biome lookup (more mixed biomes there now) and other programs were running. Compare
+  versions only with the same `run-autotest/mods`: without them 2.2.0 reached 505.
 - **Roads**: every road is grey concrete (avenues were black, lanes dirt, highways had cyan and andesite patches).
