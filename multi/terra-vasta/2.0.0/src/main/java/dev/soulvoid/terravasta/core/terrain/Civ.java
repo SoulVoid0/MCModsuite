@@ -73,6 +73,8 @@ final class Civ {
         /** A town's buildings as boxes for the far terrain, made when first drawn; a city's by parts. */
         volatile float[] boxes;
         final ConcurrentHashMap<Long, float[]> parts = new ConcurrentHashMap<>();
+        /** Its public places and villages, by squares of street blocks. */
+        final ConcurrentHashMap<Long, PublicPlan.Cell> publics = new ConcurrentHashMap<>();
 
         /** Slopes a street grid may be turned by. */
         private static final double[] TURNS = {0, 1, 0.5, 1 / 3.0, 0.25, -0.5, -1 / 3.0, -0.25};

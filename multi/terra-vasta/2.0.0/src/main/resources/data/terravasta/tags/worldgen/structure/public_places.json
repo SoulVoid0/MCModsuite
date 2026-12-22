@@ -1,0 +1,10 @@
+{
+  "values": [
+    "terravasta:shopping_mall",
+    "terravasta:shopping_center",
+    "terravasta:city_park",
+    "terravasta:police_station",
+    "terravasta:fire_station",
+    "terravasta:hospital"
+  ]
+}

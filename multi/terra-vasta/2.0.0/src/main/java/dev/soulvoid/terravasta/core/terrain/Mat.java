@@ -3,7 +3,7 @@ package dev.soulvoid.terravasta.core.terrain;
 /**
  * Block codes for generated ruins (cities, roads, bridges, farms, buildings), free of Minecraft classes: a material
  * index in the low byte, a direction in bits 8-9 (0 north, 1 east, 2 south, 3 west; for logs the axis: 0 up, 1 along
- * x, 2 along z), connections in bits 10-13 and a loot table in bits 14-18.
+ * x, 2 along z), connections or the form of the block in bits 10-13 and a loot table in bits 14-18.
  */
 public final class Mat {
 
@@ -95,6 +95,62 @@ public final class Mat {
         "minecraft:dead_bush",                 // 84
         "minecraft:oak_leaves",                // 85
         "minecraft:lantern",                   // 86 (hanging)
+        "minecraft:white_bed",                 // 87
+        "minecraft:red_bed",                   // 88
+        "minecraft:brown_bed",                 // 89
+        "minecraft:oak_door",                  // 90
+        "minecraft:spruce_door",               // 91
+        "minecraft:oak_trapdoor",              // 92
+        "minecraft:spruce_trapdoor",           // 93
+        "minecraft:torch",                     // 94
+        "minecraft:wall_torch",                // 95
+        "minecraft:white_wool",                // 96
+        "minecraft:red_wool",                  // 97
+        "minecraft:yellow_wool",               // 98
+        "minecraft:blue_wool",                 // 99
+        "minecraft:green_wool",                // 100
+        "minecraft:brown_wool",                // 101
+        "minecraft:composter",                 // 102
+        "minecraft:lectern",                   // 103
+        "minecraft:cartography_table",         // 104
+        "minecraft:fletching_table",           // 105
+        "minecraft:smithing_table",            // 106
+        "minecraft:stonecutter",               // 107
+        "minecraft:smoker",                    // 108
+        "minecraft:blast_furnace",             // 109
+        "minecraft:brewing_stand",             // 110
+        "minecraft:loom",                      // 111
+        "minecraft:grindstone",                // 112
+        "minecraft:cauldron",                  // 113
+        "minecraft:bell",                      // 114
+        "minecraft:blue_concrete",             // 115
+        "minecraft:orange_concrete",           // 116
+        "minecraft:green_concrete",            // 117
+        "minecraft:light_blue_concrete",       // 118
+        "minecraft:red_carpet",                // 119
+        "minecraft:white_carpet",              // 120
+        "minecraft:brown_carpet",              // 121
+        "minecraft:melon",                     // 122
+        "minecraft:redstone_lamp",             // 123
+        "minecraft:smooth_quartz",             // 124
+        "minecraft:glass_pane",                // 125
+        "minecraft:birch_planks",              // 126
+        "minecraft:jungle_planks",             // 127
+        "minecraft:acacia_planks",             // 128
+        "minecraft:birch_slab",                // 129
+        "minecraft:jungle_slab",               // 130
+        "minecraft:oak_pressure_plate",        // 131
+        "minecraft:note_block",                // 132
+        "minecraft:poppy",                     // 133
+        "minecraft:dandelion",                 // 134
+        "minecraft:cornflower",                // 135
+        "minecraft:lily_pad",                  // 136
+        "minecraft:sand",                      // 137
+        "minecraft:podzol",                    // 138
+        "minecraft:spruce_leaves",             // 139
+        "minecraft:chain",                     // 140
+        "minecraft:flower_pot",                // 141
+        "minecraft:azalea_leaves",             // 142
     };
 
     public static final int AIR = 0, STONE_BRICKS = 1, CRACKED = 2, MOSSY = 3, BRICKS = 4, GRAY_CONCRETE = 5, LIGHT_GRAY_CONCRETE = 6,
@@ -108,14 +164,26 @@ public final class Mat {
         PUMPKIN = 59, SPRUCE_SLAB = 60, STRIPPED_SPRUCE_LOG = 61, CHEST = 62, BARREL = 63, LADDER = 64, COBBLE_WALL = 65,
         MOSSY_COBBLE_WALL = 66, YELLOW_CONCRETE = 67, SPRUCE_LOG = 68, DARK_OAK_LOG = 69, MUD_BRICKS = 70, CRAFTING = 71, FURNACE = 72,
         CAMPFIRE = 73, BOOKSHELF = 74, RED_CONCRETE = 75, COBBLE_STAIRS = 76, OAK_STAIRS = 77, OAK_SLAB = 78, COBBLE_SLAB = 79,
-        ANDESITE_WALL = 80, SANDSTONE = 81, PACKED_MUD = 82, STONE = 83, DEAD_BUSH = 84, OAK_LEAVES = 85, LANTERN = 86;
+        ANDESITE_WALL = 80, SANDSTONE = 81, PACKED_MUD = 82, STONE = 83, DEAD_BUSH = 84, OAK_LEAVES = 85, LANTERN = 86,
+        WHITE_BED = 87, RED_BED = 88, BROWN_BED = 89, OAK_DOOR = 90, SPRUCE_DOOR = 91, OAK_TRAPDOOR = 92, SPRUCE_TRAPDOOR = 93, TORCH = 94,
+        WALL_TORCH = 95, WHITE_WOOL = 96, RED_WOOL = 97, YELLOW_WOOL = 98, BLUE_WOOL = 99, GREEN_WOOL = 100, BROWN_WOOL = 101,
+        COMPOSTER = 102, LECTERN = 103, CARTOGRAPHY = 104, FLETCHING = 105, SMITHING = 106, STONECUTTER = 107, SMOKER = 108,
+        BLAST_FURNACE = 109, BREWING_STAND = 110, LOOM = 111, GRINDSTONE = 112, CAULDRON = 113, BELL = 114, BLUE_CONCRETE = 115,
+        ORANGE_CONCRETE = 116, GREEN_CONCRETE = 117, LIGHT_BLUE_CONCRETE = 118, RED_CARPET = 119, WHITE_CARPET = 120, BROWN_CARPET = 121,
+        MELON = 122, REDSTONE_LAMP = 123, QUARTZ = 124, PANE = 125, BIRCH = 126, JUNGLE = 127, ACACIA = 128, BIRCH_SLAB = 129,
+        JUNGLE_SLAB = 130, PLATE = 131, NOTE_BLOCK = 132, POPPY = 133, DANDELION = 134, CORNFLOWER = 135, LILY_PAD = 136, SAND = 137,
+        PODZOL = 138, SPRUCE_LEAVES = 139, CHAIN = 140, FLOWER_POT = 141, AZALEA_LEAVES = 142;
+
+    /** Not blocks but creatures that live there: they are spawned once, with the chunk. */
+    public static final int VILLAGER = 250, CHILD = 251, GOLEM = 252, CAT = 253, SHEEP = 254, CHICKEN = 255, CREATURES = 250;
 
     public static final int NORTH = 0, EAST = 1, SOUTH = 2, WEST = 3;
 
     /** Loot tables of chests and barrels ({@code terravasta:chests/...}); index 0 is none. */
-    public static final String[] LOOT = {null, "city_house", "city_apartment", "city_tower", "cabin", "farm", "ruin", "station", "outpost"};
+    public static final String[] LOOT = {null, "city_house", "city_apartment", "city_tower", "cabin", "farm", "ruin", "station", "outpost",
+        "city_mall", "city_shop", "city_police", "city_fire_station", "city_hospital", "city_village"};
     public static final int LOOT_HOUSE = 1, LOOT_APARTMENT = 2, LOOT_TOWER = 3, LOOT_CABIN = 4, LOOT_FARM = 5, LOOT_RUIN = 6, LOOT_STATION = 7,
-        LOOT_OUTPOST = 8;
+        LOOT_OUTPOST = 8, LOOT_MALL = 9, LOOT_SHOP = 10, LOOT_POLICE = 11, LOOT_FIRE = 12, LOOT_HOSPITAL = 13, LOOT_VILLAGE = 14;
 
     public static int facing(final int mat, final int dir) {
         return mat | dir << 8;
@@ -139,6 +207,19 @@ public final class Mat {
     /** A fence (or pane, or wall) joined to its neighbours on the north, east, south and west sides. */
     public static int fence(final int mat, final boolean n, final boolean e, final boolean s, final boolean w) {
         return mat | (n ? 1 << 10 : 0) | (e ? 1 << 11 : 0) | (s ? 1 << 12 : 0) | (w ? 1 << 13 : 0);
+    }
+
+    /**
+     * The other form of a block, in the bits fences use for their connections: 1 is the upper half of a door, the head of a
+     * bed, a slab, stair or trapdoor at the top of its block, a lantern that stands, a campfire that burns; 2 is open.
+     */
+    public static int form(final int code, final int form) {
+        return code | form << 10;
+    }
+
+    /** A fence, wall or pane that joins whatever it finds beside it once the chunk is done. */
+    public static int join(final int mat) {
+        return mat | 1 << 8;
     }
 
     /** Fence connection bits (north 1, east 2, south 4, west 8). */

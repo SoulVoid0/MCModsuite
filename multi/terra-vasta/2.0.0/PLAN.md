@@ -211,3 +211,39 @@ The terrain changes, so 2.2.0 needs a new world.
   grow, more of it goes to ModernFix's biome lookup (more mixed biomes there now) and other programs were running. Compare
   versions only with the same `run-autotest/mods`: without them 2.2.0 reached 505.
 - **Roads**: every road is grey concrete (avenues were black, lanes dirt, highways had cyan and andesite patches).
+
+## 2.4.0: public places, villages in the ruins, /locate for everything
+
+- **Public places** (`PublicPlan`): malls (3 x 3 street blocks, two storeys, car park), shopping centres, parks, police
+  stations, fire stations and hospitals (2 x 2 blocks, seven storeys). They are handed out per 16 x 16 street blocks
+  (`PublicPlan.cell`, kept per city); bigger ones swallow the plain streets between their blocks, never an avenue, a
+  boulevard or a highway. Each has furniture, wrecks, damage and its own loot table (`city_mall`, `city_shop`, `city_police`,
+  `city_fire_station`, `city_hospital`). The far terrain draws `PublicPlan.shells`.
+- **Villages** (`VillagePlan`): cities only, 3 x 3 street blocks among the houses, about one square of 16 x 16 blocks in four.
+  The houses are the ordinary ruins, built first and then mended with scrap; about four in ten are lived in (beds, a
+  workplace, a light, `city_village` loot). A square with a bell, well, fire, stalls, pen and watchtower; fields in the
+  asphalt; the ways in are blocked but for a gap.
+- **People**: `Mat.VILLAGER` and its like are not blocks: `Ruins.creature` hands them to the chunk, which spawns them once.
+  Beds, bells and workplaces are made known to the level as they are placed (vanilla only does that for its own structures),
+  so villagers find them.
+- **Block forms** (`Mat.form`, `Mat.join`): door and bed halves, slabs at the top, burning fires, standing lanterns; fences and
+  panes that join their neighbours when the chunk is done.
+- **/locate** (`Landmarks`): 25 names, `terravasta:` and `abandoned_city`, `abandoned_town`, `city_village`, `shopping_mall`,
+  `shopping_center`, `city_park`, `police_station`, `fire_station`, `hospital`, `skyscraper`, `apartment_building`, `city_house`,
+  `farm`, `log_cabin`, `lodge`, `lookout_tower`, `cottage_ruin`, `chapel_ruin`, `shack`, `country_house`, `mud_brick_hut`,
+  `service_station`, `well`, `road_tunnel`, `road_bridge`; and the tags `#terravasta:public_places`, `settlements` and
+  `lone_buildings`. Nothing is stored: it looks outwards square by square and gives up on a continent after 12 s.
+- **Tests**: `PlacesTest` checks the places in a straight and a turned city (whole beds and doors, no leaks, nobody in a
+  wall, no road through them) and every /locate name; `-Dtv.maps=true` draws them to `build/maps/place_*.png`.
+
+### 2.4.0: checks (2026-12-22)
+- 37 tests: 35 passed in the full run; `PlacesTest.locate` and `CountryTest.decayAndLoot` were fixed and passed when run again with the
+  rest of PlacesTest. Only Landmarks and the tests changed after the full run.
+- In game (scenes 01, 22, 23, 27, 62, 70, 71, 72; clean exit): 104 to 115 fps in the new places and villages; all 25 /locate names and 3 tags
+  answer; the loot of the mall, shops, hospital, police and fire station is there. The village: 45 beds, one bell, 2 golems, a mix of trades,
+  nobody stuck in a wall.
+- /locate: distances past 46 km no longer overflow (`LocateCommandMixin`); lodges are looked for in the woods only, so 40,000 cells
+  instead of 900 (one was found 2954 km off with a nearer one at 124 km).
+- Villages have no loose barrels: each counted as a fisherman's workplace and most people became fishermen.
+- Known: the first `/locate` of a city in a session builds the continents round it: 24 s in the test alone, 36 s with other tests running.
+  As in 2.3.0.

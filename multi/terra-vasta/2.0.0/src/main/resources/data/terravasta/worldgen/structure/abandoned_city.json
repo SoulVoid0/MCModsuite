@@ -3,5 +3,6 @@
   "biomes": "#minecraft:is_overworld",
   "step": "surface_structures",
   "spawn_overrides": {},
-  "terrain_adaptation": "none"
+  "terrain_adaptation": "none",
+  "kind": "abandoned_city"
 }

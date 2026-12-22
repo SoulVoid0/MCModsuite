@@ -449,14 +449,15 @@ class CountryTest {
             System.out.printf("%s %d  ", Mat.LOOT[k], loot[k]);
         System.out.println();
         for (int k = 1; k < loot.length; k++) {
-            assertTrue(loot[k] > 0, "no " + Mat.LOOT[k] + " loot");
+            if (k < Mat.LOOT_MALL) // the public places' own: see PlacesTest
+                assertTrue(loot[k] > 0, "no " + Mat.LOOT[k] + " loot");
             assertNotNull(CountryTest.class.getResource("/data/terravasta/loot_table/chests/" + Mat.LOOT[k] + ".json"), "loot table " + Mat.LOOT[k]);
         }
         assertTrue(loot[1] + loot[2] + loot[3] > 40, "city loot");
 
         // a highway: mostly asphalt, with moss or grass and gravel in it
         final float[] st = m.roadStart(X, Z);
-        final int[] top = new int[Mat.IDS.length];
+        final int[] top = new int[256];
         final int[] fence = new int[1];
         for (int cz = -20; cz <= 20; cz++)
             for (int cx = -20; cx <= 20; cx++)

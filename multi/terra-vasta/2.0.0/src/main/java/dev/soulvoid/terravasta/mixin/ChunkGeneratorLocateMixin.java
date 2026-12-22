@@ -19,8 +19,8 @@ import dev.soulvoid.terravasta.worldgen.CityStructure;
 import dev.soulvoid.terravasta.worldgen.TerraWorlds;
 
 /**
- * /locate for the abandoned cities: their places come from the terrain model, not from a structure placement, so a
- * search for {@link CityStructure} alone is answered here (nearest city on any continent, no radius limit).
+ * /locate for everything the mod builds: the places come from the terrain model, not from a structure placement, so a
+ * search for {@link CityStructure}s alone is answered here (no radius limit; the nearest of them if there are several).
  */
 @Mixin(ChunkGenerator.class)
 public abstract class ChunkGeneratorLocateMixin {
@@ -28,16 +28,21 @@ public abstract class ChunkGeneratorLocateMixin {
     @Inject(method = "findNearestMapStructure", at = @At("HEAD"), cancellable = true)
     private void terravasta$cities(final ServerLevel level, final HolderSet<Structure> set, final BlockPos pos, final int radius,
                                    final boolean skipKnown, final CallbackInfoReturnable<Pair<BlockPos, Holder<Structure>>> cir) {
-        Holder<Structure> city = null;
-        for (final Holder<Structure> h : set) {
+        for (final Holder<Structure> h : set)
             if (!(h.value() instanceof CityStructure))
                 return; // a mixed set: leave it to vanilla
-            city = h;
-        }
-        if (city == null)
+        if (set.size() == 0)
             return;
         final TerrainModel m = TerraWorlds.model(level);
-        final float[] c = m == null ? null : m.nearestCity(pos.getX(), pos.getZ());
-        cir.setReturnValue(c == null ? null : Pair.of(BlockPos.containing(c[0], c[2], c[1]), city));
+        Pair<BlockPos, Holder<Structure>> best = null;
+        double near = Double.MAX_VALUE;
+        for (final Holder<Structure> h : set) {
+            final float[] c = m == null ? null : m.nearestLandmark(((CityStructure) h.value()).landmark(), pos.getX(), pos.getZ());
+            if (c == null || Math.hypot(c[0] - pos.getX(), c[1] - pos.getZ()) >= near)
+                continue;
+            near = Math.hypot(c[0] - pos.getX(), c[1] - pos.getZ());
+            best = Pair.of(BlockPos.containing(c[0], c[2], c[1]), h);
+        }
+        cir.setReturnValue(best);
     }
 }

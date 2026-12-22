@@ -717,8 +717,18 @@ public final class AutoTestClient {
             }
             return;
         }
-        if (sceneTick == 390 && (cur.name.startsWith("58") || cur.name.startsWith("53")))
+        if (sceneTick == 390 && (cur.name.startsWith("58") || cur.name.startsWith("53") || cur.name.startsWith("71")))
             lootCheck(cur.name);
+        if (sceneTick == 395 && cur.name.startsWith("72"))
+            folkCheck(cur.name);
+        if (sceneTick == 60 && cur.name.startsWith("70")) {
+            for (final String n : dev.soulvoid.terravasta.core.terrain.Landmarks.NAMES)
+                cmd("locate structure terravasta:" + n);
+            cmd("locate structure #terravasta:public_places");
+            cmd("locate structure #terravasta:settlements");
+            cmd("locate structure #terravasta:lone_buildings");
+            cmd("locate structure terravasta:deep_mineshaft");
+        }
         final boolean fall = cur.name.startsWith("09") || cur.name.startsWith("10");
         if (fall && sceneTick <= 200)
             cmd(cur.name.startsWith("09") ? "execute as @p at @s run tp @s ~ ~-2 ~" : "execute as @p at @s run tp @s ~4 ~ ~");
@@ -884,6 +894,64 @@ public final class AutoTestClient {
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));
     }
 
+    /** 2.4 scenes: /locate for everything, each kind of public place in the city, and a village of people in its ruins. */
+    private static void planPlaces(final TerrainModel m, final int cx, final int cz) {
+        SCENES.add(new Scene("70_locate", "time set 6000", new int[] {cx, cz}, 0f, 20f, 300, false));
+        // kind, how far in front, how high, pitch, and the same for a second look
+        final Object[][] views = {{"shopping_mall", -60, 40, 24f}, {"shopping_center", 25, 22, 22f}, {"hospital", 6, 45, 34f}, {"police_station", 6, 18, 32f},
+            {"fire_station", 22, 18, 22f}, {"city_park", 14, 40, 38f}, {"city_village", 75, 55, 32f}};
+        for (final Object[] v : views) {
+            final float[] at = m.nearestLandmark(dev.soulvoid.terravasta.core.terrain.Landmarks.kind((String) v[0]), cx, cz);
+            if (at == null) {
+                LOG.warn("[TV auto] no {}", v[0]);
+                continue;
+            }
+            final double dx = at[3] - at[0], dz = at[4] - at[1], l = Math.hypot(dx, dz), far = l + (int) v[1];
+            final float yaw = (float) Math.toDegrees(Math.atan2(dx, -dz));
+            LOG.info("[TV auto] {} at {},{} front {},{}", v[0], (int) at[0], (int) at[1], (int) at[3], (int) at[4]);
+            final String n = (((String) v[0]).equals("city_village") ? "72_" : "71_") + v[0];
+            final Scene out = new Scene(n, "time set 5000", new int[] {(int) (at[0] + dx / l * far), (int) (at[1] + dz / l * far)}, yaw, (float) v[3], (int) v[2], false);
+            // first inside, or on the square: the ground is there by the time of the wider view
+            final double in = n.startsWith("72") ? l - 1 : ((String) v[0]).equals("shopping_mall") ? 31 - l : ((String) v[0]).equals("hospital") ? -8 : l * 0.35;
+            SCENES.add(new Scene(n + "_in", n.startsWith("72") ? "time set 3000" : "time set 5000", new int[] {(int) (at[0] + dx / l * in), (int) (at[1] + dz / l * in)},
+                ((String) v[0]).equals("shopping_mall") ? yaw + 90f : yaw, 6f, 2.7, false));
+            SCENES.add(out);
+        }
+        final float[] at = m.nearestLandmark(dev.soulvoid.terravasta.core.terrain.Landmarks.kind("city_village"), cx, cz);
+        if (at != null)
+            SCENES.add(new Scene("72_village_street", "time set 14500", new int[] {(int) at[3], (int) at[4]}, (float) Math.toDegrees(Math.atan2(at[1] - at[4], at[3] - at[0])) , 4f, 4, false));
+    }
+
+    /** Who lives round the player: villagers and their trades, the beds and workplaces the game knows of. */
+    private static void folkCheck(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        final var server = mc.getSingleplayerServer();
+        final net.minecraft.core.BlockPos at = mc.player.blockPosition();
+        server.execute(() -> {
+            final var lvl = server.overworld();
+            final var box = new net.minecraft.world.phys.AABB(at).inflate(130, 90, 130);
+            final java.util.Map<String, Integer> who = new java.util.TreeMap<>();
+            int home = 0, stuck = 0;
+            for (final var e : lvl.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box)) {
+                String k = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath();
+                if (e instanceof net.minecraft.world.entity.npc.Villager v) {
+                    k += v.isBaby() ? ":child" : ":" + v.getVillagerData().getProfession() + "/" + v.getVillagerData().getType();
+                    if (v.getBrain().hasMemoryValue(net.minecraft.world.entity.ai.memory.MemoryModuleType.HOME))
+                        home++;
+                    if (v.isInWall())
+                        stuck++;
+                }
+                who.merge(k, 1, Integer::sum);
+            }
+            final var poi = lvl.getPoiManager();
+            LOG.info("[TV auto] folk {}: {} | {} with a bed, {} in a wall | known beds {}, workplaces {}, bells {} | village here {}", name, who, home, stuck,
+                poi.getCountInRange(h -> h.is(net.minecraft.world.entity.ai.village.poi.PoiTypes.HOME), at, 130, net.minecraft.world.entity.ai.village.poi.PoiManager.Occupancy.ANY),
+                poi.getCountInRange(h -> h.is(net.minecraft.tags.PoiTypeTags.ACQUIRABLE_JOB_SITE), at, 130, net.minecraft.world.entity.ai.village.poi.PoiManager.Occupancy.ANY),
+                poi.getCountInRange(h -> h.is(net.minecraft.world.entity.ai.village.poi.PoiTypes.MEETING), at, 130, net.minecraft.world.entity.ai.village.poi.PoiManager.Occupancy.ANY),
+                lvl.isVillage(at));
+        });
+    }
+
     /** 2.0 planet scenes: the nearest abandoned city (overview and street), a belt of each fault kind, a river. */
     private static void planPlanet(final TerrainModel m, final int sx, final int sz) {
         final long t0 = System.nanoTime();
@@ -929,6 +997,8 @@ public final class AutoTestClient {
             LOG.warn("[TV auto] no city on the spawn continent");
         }
         planCountry(m, sx, sz, cities);
+        if (city != null)
+            planPlaces(m, (int) city[0], (int) city[1]);
         // high above spawn, looking down: continents and climate belts at planet scale
         SCENES.add(new Scene("26_planet_view", "time set 6000", new int[] {sx, sz}, 0f, 80f, 20000, false));
         // where a network lake used to stand on a wall 1400 blocks above the land (2.0.1): now level ground

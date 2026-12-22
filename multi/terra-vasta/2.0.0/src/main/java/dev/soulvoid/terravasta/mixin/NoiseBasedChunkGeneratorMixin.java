@@ -116,7 +116,7 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         final RandomState random, final ChunkAccess chunk, final org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         final TerrainModel model = TerraWorlds.model(random);
         if (model != null && model.planet() != null)
-            dev.soulvoid.terravasta.worldgen.Ruins.place(model, chunk);
+            dev.soulvoid.terravasta.worldgen.Ruins.place(model, chunk, region.getLevel());
     }
 
     @Inject(method = "fillFromNoise", at = @At("HEAD"), cancellable = true)
