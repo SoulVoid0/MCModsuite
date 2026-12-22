@@ -4,7 +4,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.FloatTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -18,14 +23,21 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.block.state.properties.WallSide;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 
 import dev.soulvoid.terravasta.core.noise.Noise;
+import dev.soulvoid.terravasta.core.planet.Climate;
 import dev.soulvoid.terravasta.core.terrain.Mat;
 import dev.soulvoid.terravasta.core.terrain.TerrainModel;
 
@@ -69,6 +81,8 @@ public final class Ruins {
                     st = st.setValue(LanternBlock.HANGING, true);
                 if (st.getBlock() instanceof CampfireBlock)
                     st = st.setValue(CampfireBlock.LIT, false);
+                if (st.hasProperty(BlockStateProperties.ATTACH_FACE)) // grindstones stand on the floor
+                    st = st.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR);
                 s[i][d] = st;
             }
         }
@@ -76,7 +90,8 @@ public final class Ruins {
         return s;
     }
 
-    public static void place(final TerrainModel model, final ChunkAccess chunk) {
+    /** @param level the level the chunk belongs to: it learns of the beds, bells and workplaces, so villagers find them */
+    public static void place(final TerrainModel model, final ChunkAccess chunk, final ServerLevel level) {
         final int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
         final BlockState[][] st = states();
         final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
@@ -84,12 +99,21 @@ public final class Ruins {
             if (x < x0 || x > x0 + 15 || z < z0 || z > z0 + 15 || chunk.isOutsideBuildHeight(y))
                 return;
             final int id = Mat.id(code);
+            if (id >= Mat.CREATURES) {
+                if (chunk instanceof ProtoChunk proto)
+                    proto.addEntity(creature(model, x, y, z, id));
+                return;
+            }
             BlockState state = id == Mat.AIR ? Blocks.AIR.defaultBlockState() : st[id][Mat.dir(code)];
             final int links = Mat.links(code);
             if (links != 0)
                 state = joined(state, links);
             p.set(x, y, z);
             final BlockState old = chunk.setBlockState(p, state, false);
+            if (old != null && (PoiTypes.hasPoi(state) || PoiTypes.hasPoi(old)))
+                level.onBlockStateChange(p, old, state);
+            if (links == 0 && Mat.dir(code) == 1 && (state.getBlock() instanceof CrossCollisionBlock || state.getBlock() instanceof WallBlock))
+                chunk.markPosForPostprocessing(p); // joins its neighbours when they are all there
             if (state.hasBlockEntity())
                 chunk.setBlockEntityNbt(contents(model, x, y, z, state.getBlock(), Mat.table(code)));
             else if (old != null && old.hasBlockEntity())
@@ -106,7 +130,60 @@ public final class Ruins {
             return state.setValue(WallBlock.NORTH_WALL, n ? WallSide.LOW : WallSide.NONE).setValue(WallBlock.EAST_WALL, e ? WallSide.LOW : WallSide.NONE)
                 .setValue(WallBlock.SOUTH_WALL, s ? WallSide.LOW : WallSide.NONE).setValue(WallBlock.WEST_WALL, w ? WallSide.LOW : WallSide.NONE)
                 .setValue(WallBlock.UP, !(n && s && !e && !w || e && w && !n && !s)); // no post in a straight run
+        // the other form of a block (see Mat.form): n is "upper" or its like, e is "open"
+        if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF))
+            return state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, n ? DoubleBlockHalf.UPPER : DoubleBlockHalf.LOWER).setValue(BlockStateProperties.OPEN, e);
+        if (state.hasProperty(BlockStateProperties.BED_PART))
+            return state.setValue(BlockStateProperties.BED_PART, n ? BedPart.HEAD : BedPart.FOOT);
+        if (state.hasProperty(BlockStateProperties.SLAB_TYPE))
+            return state.setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
+        if (state.getBlock() instanceof LanternBlock)
+            return state.setValue(LanternBlock.HANGING, false);
+        if (state.getBlock() instanceof CampfireBlock)
+            return state.setValue(CampfireBlock.LIT, true);
+        if (state.hasProperty(BlockStateProperties.HALF)) {
+            final BlockState st = state.setValue(BlockStateProperties.HALF, n ? Half.TOP : Half.BOTTOM);
+            return st.hasProperty(BlockStateProperties.OPEN) ? st.setValue(BlockStateProperties.OPEN, e) : st;
+        }
         return state;
+    }
+
+    /** The saved form of a creature that lives in the ruins; the game fills in the rest when the chunk is done. */
+    private static CompoundTag creature(final TerrainModel model, final int x, final int y, final int z, final int id) {
+        final CompoundTag t = new CompoundTag();
+        t.putString("id", "minecraft:" + switch (id) {
+            case Mat.GOLEM -> "iron_golem";
+            case Mat.CAT -> "cat";
+            case Mat.SHEEP -> "sheep";
+            case Mat.CHICKEN -> "chicken";
+            default -> "villager";
+        });
+        final ListTag pos = new ListTag(), turn = new ListTag();
+        pos.add(DoubleTag.valueOf(x + 0.5));
+        pos.add(DoubleTag.valueOf(y));
+        pos.add(DoubleTag.valueOf(z + 0.5));
+        t.put("Pos", pos);
+        turn.add(FloatTag.valueOf((Noise.hash3(model.s, x, y, z) & 0xffff) * (360f / 65536f)));
+        turn.add(FloatTag.valueOf(0f));
+        t.put("Rotation", turn);
+        t.putBoolean("PersistenceRequired", true);
+        if (id == Mat.CHILD)
+            t.putInt("Age", -24_000);
+        if (id == Mat.VILLAGER || id == Mat.CHILD) {
+            // they look like the villagers of the country round the city; their trade is whatever workplace they find
+            final CompoundTag data = new CompoundTag();
+            data.putString("type", "minecraft:" + switch (model.column(x, z).zone) {
+                case Climate.TROPICAL -> "jungle";
+                case Climate.DRY -> "desert";
+                case Climate.CONTINENTAL -> "taiga";
+                case Climate.POLAR -> "snow";
+                default -> "plains";
+            });
+            data.putString("profession", "minecraft:none");
+            data.putInt("level", 1);
+            t.put("VillagerData", data);
+        }
+        return t;
     }
 
     /** The saved form of a block entity: chests and barrels with their loot table, anything else as its block makes it. */

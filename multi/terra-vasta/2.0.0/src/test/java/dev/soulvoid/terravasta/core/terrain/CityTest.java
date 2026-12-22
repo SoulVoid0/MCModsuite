@@ -343,7 +343,7 @@ class CityTest {
         System.out.printf("farms: %d within 24 km%n", farms.length);
         assertTrue(farms.length >= 30, "farms round the city"); // which takes up much of the land itself
         int level = 0, checked = 0;
-        final int[] mats = new int[Mat.IDS.length];
+        final int[] mats = new int[256];
         for (int k = 0; k < farms.length; k += Math.max(1, farms.length / 12)) {
             final Civ.Farm f = farms[k];
             checked++;

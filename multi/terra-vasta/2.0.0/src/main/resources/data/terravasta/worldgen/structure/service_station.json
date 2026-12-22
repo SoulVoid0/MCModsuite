@@ -1,0 +1,8 @@
+{
+  "type": "terravasta:abandoned_city",
+  "biomes": "#minecraft:is_overworld",
+  "step": "surface_structures",
+  "spawn_overrides": {},
+  "terrain_adaptation": "none",
+  "kind": "service_station"
+}

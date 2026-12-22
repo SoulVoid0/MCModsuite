@@ -9,6 +9,7 @@
   "mixins": [
     "ChunkMapMixin",
     "ChunkGeneratorLocateMixin",
+    "LocateCommandMixin",
     "ChunkSerializerMixin",
     "GameTestServerMixin",
     "LevelChunkMixin",

@@ -2,24 +2,37 @@ package dev.soulvoid.terravasta.worldgen;
 
 import java.util.Optional;
 
+import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureType;
 
+import dev.soulvoid.terravasta.core.terrain.Landmarks;
+
 /**
- * The abandoned cities of planet worlds (shape 3) as a structure, so {@code /locate structure terravasta:abandoned_city}
- * finds them. The cities themselves are part of the terrain (TerrainModel's ruins); this structure never places
- * anything, it only gives the command a name to look up. {@code ChunkGeneratorLocateMixin} answers the search from
- * the terrain model's city list.
+ * What the mod builds on planet worlds (shape 3), as structures, so {@code /locate structure terravasta:abandoned_city}
+ * and its like find it. It is all part of the terrain (TerrainModel's ruins); these structures never place anything, they
+ * only give the command a name to look up. {@code kind} is one of {@link Landmarks#NAMES}. {@code ChunkGeneratorLocateMixin}
+ * answers the search from the terrain model.
  */
 public final class CityStructure extends Structure {
 
-    public static final MapCodec<CityStructure> CODEC = simpleCodec(CityStructure::new);
+    public static final MapCodec<CityStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i
+        .group(settingsCodec(i), Codec.STRING.optionalFieldOf("kind", Landmarks.NAMES[0]).forGetter(s -> s.kind)).apply(i, CityStructure::new));
     public static final StructureType<CityStructure> TYPE = () -> CODEC;
 
-    public CityStructure(final StructureSettings settings) {
+    private final String kind;
+
+    public CityStructure(final StructureSettings settings, final String kind) {
         super(settings);
+        this.kind = kind;
+    }
+
+    /** Index into {@link Landmarks#NAMES}, -1 if there is no such thing. */
+    public int landmark() {
+        return Landmarks.kind(kind);
     }
 
     @Override

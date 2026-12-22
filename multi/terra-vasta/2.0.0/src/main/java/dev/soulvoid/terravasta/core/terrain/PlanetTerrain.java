@@ -210,6 +210,12 @@ final class PlanetTerrain {
     /** Adds the box of the building at (x, z), if one stands there that is not in the list yet. */
     private static void box(final Civ.City c, final int x, final int z, final CityPlan.Spot o, final java.util.Set<Integer> seen, final java.util.List<float[]> list) {
         CityPlan.spot(c, x, z, o);
+        if (o.kind == 5) {
+            if (seen.add(o.place.seed))
+                for (final PublicPlan.Shell s : PublicPlan.shells(o.place))
+                    boxes(o.place, s, list);
+            return;
+        }
         if (o.kind != 4 || !seen.add(o.seed))
             return;
         final float cu = o.ou + o.fw * 0.5f, cv = o.ov + o.fd * 0.5f;
@@ -218,6 +224,17 @@ final class PlanetTerrain {
         final int shape = o.district == CityPlan.HOUSES && !o.collapsed ? 0 : 1;
         list.add(new float[] {c.x + cu * c.cos - cv * c.sin, c.z + cu * c.sin + cv * c.cos, (o.fw + o.fd) * 0.25f, h, wall,
             o.district == CityPlan.HOUSES ? rgb(o.roof) : darker(wall), shape});
+    }
+
+    /** The boxes of one building of a public place: boxes are square, so a long building takes several. */
+    private static void boxes(final PublicPlan.Place t, final PublicPlan.Shell s, final java.util.List<float[]> list) {
+        final int w = s.a1() - s.a0() + 1, d = s.b1() - s.b0() + 1, na = Math.max(1, Math.round((float) w / d)), nb = Math.max(1, Math.round((float) d / w));
+        final int wall = rgb(s.wall());
+        for (int j = 0; j < nb; j++)
+            for (int i = 0; i < na; i++) {
+                final double a = s.a0() + (i + 0.5) * w / na, b = s.b0() + (j + 0.5) * d / nb;
+                list.add(new float[] {(float) t.x(a, b), (float) t.z(a, b), ((float) w / na + (float) d / nb) * 0.25f, s.h() + 1, wall, darker(wall), 1});
+            }
     }
 
     private static float[] pack(final java.util.List<float[]> list) {
@@ -375,7 +392,7 @@ final class PlanetTerrain {
             return 0;
         final CityPlan.Spot o = spots.get()[0];
         CityPlan.spot(c, x, z, o);
-        return o.kind;
+        return o.kind == 5 ? PublicPlan.ground(o.place, o.u, o.v) : o.kind;
     }
 
     /** See {@link TerrainModel#roadStart}. */
@@ -395,33 +412,6 @@ final class PlanetTerrain {
         out.lakeLevel = Float.NaN;
         terrain(x, z, out, new Noise.Sample(), sc);
         climate(x, z, out, sc);
-    }
-
-    /** The city nearest to (x, z) on any continent, as {x, z, ground}; null if the planet has none. Builds the networks it needs. */
-    float[] nearestCity(final int x, final int z) {
-        float[] best = null;
-        double bd = Double.MAX_VALUE;
-        final var cs = planet.continents;
-        // continents in order of their bounding circle's distance: stop once none can hold a nearer city
-        final Integer[] order = new Integer[cs.count];
-        final double[] lo = new double[cs.count];
-        for (int i = 0; i < cs.count; i++) {
-            order[i] = i;
-            lo[i] = Math.max(0.0, Math.hypot(x - cs.cx[i], z - cs.cz[i]) - cs.bound[i]);
-        }
-        java.util.Arrays.sort(order, (a, b) -> Double.compare(lo[a], lo[b]));
-        for (final int i : order) {
-            if (lo[i] >= bd)
-                break;
-            for (final Civ.City c : civ(i).cities) {
-                final double d = Math.hypot(x - c.x, z - c.z);
-                if (d < bd) {
-                    bd = d;
-                    best = new float[] {c.x, c.z, c.ground};
-                }
-            }
-        }
-        return best;
     }
 
     private float terrainHeight(final int x, final int z) {

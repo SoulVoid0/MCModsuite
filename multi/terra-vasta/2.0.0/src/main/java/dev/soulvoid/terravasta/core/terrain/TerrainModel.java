@@ -313,7 +313,12 @@ public final class TerrainModel {
 
     /** Shape 3: the abandoned city nearest to (x, z) as {x, z, ground level}, or null (other shapes, or no cities). */
     public float[] nearestCity(final int x, final int z) {
-        return planet == null ? null : planet.nearestCity(x, z);
+        return nearestLandmark(Landmarks.CITY, x, z);
+    }
+
+    /** Shape 3: the nearest of a kind of {@link Landmarks} to (x, z) as {x, z, ground level}, or null if there is none within reach. */
+    public float[] nearestLandmark(final int kind, final int x, final int z) {
+        return planet == null || kind < 0 ? null : Landmarks.nearest(planet, kind, x, z);
     }
 
     public float height(final int x, final int z) {
