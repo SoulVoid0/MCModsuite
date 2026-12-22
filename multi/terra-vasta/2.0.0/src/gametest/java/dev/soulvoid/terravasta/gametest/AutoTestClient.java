@@ -263,7 +263,7 @@ public final class AutoTestClient {
             clearScreen(mc); // focus loss can pause the game, and a paused singleplayer server sends nothing
         if (sceneTick == 0 && Math.abs(mc.player.getX() - cur.where[0]) + Math.abs(mc.player.getZ() - cur.where[1]) > 64)
             return; // wait for the teleport to arrive
-        if (sceneTick == 0) { frames = 0; frameNanos = 0; lastFrame = 0; worstFrame = 0; spikes = 0; }
+        if (sceneTick == 0) { TvRenderer.INSTANCE.times(); TvRenderer.INSTANCE.far().instances(); frames = 0; frameNanos = 0; lastFrame = 0; worstFrame = 0; spikes = 0; }
         sceneTick++;
         if (cur.name.startsWith("14")) {
             // fly fast over new land for 15 s, jump 1100 up and back, then watch whether everything arrives
@@ -750,6 +750,7 @@ public final class AutoTestClient {
             final Scene s = SCENES.get(scene);
             final double fps = frames == 0 ? 0 : frames / (frameNanos / 1e9);
             LOG.info("[TV auto] scene {}: {} fps over {} frames, worst {} ms, {} frames over 50 ms", s.name, String.format("%.1f", fps), frames, worstFrame / 1_000_000, spikes);
+            LOG.info("[TV auto] times {}: {}, {} far instances a frame", s.name, TvRenderer.INSTANCE.times(), TvRenderer.INSTANCE.far().instances() / Math.max(1, frames));
             {
                 final Runtime rt = Runtime.getRuntime();
                 final var srv = mc.getSingleplayerServer();
@@ -871,7 +872,8 @@ public final class AutoTestClient {
             else
                 LOG.warn("[TV auto] no deep cavern found for 11_deep");
         }
-        SCENES.add(new Scene("14_flyjump", "time set 6000", new int[] {coast[0] - 1200, coast[1] - 6000}, -90f, 30f, 3, false));
+        SCENES.add(new Scene("14_flyjump", "time set 6000", System.getenv("TV_AT") != null
+            ? java.util.Arrays.stream(System.getenv("TV_AT").split(",")).mapToInt(Integer::parseInt).toArray() : new int[] {coast[0] - 1200, coast[1] - 6000}, -90f, 30f, 3, false));
         SCENES.add(new Scene("16_tpwalk", "time set 6000", new int[] {coast[0] + 2500, coast[1] - 9000}, -90f, 25f, 3, false));
         SCENES.add(new Scene("18_nether", "time set 6000", new int[] {coast[0] + 4000, coast[1] + 4000}, -90f, 20f, 3, false));
         SCENES.add(new Scene("19_create", "time set 6000", coast, -90f, 20f, 3, false));
@@ -903,6 +905,9 @@ public final class AutoTestClient {
             SCENES.add(new Scene("21_locate", "locate structure terravasta:abandoned_city", new int[] {cx - r - 300, cz}, -90f, 16f, 280, false));
             SCENES.add(new Scene("22_city_overview", "time set 5000", new int[] {cx - r - 300, cz}, -90f, 16f, 280, false));
             SCENES.add(new Scene("23_city_low", "time set 6000", new int[] {cx - r / 2, cz + 5}, -90f, 6f, 45, false));
+            SCENES.add(new Scene("23_downtown", "time set 6000", new int[] {cx - 1800, cz}, -90f, 14f, 330, false));
+            SCENES.add(new Scene("23_from_above", "time set 6000", new int[] {cx - 200, cz + 300}, -90f, 60f, 420, false));
+            SCENES.add(new Scene("23_whole_city", "time set 6000", new int[] {cx - r / 2, cz}, -90f, 35f, 4000, false));
             // the city from 4 km off: its towers and grey ground drawn by the far terrain
             SCENES.add(new Scene("27_city_far", "time set 6000", new int[] {cx - r - 4000, cz}, -90f, 6f, 260, false));
             // the farmstead nearest the city: yard, barn, silo and fields
@@ -1561,6 +1566,7 @@ public final class AutoTestClient {
             LOG.info("[TV auto] server thread {} (tick {}):{}", name, mc.getSingleplayerServer().getTickCount(), stack);
             LOG.info("[TV auto] sender {}: {} {}", name, gate, fields(sender,
                 "unacknowledgedBatches", "maxUnacknowledgedBatches", "desiredChunksPerTick", "batchQuota"));
+            LOG.info("[TV auto] steps {}: {}", name, steps(sl));
             LOG.info("[TV auto] chunks {}: {} checked, ok {}, server missing {}, server empty {}, client missing {}, client empty {} |{}",
                 name, chunks, bothOk, srvMissing, srvEmpty, cliMissing, cliEmpty, bad);
         });
@@ -1595,6 +1601,33 @@ public final class AutoTestClient {
                 + " tickets " + td.invoke(d, dev.soulvoid.terravasta.Mc.packChunk(cx, cz));
         } catch (final ReflectiveOperationException e) {
             return " holder ?" + e;
+        }
+    }
+
+    /** How far every chunk the server holds has come, and those whose next step was begun but is not done. */
+    private static String steps(final net.minecraft.server.level.ServerLevel sl) {
+        try {
+            final java.lang.reflect.Field mf = net.minecraft.server.level.ChunkMap.class.getDeclaredField("updatingChunkMap");
+            mf.setAccessible(true);
+            final Class<?> g = net.minecraft.server.level.GenerationChunkHolder.class;
+            final java.lang.reflect.Field started = g.getDeclaredField("startedWork"), refs = g.getDeclaredField("generationRefCount"), task = g.getDeclaredField("task");
+            started.setAccessible(true);
+            refs.setAccessible(true);
+            task.setAccessible(true);
+            final java.util.Map<String, Integer> count = new java.util.TreeMap<>();
+            final StringBuilder open = new StringBuilder();
+            for (final Object o : ((it.unimi.dsi.fastutil.longs.Long2ObjectMap<?>) mf.get(sl.getChunkSource().chunkMap)).values()) {
+                final net.minecraft.server.level.ChunkHolder h = (net.minecraft.server.level.ChunkHolder) o;
+                final Object st = ((java.util.concurrent.atomic.AtomicReference<?>) started.get(h)).get(), have = h.getLatestStatus();
+                final Object t = ((java.util.concurrent.atomic.AtomicReference<?>) task.get(h)).get();
+                final int rc = ((java.util.concurrent.atomic.AtomicInteger) refs.get(h)).get();
+                count.merge((h.getTicketLevel() > 45 ? "dropped " : "") + have + "<" + st + (t != null ? " task" : "") + (rc > 0 ? " used" : ""), 1, Integer::sum);
+                if (st != have && open.length() < 1500)
+                    open.append(' ').append(h.getPos()).append(have).append('<').append(st).append(" L").append(h.getTicketLevel());
+            }
+            return count + " | begun:" + open;
+        } catch (final ReflectiveOperationException e) {
+            return "? " + e;
         }
     }
 

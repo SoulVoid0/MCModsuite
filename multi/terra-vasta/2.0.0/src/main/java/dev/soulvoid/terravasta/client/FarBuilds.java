@@ -80,7 +80,7 @@ public final class FarBuilds {
      * render distance are skipped; the shader also hides blocks in chunks vanilla draws.
      */
     public void draw(final Program p, final ResourceLocation level, final double camX, final double camY, final double camZ,
-                     final int renderDistanceChunks, final int maxDistance) {
+                     final int renderDistanceChunks, final int maxDistance, final org.joml.FrustumIntersection view) {
         sync(level);
         drawnLast = 0;
         if (regions.isEmpty())
@@ -96,7 +96,8 @@ public final class FarBuilds {
             final double dx = Math.max(0, Math.max(x0 - camX, camX - (x0 + size)));
             final double dz = Math.max(0, Math.max(z0 - camZ, camZ - (z0 + size)));
             final double d = Math.sqrt(dx * dx + dz * dz);
-            if (d > maxDistance)
+            if (d > maxDistance || !view.testAab((float) (x0 - camX), (float) (minY - camY), (float) (z0 - camZ),
+                (float) (x0 + size - camX), 40_000f, (float) (z0 + size - camZ)))
                 continue;
             final int lvl = d < 1024 ? 0 : d < 3072 ? 1 : d < 8192 ? 2 : 3;
             Mesh m = r.meshes[lvl];

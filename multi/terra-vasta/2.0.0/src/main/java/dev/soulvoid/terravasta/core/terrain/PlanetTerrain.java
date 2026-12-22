@@ -34,6 +34,10 @@ final class PlanetTerrain {
         final float[] shadow = new float[3];
         final Civ.RoadHit road = new Civ.RoadHit();
         final int[] which = new int[1];
+        /** Only for {@link #terrainHeight}. */
+        final Column col = new Column();
+        final Noise.Sample noise = new Noise.Sample();
+        final TerrainModel.Scratch sc = new TerrainModel.Scratch();
         /** Far-terrain samples: their spacing in blocks (0: the world itself). See {@link TerrainModel#beginFar}. */
         int cell;
     }
@@ -82,6 +86,7 @@ final class PlanetTerrain {
      */
     void farBuildings(final int minX, final int minZ, final int maxX, final int maxZ, final float minHeight, final TerrainModel.BuildingSink sink) {
         final Continents cs = planet.continents;
+        final java.util.ArrayList<float[]> found = new java.util.ArrayList<>();
         for (int i = 0; i < cs.count; i++) {
             final float qx = clamp(cs.cx[i], minX, maxX), qz = clamp(cs.cz[i], minZ, maxZ);
             if (Math.hypot(qx - cs.cx[i], qz - cs.cz[i]) > cs.bound[i] + 4096f)
@@ -91,9 +96,15 @@ final class PlanetTerrain {
                 final float e = c.reach;
                 if (c.x + e < minX || c.x - e > maxX || c.z + e < minZ || c.z - e > maxZ)
                     continue;
-                if (!boxes(c, minX, minZ, maxX, maxZ, minHeight, sink))
-                    return;
+                cityBoxes(c, minX, minZ, maxX, maxZ, minHeight, found);
             }
+            // a big city has more buildings than can be drawn: those that look tallest from the middle come first
+            final double mx = (minX + (double) maxX) / 2, mz = (minZ + (double) maxZ) / 2;
+            found.sort(java.util.Comparator.comparingDouble(b -> -b[3] / (100.0 + Math.hypot(b[0] - mx, b[1] - mz))));
+            for (final float[] b : found)
+                if (!sink.building((int) b[0], (int) b[1], b[2], b[3], (int) b[4], (int) b[5], (int) b[6]))
+                    return;
+            found.clear();
             if (minHeight > 24f) // nothing in the country is that tall
                 continue;
             final int k = civ.net.cell;
@@ -114,12 +125,67 @@ final class PlanetTerrain {
         }
     }
 
-    /** Hands the buildings of a city or town in an area to {@code sink}; false once that has enough. */
+    /** Street blocks per side of the parts a city's boxes are made in. */
+    private static final int PART = 16;
+
+    /** Adds the buildings of a city in an area to {@code out}, those of {@code minHeight}. */
+    private static void cityBoxes(final Civ.City c, final int minX, final int minZ, final int maxX, final int maxZ, final float minHeight,
+                                  final java.util.List<float[]> out) {
+        float u0 = Float.MAX_VALUE, u1 = -Float.MAX_VALUE, v0 = Float.MAX_VALUE, v1 = -Float.MAX_VALUE;
+        for (int k = 0; k < 4; k++) {
+            final double x = clamp((k & 1) == 0 ? minX : maxX, c.x - 2f * c.reach, c.x + 2f * c.reach), z = clamp((k & 2) == 0 ? minZ : maxZ, c.z - 2f * c.reach, c.z + 2f * c.reach);
+            u0 = Math.min(u0, c.u(x, z));
+            u1 = Math.max(u1, c.u(x, z));
+            v0 = Math.min(v0, c.v(x, z));
+            v1 = Math.max(v1, c.v(x, z));
+        }
+        final int pu = PART * c.pu, pv = PART * c.pv;
+        final int a0 = Math.max(Math.floorDiv(-c.bn, PART), (int) Math.floor(u0 / pu)), a1 = Math.min(Math.floorDiv(c.bn, PART), (int) Math.floor(u1 / pu));
+        final int b0 = Math.max(Math.floorDiv(-c.bnv, PART), (int) Math.floor(v0 / pv)), b1 = Math.min(Math.floorDiv(c.bnv, PART), (int) Math.floor(v1 / pv));
+        if (a1 < a0 || b1 < b0)
+            return;
+        if (c.parts.size() > 6_000)
+            c.parts.clear();
+        final int wide = a1 - a0 + 1;
+        final float[][] parts = new float[wide * (b1 - b0 + 1)][];
+        java.util.stream.IntStream.range(0, parts.length).parallel().forEach(i -> {
+            final int pa = a0 + i % wide, pb = b0 + i / wide;
+            final long key = Civ.key(pa, pb);
+            float[] b = c.parts.get(key);
+            if (b == null)
+                c.parts.put(key, b = cityPart(c, pa * PART, pb * PART));
+            parts[i] = b;
+        });
+        for (final float[] b : parts)
+            for (int k = 0; k < b.length; k += 7)
+                if (b[k + 3] >= minHeight && b[k] >= minX && b[k] < maxX && b[k + 1] >= minZ && b[k + 1] < maxZ)
+                    out.add(java.util.Arrays.copyOfRange(b, k, k + 7));
+    }
+
+    /** The boxes of {@link #PART} by {@link #PART} street blocks of a city. */
+    private static float[] cityPart(final Civ.City c, final int bu0, final int bv0) {
+        final CityPlan.Spot o = new CityPlan.Spot();
+        final java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+        final java.util.ArrayList<float[]> list = new java.util.ArrayList<>();
+        final int step = 4;
+        for (int bv = bv0; bv < bv0 + PART; bv++)
+            for (int bu = bu0; bu < bu0 + PART; bu++) {
+                final float at = c.block(bu, bv);
+                if (at != at)
+                    continue;
+                for (int v = bv * c.pv + 2; v < (bv + 1) * c.pv; v += step)
+                    for (int u = bu * c.pu + 2; u < (bu + 1) * c.pu; u += step)
+                        box(c, (int) Math.floor(c.x + (double) (u * c.cos - v * c.sin)), (int) Math.floor(c.z + (double) (u * c.sin + v * c.cos)), o, seen, list);
+            }
+        return pack(list);
+    }
+
+    /** Hands the buildings of a town in an area to {@code sink}; false once that has enough. */
     private static boolean boxes(final Civ.City c, final int minX, final int minZ, final int maxX, final int maxZ, final float minHeight,
                                  final TerrainModel.BuildingSink sink) {
         float[] b = c.boxes;
         if (b == null)
-            c.boxes = b = cityBoxes(c);
+            c.boxes = b = townBoxes(c);
         for (int k = 0; k < b.length; k += 7)
             if (b[k + 3] >= minHeight && b[k] >= minX && b[k] < maxX && b[k + 1] >= minZ && b[k + 1] < maxZ
                 && !sink.building((int) b[k], (int) b[k + 1], b[k + 2], b[k + 3], (int) b[k + 4], (int) b[k + 5], (int) b[k + 6]))
@@ -127,8 +193,8 @@ final class PlanetTerrain {
         return true;
     }
 
-    /** One box per standing building of a city: x, z, half width, height, wall colour, roof colour, shape. */
-    private static float[] cityBoxes(final Civ.City c) {
+    /** One box per standing building of a town: x, z, half width, height, wall colour, roof colour, shape. */
+    private static float[] townBoxes(final Civ.City c) {
         final CityPlan.Spot o = new CityPlan.Spot();
         final java.util.HashSet<Integer> seen = new java.util.HashSet<>();
         final java.util.ArrayList<float[]> list = new java.util.ArrayList<>();
@@ -136,16 +202,25 @@ final class PlanetTerrain {
         for (int v = -e; v <= e; v += 4)
             for (int u = -e; u <= e; u += 4) {
                 final int x = Math.round(c.x + u * c.cos - v * c.sin), z = Math.round(c.z + u * c.sin + v * c.cos);
-                CityPlan.spot(c, x, z, o);
-                if (o.kind != 4 || !seen.add(o.seed))
-                    continue;
-                final float cu = o.ou + o.fw * 0.5f, cv = o.ov + o.fd * 0.5f;
-                final float h = o.collapsed ? 3f + 0.1f * o.h : o.cut ? 0.8f * o.h : o.h;
-                final int wall = o.district == CityPlan.TOWERS ? mix(rgb(o.frame), rgb(o.glass)) : rgb(o.wall);
-                final int shape = o.district == CityPlan.HOUSES && !o.collapsed ? 0 : 1;
-                list.add(new float[] {c.x + cu * c.cos - cv * c.sin, c.z + cu * c.sin + cv * c.cos, (o.fw + o.fd) * 0.25f, h, wall,
-                    o.district == CityPlan.HOUSES ? rgb(o.roof) : darker(wall), shape});
+                box(c, x, z, o, seen, list);
             }
+        return pack(list);
+    }
+
+    /** Adds the box of the building at (x, z), if one stands there that is not in the list yet. */
+    private static void box(final Civ.City c, final int x, final int z, final CityPlan.Spot o, final java.util.Set<Integer> seen, final java.util.List<float[]> list) {
+        CityPlan.spot(c, x, z, o);
+        if (o.kind != 4 || !seen.add(o.seed))
+            return;
+        final float cu = o.ou + o.fw * 0.5f, cv = o.ov + o.fd * 0.5f;
+        final float h = o.collapsed ? 3f + 0.1f * o.h : o.cut ? 0.8f * o.h : o.h;
+        final int wall = o.district == CityPlan.TOWERS ? mix(rgb(o.frame), rgb(o.glass)) : rgb(o.wall);
+        final int shape = o.district == CityPlan.HOUSES && !o.collapsed ? 0 : 1;
+        list.add(new float[] {c.x + cu * c.cos - cv * c.sin, c.z + cu * c.sin + cv * c.cos, (o.fw + o.fd) * 0.25f, h, wall,
+            o.district == CityPlan.HOUSES ? rgb(o.roof) : darker(wall), shape});
+    }
+
+    private static float[] pack(final java.util.List<float[]> list) {
         final float[] out = new float[list.size() * 7];
         for (int i = 0; i < list.size(); i++)
             System.arraycopy(list.get(i), 0, out, i * 7, 7);
@@ -198,36 +273,43 @@ final class PlanetTerrain {
                 if (col.continentId < 0)
                     continue;
                 final Civ civ = civ(col.continentId);
+                // the column is this thread's to reuse: what is built below asks for others and may overwrite it
+                final int city = col.city, farmed = col.farm, tunnel = col.tunnel, roadClass = col.roadClass, sited = col.site;
+                final float height = col.height, lake = col.lakeLevel, road = col.road;
                 final boolean wet = col.riverKind != 0 || col.lakeLevel == col.lakeLevel || col.height < sea;
-                if (col.city != 0) {
+                final Civ.City big = civ.city(x, z);
+                // a city's own bridges, where a river has cut its valley through the streets
+                if (big != null && roadClass < 2 && CityPlan.bridge(big, x, z, height, lake == lake ? lake : sea, sink))
+                    continue;
+                if (city != 0 && !(big != null && roadClass >= 2)) { // main roads run through the cities
                     final Civ.City c = civ.settlement(x, z);
-                    if (c != null && !wet && Math.abs(col.height - c.ground) < 0.6f)
+                    if (c != null && !wet && Math.abs(height - c.ground) < 0.6f)
                         CityPlan.build(c, x, z, sp[0], sp[1], sink);
                     continue;
                 }
-                if (col.farm != 0) {
+                if (farmed != 0) {
                     final Civ.Farm f = civ.farm(x, z);
-                    if (f != null && !wet && Math.abs(col.height - f.ground) < 0.6f)
+                    if (f != null && !wet && Math.abs(height - f.ground) < 0.6f)
                         FarmPlan.build(f, x, z, sink);
                     continue;
                 }
                 final Civ.Tile t = civ.tile(x, z);
-                if (col.tunnel != 0) {
+                if (tunnel != 0) {
                     Civ.roads(t, x, z, rd);
-                    RoadPlan.tunnel(sub(s, 90), model, x, z, rd, col.tunnel - 1, sea, sink);
-                    if ((rd.cls < 0 || rd.cls == col.tunnel - 1) && rd.d[col.tunnel - 1] <= RoadNet.HALF[col.tunnel - 1])
+                    RoadPlan.tunnel(sub(s, 90), model, x, z, rd, tunnel - 1, sea, sink);
+                    if ((rd.cls < 0 || rd.cls == tunnel - 1) && rd.d[tunnel - 1] <= RoadNet.HALF[tunnel - 1])
                         continue;
                 }
-                if (col.road > 0f) {
-                    final float ground = col.height, water = col.lakeLevel == col.lakeLevel ? col.lakeLevel : Float.NaN;
+                if (road > 0f) {
+                    final float ground = height, water = lake == lake ? lake : Float.NaN;
                     Civ.roads(t, x, z, rd);
                     if (rd.cls >= 0)
-                        RoadPlan.build(sub(s, 90), model, civ, x, z, rd, ground, col.height < sea ? Math.max(sea, water == water ? water : sea) : water, sink);
+                        RoadPlan.build(sub(s, 90), model, civ, x, z, rd, ground, height < sea ? Math.max(sea, water == water ? water : sea) : water, sink);
                     continue;
                 }
-                if (col.site != 0) {
+                if (sited != 0) {
                     final Civ.Site b = Civ.site(t, x, z);
-                    if (b != null && !wet && Math.abs(col.height - b.ground) < 0.6f)
+                    if (b != null && !wet && Math.abs(height - b.ground) < 0.6f)
                         SitePlan.build(b, x, z, sink);
                     continue;
                 }
@@ -343,9 +425,9 @@ final class PlanetTerrain {
     }
 
     private float terrainHeight(final int x, final int z) {
-        final Column c = new Column();
-        terrain(x, z, c, new Noise.Sample(), new TerrainModel.Scratch());
-        return c.height;
+        final Tmp t = tmps.get(); // asked for millions of times while a continent is built: no new objects
+        terrain(x, z, t.col, t.noise, t.sc);
+        return t.col.height;
     }
 
     // ------------------------------------------------------------------ river networks, one per continent, built on first use

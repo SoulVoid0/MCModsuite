@@ -1,5 +1,6 @@
 package dev.soulvoid.terravasta.client;
 
+import org.joml.FrustumIntersection;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL20;
@@ -145,6 +146,7 @@ public final class FarTerrain {
             if (r.stamp() != cpu.stamp() || s.tex != tex || r.ring() >= rings)
                 continue;
             upload(r.ring(), s);
+            measure(r.ring(), s);
             originX[r.ring()] = s.ox;
             originZ[r.ring()] = s.oz;
             cell[r.ring()] = s.cell;
@@ -205,68 +207,187 @@ public final class FarTerrain {
         p.i("uShape", s.shape());
     }
 
+    private final float[] ringOrigins = new float[MAX_RINGS * 2], ringCells = new float[MAX_RINGS];
+
     /** Uniforms of common.glsl's ring sampling (rings relative to the camera). */
     public void ringUniforms(final Program p, final double camX, final double camZ, final int heightUnit) {
         final boolean ok = model != null && ready();
         p.i("uHeights", heightUnit).i("uRings", ok ? rings : 0).i("uTex", tex);
         for (int L = 0; L < MAX_RINGS; L++) {
             final int l = Math.min(L, Math.max(0, rings - 1));
-            p.f2("uRingOrigin[" + L + "]", (float) (originX[l] - camX), (float) (originZ[l] - camZ));
-            p.f("uRingCell[" + L + "]", cell[l] == 0 ? 1f : cell[l]);
+            ringOrigins[L * 2] = (float) (originX[l] - camX);
+            ringOrigins[L * 2 + 1] = (float) (originZ[l] - camZ);
+            ringCells[L] = cell[l] == 0 ? 1f : cell[l];
         }
+        p.fa2("uRingOrigin", ringOrigins).fa("uRingCell", ringCells);
     }
 
-    /** Instanced draw of every ring: pass 0 = ground, pass 1 = water surfaces. */
-    public void draw(final Program lod, final FarBiomes biomes, final double camX, final double camY, final double camZ, final int pass) {
+    /** Cells per side of the squares a ring is drawn in: those out of view, and the sides facing away, are left out. */
+    private static final int TILE = 16;
+    /** Per ring and tile: lowest and highest surface, and whether there is water (1) (rings from the CPU only). */
+    private final float[][] tileY = new float[MAX_RINGS][];
+    private int instances;
+
+    /** Cells, trees and buildings drawn since the last call (diagnostics). */
+    public int instances() {
+        final int n = instances;
+        instances = 0;
+        return n;
+    }
+
+    private void measure(final int L, final FarSample s) {
+        final int side = (n + TILE - 1) / TILE;
+        final float[] y = new float[side * side * 3];
+        for (int t = 0; t < side * side; t++) {
+            float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE, wet = 0f;
+            // one cell more on every side: a cell's sides reach down to its neighbours
+            for (int j = t / side * TILE; j < Math.min(tex, (t / side + 1) * TILE + 2); j++)
+                for (int i = t % side * TILE; i < Math.min(tex, (t % side + 1) * TILE + 2); i++) {
+                    final int k = (j * tex + i) * 4;
+                    final float h = s.h[k], w = s.h[k + 1] != 0f ? s.h[k + 1] : model.settings.seaLevel();
+                    lo = Math.min(lo, h);
+                    hi = Math.max(hi, h);
+                    if (h < w) {
+                        hi = Math.max(hi, w);
+                        wet = 1f;
+                    }
+                }
+            y[t * 3] = lo - 2f * s.cell - 2f;
+            y[t * 3 + 1] = hi + 2f;
+            y[t * 3 + 2] = wet;
+        }
+        tileY[L] = y;
+    }
+
+    /** The faces of the boxes in an area (relative to the camera) that can be seen from the camera, 3 bits each. */
+    private static int faces(final float x0, final float z0, final float x1, final float z1) {
+        int f = 0, n = 1; // the top always
+        if (x0 < 0f)
+            f |= 1 << 3 * n++;
+        if (x1 > 0f)
+            f |= 2 << 3 * n++;
+        if (z0 < 0f)
+            f |= 3 << 3 * n++;
+        if (z1 > 0f)
+            f |= 4 << 3 * n++;
+        return f;
+    }
+
+    private static int faceCount(final int faces) {
+        int n = 1;
+        while (n < 5 && (faces >> 3 * n) != 0)
+            n++;
+        return n;
+    }
+
+    /** Instanced draw of every ring: pass 0 = ground (near to far), pass 1 = water surfaces (far to near). */
+    public void draw(final Program lod, final FarBiomes biomes, final FrustumIntersection view, final double camX, final double camY,
+                     final double camZ, final int pass) {
         if (!ready())
             return; // planet rings still arriving from the CPU
-        lod.i("uPass", pass).i("uTexN", tex);
-        for (int L = rings - 1; L >= 0; L--) {
+        lod.i("uPass", pass).i("uTexN", tex).i("uN", n);
+        final int side = (n + TILE - 1) / TILE;
+        final boolean known = cpuMode();
+        for (int k = 0; k < rings; k++) {
+            final int L = pass == 0 ? k : rings - 1 - k;
             final int c = cell[L];
-            int hole = 0;
-            biomes.ringUniforms(lod, L, camX, camZ, 7, 8);
-            lod.i("uRing", L).i("uN", n).f("uCellF", c).i2("uOriginW", originX[L], originZ[L])
-                .f3("uOriginRel", (float) (originX[L] - camX), (float) -camY, (float) (originZ[L] - camZ));
+            final float ox = (float) (originX[L] + c - camX), oz = (float) (originZ[L] + c - camZ); // corner of cell 0
+            int hx0 = 1, hz0 = 1, hx1 = 0, hz1 = 0;
             if (L > 0) {
                 final int fx = originX[L - 1] + cell[L - 1], fz = originZ[L - 1] + cell[L - 1]; // finer ring cell-0 corner
                 final int minI = (fx - (originX[L] + c)) / c, minJ = (fz - (originZ[L] + c)) / c;
-                // clamp to the grid so the vertex shader's instance remap (which skips the hole) stays exact
-                final int hx0 = Math.max(0, Math.min(n, minI)), hz0 = Math.max(0, Math.min(n, minJ));
-                final int hx1 = Math.max(hx0, Math.min(n, minI + n / 2)), hz1 = Math.max(hz0, Math.min(n, minJ + n / 2));
-                lod.i4("uHole", hx0, hz0, hx1, hz1);
-                hole = (hx1 - hx0) * (hz1 - hz0);
-            } else {
-                lod.i4("uHole", 1, 1, 0, 0);
+                hx0 = Math.max(0, Math.min(n, minI));
+                hz0 = Math.max(0, Math.min(n, minJ));
+                hx1 = Math.max(hx0, Math.min(n, minI + n / 2));
+                hz1 = Math.max(hz0, Math.min(n, minJ + n / 2));
             }
-            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, pass == 0 ? 30 : 6, n * n - hole);
+            boolean set = false;
+            final float[] ys = known ? tileY[L] : null;
+            for (int tj = 0; tj < side; tj++) {
+                final int j0 = tj * TILE, j1 = Math.min(n, j0 + TILE);
+                int from = -1, faces = 0; // tiles next to each other in a row go in one draw
+                for (int ti = 0; ti <= side; ti++) {
+                    int f = -1;
+                    if (ti < side) {
+                        final int i0 = ti * TILE, i1 = Math.min(n, i0 + TILE), y = (tj * side + ti) * 3;
+                        final float x0 = ox + i0 * (float) c, x1 = ox + i1 * (float) c, z0 = oz + j0 * (float) c, z1 = oz + j1 * (float) c;
+                        final float lo = ys != null ? ys[y] : model.settings.floorY() - 2f * c, hi = ys != null ? ys[y + 1] : model.settings.ceilingY();
+                        if (!(i0 >= hx0 && i1 <= hx1 && j0 >= hz0 && j1 <= hz1) && (pass == 0 || ys == null || ys[y + 2] != 0f)
+                            && view.testAab(x0, (float) (lo - camY), z0, x1, (float) (hi - camY), z1))
+                            f = pass == 0 ? faces(x0, z0, x1, z1) : 0;
+                    }
+                    if (from >= 0 && f != faces) {
+                        if (!set) {
+                            set = true;
+                            biomes.ringUniforms(lod, L, camX, camZ, 7, 8);
+                            lod.i("uRing", L).f("uCellF", c).i2("uOriginW", originX[L], originZ[L]).i4("uHole", hx0, hz0, hx1, hz1)
+                                .f3("uOriginRel", (float) (originX[L] - camX), (float) -camY, (float) (originZ[L] - camZ));
+                        }
+                        final int w = Math.min(n, ti * TILE) - from * TILE, count = w * (j1 - j0);
+                        lod.i3("uTile", from * TILE, j0, w).i("uFaces", faces);
+                        GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, pass == 0 ? 6 * faceCount(faces) : 6, count);
+                        instances += count;
+                        from = -1;
+                    }
+                    if (from < 0 && f >= 0) {
+                        from = ti;
+                        faces = f;
+                    }
+                }
+            }
         }
     }
 
-    /** Far trees of the near rings (instances from FarBiomes). */
-    public void drawTrees(final Program tree, final FarBiomes biomes, final double camX, final double camY, final double camZ) {
+    /** Far trees and buildings of the near rings (instances from FarBiomes). */
+    public void drawTrees(final Program tree, final FarBiomes biomes, final FrustumIntersection view, final double camX, final double camY,
+                          final double camZ) {
         if (!ready())
             return;
         tree.f("uCamYNeg", (float) -camY);
-        for (int L = Math.min(rings, FarBiomes.TREE_RINGS) - 1; L >= 0; L--) {
-            final int count = biomes.treeCount[L];
-            if (count <= 0)
+        for (int L = 0; L < Math.min(rings, FarBiomes.TREE_RINGS); L++) {
+            if (biomes.treeCount[L] <= 0)
                 continue;
-            final int c = cell[L];
-            tree.i("uRing", L).f("uCellF", c).i("uBoxes", L == 0 ? 3 : 2)
-                .f2("uTreeOrigin", (float) (biomes.treeOX[L] - camX), (float) (biomes.treeOZ[L] - camZ))
-                .f4("uDrawRect", (float) (originX[L] + c - camX), (float) (originZ[L] + c - camZ),
-                    (float) (originX[L] + (long) c * (n + 1) - camX), (float) (originZ[L] + (long) c * (n + 1) - camZ));
-            final int B = L == FarBiomes.TREE_RINGS - 1 ? Math.min(rings - 1, L + FarBiomes.CITY_RINGS) : L;
-            tree.f4("uBuildRect", (float) (originX[B] + cell[B] - camX), (float) (originZ[B] + cell[B] - camZ),
-                (float) (originX[B] + (long) cell[B] * (n + 1) - camX), (float) (originZ[B] + (long) cell[B] * (n + 1) - camZ));
+            final int c = cell[L], boxes = L == 0 ? 3 : 2;
+            final float ox = (float) (biomes.treeOX[L] - camX), oz = (float) (biomes.treeOZ[L] - camZ);
+            final float ax = (float) (originX[L] + c - camX), az = (float) (originZ[L] + c - camZ), size = (float) c * n;
+            // what the finer ring draws (nothing: 1, 1, 0, 0)
+            float fx0 = 1f, fz0 = 1f, fx1 = 0f, fz1 = 0f;
             if (L > 0) {
                 final int f = cell[L - 1];
-                tree.f4("uFinerRect", (float) (originX[L - 1] + f - camX), (float) (originZ[L - 1] + f - camZ),
-                    (float) (originX[L - 1] + (long) f * (n + 1) - camX), (float) (originZ[L - 1] + (long) f * (n + 1) - camZ));
-            } else {
-                tree.f4("uFinerRect", 1f, 1f, 0f, 0f);
+                fx0 = (float) (originX[L - 1] + f - camX);
+                fz0 = (float) (originZ[L - 1] + f - camZ);
+                fx1 = fx0 + (float) f * n;
+                fz1 = fz0 + (float) f * n;
             }
-            GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, (L == 0 ? 3 : 2) * 30, count);
+            tree.i("uRing", L).f("uCellF", c).i("uBoxes", boxes).f2("uTreeOrigin", ox, oz)
+                .f4("uDrawRect", ax, az, ax + size, az + size).f4("uFinerRect", fx0, fz0, fx1, fz1);
+            final int[] starts = biomes.tileStart[L];
+            final float[] b = biomes.tileBounds[L];
+            final int tiles = starts.length - 1;
+            int from = -1, faces = 0; // tiles that follow each other go in one draw
+            for (int t = 0; t <= tiles; t++) {
+                int f = -1;
+                if (t < tiles) {
+                    if (starts[t] == starts[t + 1])
+                        continue;
+                    final int o = t * 6;
+                    final float x0 = ox + b[o], z0 = oz + b[o + 2], x1 = ox + b[o + 3], z1 = oz + b[o + 5];
+                    if (!(x0 >= fx0 && z0 >= fz0 && x1 <= fx1 && z1 <= fz1)
+                        && view.testAab(x0, (float) (b[o + 1] - camY), z0, x1, (float) (b[o + 4] - camY), z1))
+                        f = faces(x0, z0, x1, z1);
+                }
+                if (from >= 0 && f != faces) {
+                    final int nf = faceCount(faces), count = starts[t] - starts[from];
+                    tree.i("uFirst", starts[from]).i("uFaces", faces).i("uFaceN", nf);
+                    GL31.glDrawArraysInstanced(GL11.GL_TRIANGLES, 0, boxes * nf * 6, count);
+                    instances += count;
+                    from = -1;
+                }
+                if (from < 0 && f >= 0) {
+                    from = t;
+                    faces = f;
+                }
+            }
         }
     }
 

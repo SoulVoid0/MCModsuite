@@ -39,14 +39,13 @@ import dev.soulvoid.terravasta.core.terrain.TerrainModel;
  */
 public final class FarBiomes {
 
-    public static final int MAX_BIOMES = 1024, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 128;
+    public static final int MAX_BIOMES = 1024, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 256;
     public static final int TREE_CAP = TREE_W * TREE_H / 2;
     private static final int[] CAP_PER_CELL = {3, 2, 1, 1};
-    private static final int STRUCTURE_CAP = 6144;
-    /** Smallest city or farm building drawn in each tree ring. */
-    private static final float[] FAR_MIN_HEIGHT = {0f, 5f, 16f, 25f};
-    /** Rings beyond the last tree ring whose cities are drawn as buildings along with it (16 km out at resolution 128). */
-    public static final int CITY_RINGS = 2;
+    /** Buildings per ring: enough for every house of a city over the whole of the last tree ring. */
+    private static final int STRUCTURE_CAP = 98304;
+    /** The trees and buildings of a ring are kept in TILES x TILES squares, so that only those in view are drawn. */
+    public static final int TILES = 16;
     public static final int UNKNOWN = 0xFFFF;
 
     /** Biome at a block, from the world's biome source. */
@@ -56,7 +55,8 @@ public final class FarBiomes {
 
     private record Request(int ring, int ox, int oz, int cell, int tex, int stamp) {}
 
-    private record Result(int ring, int ox, int oz, int cell, int tex, short[] ids, float[] trees, int count, int stamp) {}
+    private record Result(int ring, int ox, int oz, int cell, int tex, short[] ids, float[] trees, int count, int[] starts,
+                          float[] bounds, int stamp) {}
 
     private final Map<Holder<Biome>, Integer> ids = new ConcurrentHashMap<>();
     private final List<BiomeLook> looks = new ArrayList<>(); // guarded by itself
@@ -80,6 +80,9 @@ public final class FarBiomes {
     public final int[] biomeOX = new int[FarTerrain.MAX_RINGS], biomeOZ = new int[FarTerrain.MAX_RINGS];
     public final boolean[] biomeOk = new boolean[FarTerrain.MAX_RINGS];
     public final int[] treeOX = new int[TREE_RINGS], treeOZ = new int[TREE_RINGS], treeCount = new int[TREE_RINGS];
+    /** Per tree ring: the first instance of each tile (and the end of the last), and each tile's box (min x, y, z, max x, y, z). */
+    public final int[][] tileStart = new int[TREE_RINGS][];
+    public final float[][] tileBounds = new float[TREE_RINGS][];
     private final int[] wantOX = new int[FarTerrain.MAX_RINGS], wantOZ = new int[FarTerrain.MAX_RINGS], wantCell = new int[FarTerrain.MAX_RINGS];
 
     /** Whether biome data can exist at all (integrated server running this dimension). */
@@ -218,10 +221,13 @@ public final class FarBiomes {
                 }
             }
             try {
-                final Result r = compute(req);
+                final Request q = req;
+                final Result r = FarCpu.POOL.submit(() -> compute(q)).get();
                 if (r != null && r.stamp == stamp.get())
                     done.add(r);
-            } catch (final RuntimeException e) {
+            } catch (final InterruptedException e) {
+                return;
+            } catch (final java.util.concurrent.ExecutionException | RuntimeException e) {
                 TerraVasta.LOGGER.warn("[Terra Vasta] far biome sampling failed", e);
                 try {
                     Thread.sleep(2000);
@@ -275,9 +281,9 @@ public final class FarBiomes {
         final boolean reuse = prev != null && prev.cell == cell && prev.tex == tex && prev.stamp == q.stamp
             && (q.ox - prev.ox) % cell == 0 && (q.oz - prev.oz) % cell == 0;
         final int di = reuse ? (q.ox - prev.ox) / cell : 0, dj = reuse ? (q.oz - prev.oz) / cell : 0;
-        for (int j = 0; j < tex; j++) {
+        java.util.stream.IntStream.range(0, tex).parallel().forEach(j -> {
             if (stop || q.stamp != stamp.get())
-                return null;
+                return;
             for (int i = 0; i < tex; i++) {
                 if (reuse) {
                     final int pi = i + di, pj = j + dj;
@@ -300,15 +306,17 @@ public final class FarBiomes {
                     m.endFar();
                 }
             }
-        }
+        });
+        if (stop || q.stamp != stamp.get())
+            return null;
         last[q.ring] = new Grid(q.ox, q.oz, cell, tex, q.stamp, out, h, bare);
         float[] trees = null;
         int count = 0;
         if (q.ring < TREE_RINGS) {
             final int cap = CAP_PER_CELL[q.ring];
             final boolean wantTrees = dev.soulvoid.terravasta.Config.LOD_TREES.get();
-            trees = new float[Math.min(TREE_CAP, (wantTrees ? (tex - 2) * (tex - 2) * cap : 0) + STRUCTURE_CAP) * 8];
-            final int maxTrees = trees.length / 8;
+            trees = scratch;
+            final int maxTrees = Math.min(TREE_CAP, (wantTrees ? (tex - 2) * (tex - 2) * cap : 0) + STRUCTURE_CAP);
             final FarStructures.Scanner sc = scanner;
             if (dev.soulvoid.terravasta.Config.LOD_STRUCTURES.get()) {
                 final float[] tr = trees;
@@ -332,9 +340,9 @@ public final class FarBiomes {
                     return true;
                 };
                 final int x0 = q.ox + cell, z0 = q.oz + cell, x1 = q.ox + (tex - 1) * cell, z1 = q.oz + (tex - 1) * cell;
-                // the mod's own cities and farms first (nearer rings show smaller buildings), then vanilla's structures
-                final int more = q.ring == TREE_RINGS - 1 ? (x1 - x0) / 2 * ((1 << CITY_RINGS) - 1) + 1024 : 0;
-                m.farBuildings(x0 - more, z0 - more, x1 + more, z1 + more, FAR_MIN_HEIGHT[q.ring], sink::building);
+                // the mod's own cities and farms first, every building as far out as the trees go (FarSample raises the
+                // ground of a city beyond that), then vanilla's structures
+                m.farBuildings(x0, z0, x1, z1, 0f, sink::building);
                 if (sc != null)
                     sc.scan(x0, z0, x1, z1, sink);
                 count = n[0];
@@ -390,7 +398,56 @@ public final class FarBiomes {
                     }
                 }
         }
-        return new Result(q.ring, q.ox, q.oz, cell, tex, out, trees, count, q.stamp);
+        if (trees == null)
+            return new Result(q.ring, q.ox, q.oz, cell, tex, out, null, 0, null, null, q.stamp);
+        final int[] starts = new int[TILES * TILES + 1];
+        final float[] bounds = new float[TILES * TILES * 6];
+        return new Result(q.ring, q.ox, q.oz, cell, tex, out, tiles(trees, count, tex, cell, starts, bounds), count, starts, bounds, q.stamp);
+    }
+
+    /** Worker only: the instances of the ring being computed, before they are sorted into tiles. */
+    private final float[] scratch = new float[TREE_CAP * 8];
+
+    /** The instances sorted by tile; fills in where each tile starts and the box around everything in it. */
+    private float[] tiles(final float[] in, final int count, final int tex, final int cell, final int[] starts, final float[] bounds) {
+        final float side = (tex - 2) * (float) cell / TILES;
+        final int[] tile = new int[count];
+        for (int k = 0; k < count; k++) {
+            final int tx = Math.max(0, Math.min(TILES - 1, (int) ((in[k * 8] - cell) / side)));
+            final int tz = Math.max(0, Math.min(TILES - 1, (int) ((in[k * 8 + 2] - cell) / side)));
+            tile[k] = tz * TILES + tx;
+            starts[tile[k] + 1]++;
+        }
+        for (int t = 0; t < TILES * TILES; t++) {
+            starts[t + 1] += starts[t];
+            for (int a = 0; a < 3; a++) {
+                bounds[t * 6 + a] = Float.MAX_VALUE;
+                bounds[t * 6 + 3 + a] = -Float.MAX_VALUE;
+            }
+        }
+        final int[] at = starts.clone();
+        final float[] out = new float[count * 8];
+        for (int k = 0; k < count; k++) {
+            final int o = k * 8, b = tile[k] * 6;
+            System.arraycopy(in, o, out, at[tile[k]]++ * 8, 8);
+            // no smaller than what tree.vsh makes of it
+            final float wide, high;
+            if (in[o + 5] < -0.5f) {
+                wide = in[o + 3] + 3f;
+                high = in[o + 6] * 1.9f + in[o + 3] + 4f;
+            } else {
+                final BiomeLook look = look((int) in[o + 4]);
+                wide = cell * 0.65f + 2f;
+                high = look == null || look.trees.isEmpty() ? 64f : look.trees.get((int) in[o + 5]).height() * 2.1f + 3f;
+            }
+            bounds[b] = Math.min(bounds[b], in[o] - wide);
+            bounds[b + 1] = Math.min(bounds[b + 1], in[o + 1] - 4f);
+            bounds[b + 2] = Math.min(bounds[b + 2], in[o + 2] - wide);
+            bounds[b + 3] = Math.max(bounds[b + 3], in[o] + wide);
+            bounds[b + 4] = Math.max(bounds[b + 4], in[o + 1] + high);
+            bounds[b + 5] = Math.max(bounds[b + 5], in[o + 2] + wide);
+        }
+        return out;
     }
 
     private static int hash(final int x, final int z, final int c) {
@@ -478,6 +535,8 @@ public final class FarBiomes {
             treeOX[r.ring] = r.ox;
             treeOZ[r.ring] = r.oz;
             treeCount[r.ring] = r.count;
+            tileStart[r.ring] = r.starts;
+            tileBounds[r.ring] = r.bounds;
         }
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, 0);
     }

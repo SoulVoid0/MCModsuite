@@ -8,8 +8,8 @@ import dev.soulvoid.terravasta.core.noise.Noise;
 
 /**
  * The blocks of the abandoned roads and fences, as a pure function of the position. Highways are 18 blocks of cracked
- * asphalt with a double yellow line, lane marks and what is left of the guard rails; country roads are 7 wide; lanes are
- * dirt tracks. All of them are broken up: moss and grass grow over some stretches, others have crumbled to gravel and
+ * asphalt with a double yellow line, lane marks and what is left of the guard rails; country roads are 7 wide, lanes
+ * 3. All of them are the same grey. All of them are broken up: moss and grass grow over some stretches, others have crumbled to gravel and
  * cobble, there are potholes and ragged edges. Over water and deep hollows they run on bridges with piers, some of
  * whose deck has fallen in.
  */
@@ -40,9 +40,9 @@ final class RoadPlan {
         final float green = fbm(sub(s, 1), x, 0f, z, 0f, 46, 3, 0.5f) + 0.16f * edge + 0.22f * (r - 0.5f);
         final float worn = fbm(sub(s, 2), x, 0f, z, 0f, 27, 3, 0.5f) + 0.12f * edge + 0.18f * (r2 - 0.5f);
         if (cls == RoadNet.LANE) {
-            // two wheel ruts, grass between them and over whole stretches
+            // narrow, cracked, grown over in whole stretches
             final int m = green > 0.27f ? (r < 0.55f ? Mat.GRASS : r < 0.8f ? Mat.MOSS : Mat.COARSE_DIRT)
-                : worn > 0.2f ? (r < 0.6f ? Mat.GRAVEL : Mat.COARSE_DIRT) : r < 0.72f ? Mat.DIRT_PATH : r < 0.9f ? Mat.COARSE_DIRT : Mat.GRAVEL;
+                : worn > 0.26f && r2 < 0.18f ? Mat.GRAVEL : Mat.GRAY_CONCRETE;
             sink.set(x, y, z, m);
             if (m == Mat.GRASS && r2 < 0.35f)
                 sink.set(x, y + 1, z, Mat.SHORT_GRASS);
@@ -65,22 +65,21 @@ final class RoadPlan {
                 sink.set(x, y, z, Mat.AIR);
                 return;
             }
-            sink.set(x, y, z, r < 0.55f ? Mat.GRAVEL : r < 0.75f ? Mat.COBBLE : r < 0.87f ? Mat.MOSSY_COBBLE : Mat.ANDESITE);
+            // loose stones here and there; the road keeps its colour
+            sink.set(x, y, z, r2 >= 0.18f ? Mat.GRAY_CONCRETE : r < 0.6f ? Mat.GRAVEL : r < 0.85f ? Mat.COBBLE : Mat.MOSSY_COBBLE);
             return;
         }
         int m;
         final float a = Math.abs(across);
         if (cls == RoadNet.HIGHWAY) {
-            if (a > 7.5f)
-                m = r < 0.5f ? Mat.GRAVEL : Mat.ANDESITE; // the shoulder
-            else if (a < 1f)
+            if (a < 1f)
                 m = Mat.YELLOW_CONCRETE;
             else if (a > 4f && a < 5f && mod(along, 14f) < 6f)
                 m = Mat.WHITE_CONCRETE;
             else
-                m = r < 0.12f ? Mat.CYAN_TERRACOTTA : Mat.GRAY_CONCRETE;
+                m = Mat.GRAY_CONCRETE;
         } else
-            m = a < 0.5f && mod(along, 10f) < 4f ? Mat.WHITE_CONCRETE : r < 0.15f ? Mat.CYAN_TERRACOTTA : r < 0.22f ? Mat.ANDESITE : Mat.GRAY_CONCRETE;
+            m = a < 0.5f && mod(along, 10f) < 4f ? Mat.WHITE_CONCRETE : Mat.GRAY_CONCRETE;
         // paint wears off
         if ((m == Mat.YELLOW_CONCRETE || m == Mat.WHITE_CONCRETE) && (r2 < 0.22f || green > 0.2f))
             m = Mat.GRAY_CONCRETE;
@@ -110,7 +109,7 @@ final class RoadPlan {
             sink.set(x, y + up, z, Mat.AIR);
         surface(s, x, y, z, c, v, along, false, sink);
         // guard rails along the highways, open where another road comes in
-        if (c == RoadNet.HIGHWAY && rail(s, civ, x, z, null))
+        if (c == RoadNet.HIGHWAY && model.column(x, z).city == 0 && rail(s, civ, x, z, null))
             sink.set(x, y + 1, z, Mat.fence(Mat.ANDESITE_WALL, rail(s, civ, x, z - 1, null), rail(s, civ, x + 1, z, null), rail(s, civ, x, z + 1, null),
                 rail(s, civ, x - 1, z, null)));
     }
@@ -178,7 +177,7 @@ final class RoadPlan {
         final int floor = (int) Math.floor(ground) - 3;
         if (c == RoadNet.LANE) {
             if (!hole)
-                sink.set(x, y, z, h01(s, x, 6, z) < 0.1f ? Mat.OAK : Mat.SPRUCE);
+                sink.set(x, y, z, Mat.GRAY_CONCRETE);
             if (Math.abs(v) > half - 0.8f && mod(along, 8f) < 1f)
                 for (int py = y + 1; py > floor && py > y - 40; py--)
                     sink.set(x, py, z, py == y + 1 ? Mat.SPRUCE_FENCE : Mat.SPRUCE_LOG);

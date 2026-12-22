@@ -1,4 +1,5 @@
 #version 330 core
+#include depth.glsl
 // Far trees (FarBiomes): one instance per tree or clump, drawn as up to three blocky boxes (trunk, crown, crown top).
 uniform sampler2DArray uTrees;   // 2 RGBA32F texels per tree: (x, y, z, scale), (biome, kind, height jitter, hash)
 uniform sampler2D uPalette;
@@ -6,14 +7,15 @@ uniform int uRing;
 uniform vec2 uTreeOrigin;        // world origin of the tree positions, relative to the camera
 uniform float uCamYNeg;          // -camera Y
 uniform vec4 uDrawRect;          // area this ring draws (relative to the camera): min x, min z, max x, max z
-uniform vec4 uBuildRect;         // the same for buildings: the last tree ring draws the cities of the rings beyond it too
 uniform vec4 uFinerRect;         // area a finer ring draws (min > max = none)
 uniform float uCellF;
 uniform int uBoxes;              // 3 = trunk + two crown boxes, 2 = crowns only
+uniform int uFirst;              // first tree of this draw
+uniform int uFaces;              // the faces to draw, 3 bits each: 0 = top, 1 = +x, 2 = -x, 3 = +z, 4 = -z
+uniform int uFaceN;              // how many faces
 uniform sampler2D uMask;
 uniform vec2 uMaskRel;
-uniform mat4 uProj;
-uniform mat4 uView;
+uniform mat4 uProjView;
 out vec3 vColor;
 out vec3 vNormal;
 out vec3 vRel;
@@ -42,19 +44,19 @@ void cullV() {
 void main() {
     vAlpha = 1.0;
     vWater = 0.0;
-    vec4 a = tex(gl_InstanceID * 2);
-    vec4 d = tex(gl_InstanceID * 2 + 1);
+    int inst = uFirst + gl_InstanceID;
+    vec4 a = tex(inst * 2);
     vec2 pos = uTreeOrigin + a.xz;
-    vec4 area = d.y < -0.5 ? uBuildRect : uDrawRect;
-    if (pos.x < area.x || pos.y < area.y || pos.x >= area.z || pos.y >= area.w
+    if (pos.x < uDrawRect.x || pos.y < uDrawRect.y || pos.x >= uDrawRect.z || pos.y >= uDrawRect.w
         || (pos.x >= uFinerRect.x && pos.y >= uFinerRect.y && pos.x < uFinerRect.z && pos.y < uFinerRect.w)
         || vanillaAt(pos)) {
         cullV();
         return;
     }
-    int vid = gl_VertexID;
-    int box = vid / 30 + (3 - uBoxes);
-    int f = (vid % 30) / 6, k = vid % 6;
+    vec4 d = tex(inst * 2 + 1);
+    int vid = gl_VertexID, per = uFaceN * 6;
+    int box = vid / per + (3 - uBoxes);
+    int f = (uFaces >> ((vid % per) / 6 * 3)) & 7, k = vid % 6;
     float y0, y1, w;
     vec3 col;
     float base = a.y;
@@ -124,7 +126,7 @@ void main() {
     vRel = rel;
     vNormal = n;
     vColor = col;
-    vec4 clip = uProj * uView * vec4(rel, 1.0);
+    vec4 clip = uProjView * vec4(rel, 1.0);
     vW = clip.w;
-    gl_Position = clip;
+    gl_Position = tv_boundDepth(clip, (uProjView * vec4(pos.x, uCamYNeg + 0.5 * (y0 + y1), pos.y, 1.0)).w);
 }

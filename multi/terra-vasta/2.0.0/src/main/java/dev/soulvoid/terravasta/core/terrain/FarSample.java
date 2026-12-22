@@ -1,5 +1,7 @@
 package dev.soulvoid.terravasta.core.terrain;
 
+import dev.soulvoid.terravasta.core.noise.Noise;
+
 /**
  * One far-terrain ring texture computed on the CPU from the terrain model, for planet worlds (shape 3) whose plates,
  * river networks and cities have no GLSL mirror. Writes the same texels ringgen.fsh writes: per cell the height, the
@@ -49,16 +51,21 @@ public final class FarSample {
                 final Column col = m.farColumn(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell);
                 final boolean lake = col.lakeLevel > col.height; // NaN: no lake or river water
                 h[t] = col.height;
-                // beyond the rings that draw building boxes (cells of 512+ blocks), a city rises as a grey skyline:
+                // beyond the rings that draw trees and buildings (cells of 128+ blocks), a city rises as a grey skyline:
                 // towers downtown, apartment blocks round them, low houses at the edge; a cell that is only partly city rises
                 // and greys by its share, a little more than life size so no city gets lost between the samples
                 float town = 1f;
-                if (cell >= 512) {
+                sky[0] = 0f;
+                if (cell >= 128) {
                     town = Math.min(1f, 2.3f * (float) Math.pow(m.farCity(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell, col.continentId, sky), 0.8));
+                    if (col.elevation < 0f) // a bay, or a river's mouth
+                        town = 0f;
                     col.city = town > 0f ? 1 : 0;
-                    h[t] += town * sky[0];
+                    // near by the blocks are not all as tall as each other: most are lower than the mean, a few far taller
+                    final float r = (Noise.hash((ox / cell + i) * 0x27d4eb2d ^ (oz / cell + j) * 0x165667b1) & 255) / 255f;
+                    h[t] += town * sky[0] * (cell > 512 ? 1f : 0.5f + 1.8f * r * r);
                 }
-                else if (cell >= 128) { // towns are no bigger than such a cell: their share of it, like the cities' above
+                if (cell >= 128 && town == 0f && col.elevation >= 0f) { // towns are no bigger than such a cell: their share of it
                     final float share = m.farTown(ox + i * cell + cell / 2, oz + j * cell + cell / 2, cell, col.continentId);
                     if (share > 0f) {
                         town = Math.min(1f, 2.3f * (float) Math.pow(share, 0.8));
@@ -71,6 +78,13 @@ public final class FarSample {
                 // colour over the biome's by that much
                 h[t + 3] = col.city != 0 ? town : col.farm != 0 ? 1f : 0f;
                 color(col, lake, rgb);
+                if (cell >= 128 && col.city != 0 && !lake && sky[0] > 0f) {
+                    // the colour its buildings give it from afar: brown roofs in the suburbs, glass and concrete downtown
+                    final float k = clamp01((sky[0] - 18f) / 30f);
+                    rgb[0] = lerp(rgb[0], lerp(0.36f, 0.27f, k), 0.6f);
+                    rgb[1] = lerp(rgb[1], lerp(0.27f, 0.33f, k), 0.6f);
+                    rgb[2] = lerp(rgb[2], lerp(0.23f, 0.40f, k), 0.6f);
+                }
                 if (col.city != 0 && cell <= 16)
                     switch (m.cityGround(ox + i * cell + cell / 2, oz + j * cell + cell / 2, col.continentId)) {
                         case 1 -> set(rgb, 0.25f, 0.26f, 0.27f); // streets
@@ -84,9 +98,9 @@ public final class FarSample {
                     if (road > 0.02f) { // asphalt
                         h[t + 3] = road;
                         set(rgb, 0.27f, 0.27f, 0.28f);
-                    } else if (road < -0.02f) { // a dirt lane
+                    } else if (road < -0.02f) { // a lane
                         h[t + 3] = -road;
-                        set(rgb, 0.50f, 0.42f, 0.28f);
+                        set(rgb, 0.27f, 0.27f, 0.28f);
                     }
                 }
                 c[t] = (byte) Math.round(clamp01(rgb[0]) * 255f);

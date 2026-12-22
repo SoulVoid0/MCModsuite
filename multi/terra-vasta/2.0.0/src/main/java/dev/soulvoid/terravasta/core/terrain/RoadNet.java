@@ -119,7 +119,8 @@ final class RoadNet {
 
     private final int s, sea;
     private final RiverNet net;
-    private final Heights heights;
+    /** The land as nature made it, and as the cities have levelled it (that needs their layouts, so only for roads being built). */
+    private final Heights raw, heights;
     /** Cost of a place where one of the terrain model's own (small) lakes may lie. */
     private final Obstacle lakes;
     private final Civ.City[] cities;
@@ -135,11 +136,12 @@ final class RoadNet {
     private final ConcurrentHashMap<Integer, Road> roads = new ConcurrentHashMap<>();
     private final Object[] locks = new Object[64];
 
-    RoadNet(final int seed, final int sea, final RiverNet net, final Civ.City[] cities, final Heights heights, final Obstacle lakes) {
+    RoadNet(final int seed, final int sea, final RiverNet net, final Civ.City[] cities, final Heights raw, final Heights heights, final Obstacle lakes) {
         this.s = sub(seed, 41);
         this.sea = sea;
         this.net = net;
         this.cities = cities;
+        this.raw = raw;
         this.heights = heights;
         this.lakes = lakes;
         nx = net.nx;
@@ -175,12 +177,10 @@ final class RoadNet {
             for (int k = 0; k < 12 && (k < 4 || hi - lo > 130f || hi < sea + 3f); k++) {
                 final double x = (gx + 0.2 + 0.6 * TerrainModel.rnd(s, gx, gz, 2 * k + 1)) * net.cell;
                 final double z = (gz + 0.2 + 0.6 * TerrainModel.rnd(s, gx, gz, 2 * k + 2)) * net.cell;
-                boolean inCity = false;
-                for (final Civ.City c : cities)
-                    inCity |= Math.abs(x - c.x) < 4_000f && Math.abs(z - c.z) < 4_000f && c.t(x, z) < 1.7f;
-                if (inCity)
-                    continue;
-                final float g = heights.at((int) x, (int) z);
+                float g = raw.at((int) x, (int) z);
+                for (final Civ.City c : cities) // main roads run right through the cities, on their level ground
+                    if (Math.hypot(x - c.x, z - c.z) < c.reach && c.outline(x, z) < 1f && c.unfit(g) < 1f)
+                        g = c.ground;
                 lo = Math.min(lo, g);
                 hi = Math.max(hi, g);
                 if (g < sea + 3f)
@@ -585,12 +585,7 @@ final class RoadNet {
         final List<double[]> a = new ArrayList<>(), b = new ArrayList<>();
         final float ga = leave(i, d, j, a), gb = leave(j, d + 4, i, b);
         final double[] p = a.get(a.size() - 1), q = b.get(b.size() - 1);
-        final Obstacle ob = (x, z) -> {
-            for (final Civ.City c : cities)
-                if (Math.abs(x - c.x) < 4_000f && Math.abs(z - c.z) < 4_000f && c.t(x, z) < 1.4f)
-                    return 20_000f;
-            return 0f;
-        };
+        final Obstacle ob = (x, z) -> 0f;
         final Line line = new Line(px[i], pz[i], px[j], pz[j], STRAY);
         course(a, p[0], p[1], q[0], q[1], cls == HIGHWAY ? 1_100f : 640f, line, sub(s, id), ob, cls);
         for (int k = b.size() - 1; k >= 0; k--)

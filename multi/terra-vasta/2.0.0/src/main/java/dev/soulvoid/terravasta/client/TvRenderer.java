@@ -5,6 +5,7 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL32;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 
@@ -16,6 +17,7 @@ import dev.soulvoid.terravasta.Config;
 import dev.soulvoid.terravasta.TerraVasta;
 import dev.soulvoid.terravasta.client.gl.Gl;
 import dev.soulvoid.terravasta.client.gl.GlState;
+import dev.soulvoid.terravasta.client.gl.GpuTimer;
 import dev.soulvoid.terravasta.client.gl.Program;
 import dev.soulvoid.terravasta.client.gl.Targets;
 import dev.soulvoid.terravasta.core.terrain.TerrainModel;
@@ -40,6 +42,7 @@ public final class TvRenderer {
     private final FarBuilds farBuilds = new FarBuilds();
     private Program sky, lod, tree, builds, composite, clouds, cloudUp, post;
     private boolean broken;
+    private final GpuTimer landTime = new GpuTimer(), cloudTime = new GpuTimer(), postTime = new GpuTimer();
 
     // per frame
     private boolean effects, lodDrawn, cloudsDrawn, frameOk;
@@ -93,14 +96,19 @@ public final class TvRenderer {
         GlState.scissorOff();
         GlState.colorMaskAll();
         try {
+            final GpuTimer timer = stage == AFTER_SKY ? landTime : stage == AFTER_WEATHER ? cloudTime : postTime;
+            timer.begin();
             if (stage == AFTER_SKY)
                 afterSky(e);
             else if (stage == AFTER_WEATHER)
                 afterWeather(e);
             else if (stage == AFTER_LEVEL)
                 afterLevel(e);
+            timer.end();
         } catch (final RuntimeException ex) {
             broken = true;
+            GL11.glDisable(GL32.GL_DEPTH_CLAMP);
+            GL11.glDisable(GL30.GL_CLIP_DISTANCE0);
             TerraVasta.LOGGER.error("[Terra Vasta] renderer disabled after an error", ex);
             Gl.restore();
             GlState.restoreMain(ClientMc.mainTarget());
@@ -197,7 +205,11 @@ public final class TvRenderer {
             lod.i("uColors", 5);
             far.ringUniforms(lod, camX, camZ, 4);
             commonUniforms(lod);
-            lod.m4("uProj", lodProj).m4("uView", view).f("uSea", model.settings.seaLevel());
+            final Matrix4f projView = new Matrix4f(lodProj).mul(view);
+            final org.joml.FrustumIntersection inView = new org.joml.FrustumIntersection(projView);
+            GL11.glEnable(GL32.GL_DEPTH_CLAMP); // depth.glsl
+            GL11.glEnable(GL30.GL_CLIP_DISTANCE0);
+            lod.m4("uProjView", projView).f("uSea", model.settings.seaLevel());
             lod.f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
             Gl.bindEmptyVao();
             mask.update(mc, level, camX, camZ);
@@ -208,7 +220,7 @@ public final class TvRenderer {
             Gl.bindArray(7, biomes.biomeTex);
             Gl.bind2D(8, biomes.paletteTex);
             lod.i("uTreeRings", biomes.active() && Config.get(Config.LOD_TREES, true) ? FarBiomes.TREE_RINGS : 0);
-            far.draw(lod, biomes, camX, camY, camZ, 0);
+            far.draw(lod, biomes, inView, camX, camY, camZ, 0);
             if (biomes.active() && (Config.get(Config.LOD_TREES, true) || Config.get(Config.LOD_STRUCTURES, true))) {
                 tree.use();
                 commonUniforms(tree);
@@ -216,8 +228,8 @@ public final class TvRenderer {
                 Gl.bindArray(9, biomes.treeTex);
                 tree.i("uTrees", 9).i("uPalette", 8).i("uMask", 6)
                     .f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
-                tree.m4("uProj", lodProj).m4("uView", view).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
-                far.drawTrees(tree, biomes, camX, camY, camZ);
+                tree.m4("uProjView", projView).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
+                far.drawTrees(tree, biomes, inView, camX, camY, camZ);
                 lod.use();
             }
             // what players have built, finer than the terrain around it
@@ -226,15 +238,17 @@ public final class TvRenderer {
                 commonUniforms(builds);
                 far.ringUniforms(builds, camX, camZ, 4);
                 builds.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
-                builds.m4("uProj", lodProj).m4("uView", view).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
+                builds.m4("uProjView", projView).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
                 farBuilds.draw(builds, level.dimension().location(), camX, camY, camZ,
-                    Minecraft.getInstance().options.getEffectiveRenderDistance(), distance);
+                    Minecraft.getInstance().options.getEffectiveRenderDistance(), distance, inView);
                 lod.use();
             }
             // water surfaces over the sea floor
             GlState.blend(true);
             GlState.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            far.draw(lod, biomes, camX, camY, camZ, 1);
+            far.draw(lod, biomes, inView, camX, camY, camZ, 1);
+            GL11.glDisable(GL32.GL_DEPTH_CLAMP);
+            GL11.glDisable(GL30.GL_CLIP_DISTANCE0);
             GlState.blend(false);
             GlState.cull(true);
             // put it under the vanilla terrain
@@ -395,6 +409,11 @@ public final class TvRenderer {
         GlState.depthMask(true);
         GlState.depthFunc(GL11.GL_LEQUAL);
         GlState.restoreMain(main);
+    }
+
+    /** Time per frame of the mod's passes since the last call (diagnostics, see {@link GpuTimer}). */
+    public String times() {
+        return "sky and far land " + landTime.take() + ", clouds " + cloudTime.take() + ", post " + postTime.take();
     }
 
     public FarTerrain far() {
