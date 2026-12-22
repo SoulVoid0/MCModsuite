@@ -1,14 +1,18 @@
 package dev.soulvoid.terravasta.mixin;
 
 import java.util.Optional;
+import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
@@ -28,6 +32,8 @@ public abstract class ChunkMapMixin {
     ServerLevel level;
     @Shadow @Final
     private Long2ByteMap chunkTypeCache;
+    @Shadow @Final
+    private Queue<Runnable> unloadQueue;
 
     @Shadow
     protected abstract CompletableFuture<Optional<CompoundTag>> readChunk(ChunkPos pos);
@@ -77,5 +83,22 @@ public abstract class ChunkMapMixin {
             if (((dev.soulvoid.terravasta.delta.DeltaSection) s).terravasta$changed() != null)
                 return; // holds blocks a finished neighbour put there: keep it
         cir.setReturnValue(false);
+    }
+
+    @Unique private int terravasta$unloads;
+
+    @Inject(method = "processUnloads", require = 0, at = @At(value = "INVOKE", target = "Ljava/util/Queue;size()I"))
+    private void terravasta$countUnloads(final BooleanSupplier hasMoreTime, final CallbackInfo ci) {
+        terravasta$unloads = unloadQueue.size();
+    }
+
+    /**
+     * Each waiting unload is tried once per call. One whose chunk is still being generated puts itself back in the
+     * queue, and as there is always "more time" while a world closes, vanilla then tried it for ever, without the server
+     * thread ever getting to the work that chunk was waiting for: "Saving world" never ended.
+     */
+    @Redirect(method = "processUnloads", require = 0, at = @At(value = "INVOKE", target = "Ljava/util/Queue;poll()Ljava/lang/Object;"))
+    private Object terravasta$unloadOnce(final Queue<Runnable> queue) {
+        return terravasta$unloads-- > 0 ? queue.poll() : null;
     }
 }

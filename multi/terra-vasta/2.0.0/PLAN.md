@@ -184,3 +184,32 @@ The terrain changes, so 2.2.0 needs a new world.
   woods; the far terrain now goes by the biome's own trees (`BiomeLook.trees`).
 - **Far terrain**: towns are drawn as ground, streets and boxes near by and by their share of a cell farther off; tunnels
   are not drawn on the mountain above them.
+
+## 2.3.0: cities of real size
+
+- **Size**: the diameter of a circle of the same area is drawn from 12 km (Paris) to 57 km (Moscow), small ones the most
+  common; a city shrinks where the sea, mountains or another city leave less room. Before, cities were 1 to 2.2 km across.
+- **Layout** (`Civ.City.layout`): one byte per street block, worked out when someone first comes near (10 to 650 ms). Land
+  more than 80 blocks above or below the city's ground, the sea and river valleys are left as they are.
+- **Rivers** run through cities; every 14th or 18th street and the boulevards cross them on bridges (`CityPlan.bridge`).
+- **Main roads** run right through cities; no building stands in their way (`Civ.roadOver`).
+- **Districts**: downtown 2 to 5 km across, lesser centres with towers, apartment houses round them, houses beyond.
+- **Far terrain**: every house and tower is drawn as a box as far as the far trees are (rings 0 to 3, 4 km). Past that a
+  city is raised ground: brown suburbs, blue-grey and taller downtown (`FarSample`, cells of 128 blocks and more). Cells of
+  1,024 blocks and more go by the outline until the layout is known.
+- **Drawing**: far land, trees and buildings are drawn in 16 x 16 tiles, near to far, only what is in view and only the
+  sides that face the camera; `depth.glsl` lets the card skip hidden pixels. Coarse clouds are baked every other frame.
+  `-Dterravasta.gputime=true` logs the drawing times.
+- **Far data**: biomes and city boxes are worked out in parallel on one low-priority pool (`FarCpu.POOL`).
+- **Chunks arriving**: vanilla answers a chunk batch before it is unpacked and singleplayer sends all chunks at once, which
+  froze the game 3 to 5 s after a teleport. The answer now follows the unpacking (`ChunkBatchAnswerMixin`), tall worlds
+  send a few chunks a tick (`PlayerChunkSenderMixin`) and light updates have a time budget (`ClientLightQueueMixin`).
+- **Closing**: vanilla could retry the unload of a chunk still being generated for ever ("Saving world" never ended);
+  each is now tried once per pass (`ChunkMapMixin.terravasta$unloadOnce`).
+- **Open before release** (not merged into `main`, no jar yet):
+  1. Land may load slower than in 2.2.0 after fast flight. Chunks ready of 529 at @1220 of scene 14: 2.2.0 505 and 418;
+     2.3.0 284 at the same spot (`TV_AT=1807347,-3476317`), 0 to 351 at its own. Runs vary a lot: do several of each. Suspects:
+     the pacing in `PlayerChunkSenderMixin`, the work of the far terrain.
+  2. The closing fix has only been seen not to break closing; the hang itself has not been provoked again since.
+  3. Full test suite on the final code (last passed before the chunk mixins and the closing fix), then a last run in game.
+- **Roads**: every road is grey concrete (avenues were black, lanes dirt, highways had cyan and andesite patches).

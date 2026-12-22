@@ -29,7 +29,7 @@ tasks.named('test') {
     useJUnitPlatform()
     testLogging { events 'failed'; showStandardStreams = true }
     maxHeapSize = '4g'
-    maxParallelForks = 2 // the test classes do not depend on each other
+    maxParallelForks = Integer.getInteger('tv.forks', 2) // the test classes do not depend on each other
     systemProperties System.getProperties().findAll { it.key.toString().startsWith('tv.') }
     outputs.upToDateWhen { false }
 }
@@ -48,6 +48,7 @@ neoForge {
             gameDirectory = file('run-autotest')
             sourceSet = sourceSets.gametest
             systemProperty 'terravasta.autotest', 'true'
+            systemProperty 'terravasta.gputime', 'true'
             jvmArgument '-Xmx6G'
             if (System.getenv('TV_JFR')) jvmArgument "-XX:StartFlightRecording=filename=${System.getenv('TV_JFR')},settings=profile"
         }

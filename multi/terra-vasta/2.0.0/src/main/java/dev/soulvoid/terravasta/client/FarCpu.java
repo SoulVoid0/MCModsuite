@@ -25,21 +25,17 @@ final class FarCpu {
     private final Result[] last = new Result[FarTerrain.MAX_RINGS]; // coordinator only
     private final ConcurrentLinkedQueue<Result> done = new ConcurrentLinkedQueue<>();
     private final AtomicInteger stamp = new AtomicInteger();
-    private final ForkJoinPool pool;
+    /** Low-priority threads for everything the far terrain computes, so that it never takes time from the game itself. */
+    static final ForkJoinPool POOL = new ForkJoinPool(Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors() / 2)), p -> {
+        final ForkJoinWorkerThread t = ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(p);
+        t.setName("Terra Vasta far terrain " + t.getPoolIndex());
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        return t;
+    }, null, false);
     private volatile TerrainModel model;
     private volatile boolean stop;
     private Thread coordinator;
-
-    FarCpu() {
-        final int threads = Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors() / 2));
-        pool = new ForkJoinPool(threads, p -> {
-            final ForkJoinWorkerThread t = ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(p);
-            t.setName("Terra Vasta far terrain " + t.getPoolIndex());
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY + 1);
-            return t;
-        }, null, false);
-    }
 
     int stamp() {
         return stamp.get();
@@ -77,7 +73,6 @@ final class FarCpu {
         synchronized (pending) {
             pending.notifyAll();
         }
-        pool.shutdownNow();
     }
 
     private void run() {
@@ -107,7 +102,7 @@ final class FarCpu {
                 final FarSample prev = lr != null && lr.stamp == q.stamp && lr.s.tex == q.tex ? lr.s : null;
                 final int rows = 8, parts = (q.tex + rows - 1) / rows;
                 final Request req = q;
-                pool.submit(() -> IntStream.range(0, parts).parallel().forEach(p -> {
+                POOL.submit(() -> IntStream.range(0, parts).parallel().forEach(p -> {
                     if (!stop && req.stamp == stamp.get())
                         s.fill(m, prev, p * rows, Math.min(req.tex, (p + 1) * rows));
                 })).get();

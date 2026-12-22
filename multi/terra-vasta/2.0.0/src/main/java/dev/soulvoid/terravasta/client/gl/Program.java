@@ -73,7 +73,12 @@ public final class Program {
     }
 
     public int loc(final String uniform) {
-        return locations.computeIfAbsent(uniform, u -> GL20.glGetUniformLocation(id, u));
+        final Integer known = locations.get(uniform);
+        if (known != null)
+            return known;
+        final int at = GL20.glGetUniformLocation(id, uniform);
+        locations.put(uniform, at);
+        return at;
     }
 
     public Program i(final String u, final int v) { GL20.glUniform1i(loc(u), v); return this; }
@@ -85,6 +90,10 @@ public final class Program {
     public Program f2(final String u, final float a, final float b) { GL20.glUniform2f(loc(u), a, b); return this; }
     public Program f3(final String u, final float a, final float b, final float c) { GL20.glUniform3f(loc(u), a, b, c); return this; }
     public Program f4(final String u, final float a, final float b, final float c, final float d) { GL20.glUniform4f(loc(u), a, b, c, d); return this; }
+
+    /** An array of floats, or (2) of pairs of floats. */
+    public Program fa(final String u, final float[] v) { GL20.glUniform1fv(loc(u), v); return this; }
+    public Program fa2(final String u, final float[] v) { GL20.glUniform2fv(loc(u), v); return this; }
 
     public Program m4(final String u, final Matrix4f m) {
         try (MemoryStack st = MemoryStack.stackPush()) {

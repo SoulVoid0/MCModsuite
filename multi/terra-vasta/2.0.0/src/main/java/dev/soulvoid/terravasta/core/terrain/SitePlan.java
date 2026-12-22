@@ -533,7 +533,7 @@ final class SitePlan {
         final int a = p.a, b = p.b, aa = Math.abs(a);
         // the forecourt: cracked asphalt with weeds in it
         final float n = fbm(sub(p.s.seed, 4), p.x, 0f, p.z, 0f, 14, 2, 0.5f), r = p.r(1);
-        p.set(0, n > 0.3f ? (r < 0.5f ? Mat.GRASS : Mat.MOSS) : n > 0.18f ? (r < 0.5f ? Mat.GRAVEL : Mat.COARSE_DIRT) : r < 0.06f ? Mat.ANDESITE : Mat.GRAY_CONCRETE);
+        p.set(0, n > 0.3f ? (r < 0.5f ? Mat.GRASS : Mat.MOSS) : n > 0.18f ? (r < 0.5f ? Mat.GRAVEL : Mat.COARSE_DIRT) : Mat.GRAY_CONCRETE);
         if (n > 0.3f && p.r(2) < 0.4f)
             p.set(1, Mat.SHORT_GRASS);
         // the shop at the back

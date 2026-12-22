@@ -50,7 +50,8 @@ void main() {
     }
 
     // god rays: march towards the sun on screen and count sky samples
-    if (uRays > 0.0 && uSunScreen.z > 0.5 && uUnderFluid < 0.5) {
+    float facing = pow(max(dot(viewDir, uSunDir), 0.0), 3.0);
+    if (uRays * facing > 0.004 && uSunScreen.z > 0.5 && uUnderFluid < 0.5) { // weaker than that nobody can see them
         vec2 delta = (uSunScreen.xy - vUv) / 40.0;
         vec2 uv = vUv;
         float illum = 0.0, decay = 1.0;
@@ -60,7 +61,6 @@ void main() {
             if (isSky(uv)) illum += decay;
             decay *= 0.965;
         }
-        float facing = pow(max(dot(viewDir, uSunDir), 0.0), 3.0);
         col += uSunColor * illum / 40.0 * uRays * facing;
     }
 

@@ -86,6 +86,137 @@ class CityTest {
         assertEquals(city.ground, in.height, 0.6f, "city ground is level (ruins stand only there)");
     }
 
+    /** Cities are as big as real ones (12 to 57 km across), stand on level dry ground, and rivers and roads run through them. */
+    @Test
+    void realSizes() throws Exception {
+        final TerrainModel m = TerrainModel.get(CountryTest.SEED, CountryTest.VAST);
+        final PlanetTerrain pt = m.planetTerrain();
+        final Civ civ = pt.civ(pt.planet.continents.nearest(CountryTest.X, CountryTest.Z));
+        int full = 0;
+        Civ.City big = civ.cities[0];
+        for (final Civ.City c : civ.cities) {
+            final long t0 = System.nanoTime();
+            final int n = c.size();
+            final double built = 2 * Math.sqrt((double) n * c.pu * c.pv / Math.PI);
+            int water = 0;
+            for (int bv = -c.bnv; bv <= c.bnv; bv++)
+                for (int bu = -c.bn; bu <= c.bn; bu++)
+                    if (c.water(bu, bv))
+                        water++;
+            System.out.printf("%-9s %5.1f km across drawn, %5.1f built, reach %5.1f, %7d street blocks, %6d under rivers, ground %d, %d ms%n", Civ.City.SHAPES[c.shape],
+                c.across / 1000, built / 1000, c.reach / 1000, n, water, c.ground, (System.nanoTime() - t0) / 1_000_000);
+            assertTrue(c.reach < Civ.City.MAX_REACH, "reach");
+            assertTrue(built > 0.6 * c.across, "most of the city is built at " + c.x + " " + c.z);
+            if (c.across >= Civ.City.MIN_ACROSS)
+                full++;
+            if (c.across > big.across)
+                big = c;
+        }
+        assertTrue(full >= civ.cities.length * 0.8, "cities of real size: " + full + " of " + civ.cities.length);
+        assertTrue(big.across > 35_000f, "a really big one");
+
+        // the columns of its streets and houses are level and dry
+        final java.util.Random rnd = new java.util.Random(5);
+        for (final Civ.City c : new Civ.City[] {big, civ.cities[0], civ.cities[civ.cities.length - 1]}) {
+            int in = 0, good = 0, road = 0;
+            final CityPlan.Spot o = new CityPlan.Spot();
+            for (int k = 0; k < 60_000; k++) {
+                final int x = c.x + (int) ((rnd.nextFloat() - 0.5f) * 2f * c.reach), z = c.z + (int) ((rnd.nextFloat() - 0.5f) * 2f * c.reach);
+                CityPlan.spot(c, x, z, o);
+                if (o.kind != 4)
+                    continue;
+                in++;
+                final Column col = m.column(x, z);
+                if (col.city != 0 && Math.abs(col.height - c.ground) < 0.6f && col.lakeLevel != col.lakeLevel && col.riverKind == 0)
+                    good++;
+                if (col.roadClass >= 2)
+                    road++;
+            }
+            System.out.printf("city at %d %d: %d building columns, %d level and dry, %d with a main road through them%n", c.x, c.z, in, good, road);
+            assertTrue(good > in * 0.995, "buildings on level dry ground");
+            assertEquals(0, road, "roads through buildings");
+        }
+
+        // the far terrain asks for the whole view at once
+        // the networks of the other continents in view are built the first time too, cities or not
+        final long tc = System.nanoTime();
+        m.farBuildings(big.x - 16_000, big.z - 16_000, big.x + 16_000, big.z + 16_000, 1_000f, (x, z, hw, h, wall, roof, shape) -> true);
+        final Continents cs = pt.planet.continents;
+        int view = 0;
+        for (int i = 0; i < cs.count; i++)
+            if (Math.hypot(big.x - cs.cx[i], big.z - cs.cz[i]) < cs.bound[i] + 20_000)
+                view++;
+        System.out.printf("%d continents in view, and the tall boxes: %d ms%n", view, (System.nanoTime() - tc) / 1_000_000);
+        big.parts.clear();
+        final long tr = System.nanoTime();
+        final int nr = civ.roads.near(big.x, big.z, 18_000).size();
+        System.out.printf("%d main roads of the biggest city: %d ms%n", nr, (System.nanoTime() - tr) / 1_000_000);
+        for (int pass = 0; pass < 2; pass++) {
+            final long t0 = System.nanoTime();
+            final int[] n = new int[2];
+            // the whole of the last ring with trees, houses and all
+            m.farBuildings(big.x - 4_096, big.z - 4_096, big.x + 4_096, big.z + 4_096, 0f, (x, z, hw, h, wall, roof, shape) -> ++n[0] < 98_304);
+            m.farBuildings(big.x - 1_000, big.z - 1_000, big.x + 1_000, big.z + 1_000, 0f, (x, z, hw, h, wall, roof, shape) -> ++n[1] < 16_384);
+            if (pass == 1)
+                assertTrue(System.nanoTime() - t0 < 5_000_000_000L, "far boxes are kept");
+            System.out.printf("far boxes: %d within 4 km, %d within 1 km (%d ms)%n", n[0], n[1], (System.nanoTime() - t0) / 1_000_000);
+            assertTrue(n[0] > 500 && n[1] > 500, "boxes");
+            assertTrue(n[0] < 98_304, "room for every building as far as the trees go");
+        }
+        final long t1 = System.nanoTime();
+        final int[] deck = new int[1];
+        IntStream.range(0, 400).forEach(i -> m.ruins(((civ.cities[0].x >> 4) + i % 20) << 4, ((civ.cities[0].z >> 4) + i / 20) << 4, (x, y, z, code) -> deck[0]++));
+        System.out.printf("400 downtown chunks: %d ms%n", (System.nanoTime() - t1) / 1_000_000);
+
+        if (!Boolean.getBoolean("tv.maps"))
+            return;
+        new File("build/planet-maps").mkdirs();
+        // the whole of the biggest city, and 2.4 km of it where a river runs through
+        ImageIO.write(plan(m, big.x, big.z, (int) (2 * big.reach / 1600) + 1, 1600), "png", new File("build/planet-maps/city-whole.png"));
+        for (final Civ.City c : civ.cities) {
+            for (int bv = 0; bv < c.bnv; bv++)
+                if (c.water(3, bv) && c.block(3, bv - 1) == c.block(3, bv - 1)) {
+                    final float u = 3 * c.pu, v = bv * c.pv;
+                    ImageIO.write(plan(m, Math.round(c.x + u * c.cos - v * c.sin), Math.round(c.z + u * c.sin + v * c.cos), 2, 1600), "png", new File("build/planet-maps/city-river.png"));
+                    return;
+                }
+        }
+    }
+
+    /** What a square looks like from above, {@code step} blocks a pixel: the land, and what is built on it. */
+    static BufferedImage plan(final TerrainModel m, final int cx, final int cz, final int step, final int N) {
+        final BufferedImage img = new BufferedImage(N, N, BufferedImage.TYPE_INT_RGB);
+        IntStream.range(0, N / 16).parallel().forEach(tz -> {
+            final java.util.HashMap<Long, int[]> chunks = new java.util.HashMap<>(); // top blocks, chunk by chunk
+            for (int j = tz * 16; j < tz * 16 + 16; j++)
+                for (int i = 0; i < N; i++) {
+                    final int x = cx + (i - N / 2) * step, z = cz + (j - N / 2) * step;
+                    final Column c = m.column(x, z);
+                    int rgb = c.lakeLevel > c.height || c.height < 63 ? 0x2f6fb3 : c.roadClass >= 2 ? 0xff4040 : 0x6a9a3a;
+                    if (step <= 2 && !(c.lakeLevel > c.height)) {
+                        // the blocks themselves
+                        final int[] top = chunks.computeIfAbsent(((long) (x >> 4) << 32) ^ (z >> 4 & 0xffffffffL), k -> {
+                            final int[] a = new int[512];
+                            m.ruins(x & ~15, z & ~15, (bx, y, bz, code) -> {
+                                final int q = (bz & 15) * 16 + (bx & 15);
+                                if (y + 10_000 > a[q] && Mat.id(code) != Mat.AIR && Mat.id(code) != Mat.VINE) {
+                                    a[q] = y + 10_000;
+                                    a[q + 256] = Mat.id(code);
+                                }
+                            });
+                            return a;
+                        });
+                        final int q = (z & 15) * 16 + (x & 15);
+                        if (top[q] > 0)
+                            rgb = color(top[q + 256]);
+                    } else if (c.city != 0 && c.roadClass < 2)
+                        rgb = c.cityT < 0.29f ? 0x303038 : c.cityT < 0.55f ? 0x8a7060 : 0xb8a890;
+                    img.setRGB(i, j, rgb);
+                }
+        });
+        return img;
+    }
+
     @Test
     void citiesAndRoads() throws Exception {
         final long seed = Long.getLong("tv.seed", 42L);
@@ -109,7 +240,7 @@ class CityTest {
             cities += civ.cities.length;
             roads += stretches;
             for (final Civ.City city : civ.cities)
-                assertTrue(city.reach <= Civ.City.MAX_REACH && city.reach > city.r * 0.7f, "size of the city at " + city.x + " " + city.z);
+                assertTrue(city.reach <= Civ.City.MAX_REACH && city.reach > city.r * 0.7f && city.across >= 3_000f, "size of the city at " + city.x + " " + city.z);
         }
         System.out.printf("cities %d, roads %d, road length %.0f km%n", cities, roads, roadLen / 1000);
         assertTrue(cities >= 8, "cities");
@@ -120,7 +251,7 @@ class CityTest {
         final Civ civ = pt.civ(0);
         Civ.City big = civ.cities[0];
         for (final Civ.City c : civ.cities)
-            if (c.r > big.r)
+            if (c.across < big.across)
                 big = c;
         final int N = 2400, x0 = (int) big.x - N / 2, z0 = (int) big.z - N / 2;
         final int[] top = new int[N * N], mat = new int[N * N];
@@ -210,7 +341,7 @@ class CityTest {
         civ.around(1748639, -3506172, 24_000, u -> list.addAll(java.util.Arrays.asList(u.farms)));
         final Civ.Farm[] farms = list.toArray(new Civ.Farm[0]);
         System.out.printf("farms: %d within 24 km%n", farms.length);
-        assertTrue(farms.length >= 60, "farms round the city");
+        assertTrue(farms.length >= 30, "farms round the city"); // which takes up much of the land itself
         int level = 0, checked = 0;
         final int[] mats = new int[Mat.IDS.length];
         for (int k = 0; k < farms.length; k += Math.max(1, farms.length / 12)) {
@@ -228,7 +359,7 @@ class CityTest {
         final Civ.Farm f0 = farms[0];
         if (Boolean.getBoolean("tv.maps"))
             for (int fk = 0; fk < 3; fk++) {
-                final Civ.Farm f = farms[fk * 37];
+                final Civ.Farm f = farms[fk * 9];
                 final int W = f.w + 20, D = f.d + 20, X0 = f.x0 - 10, Z0 = f.z0 - 10;
                 final int[] top = new int[W * D], tid = new int[W * D];
                 java.util.Arrays.fill(top, Integer.MIN_VALUE);

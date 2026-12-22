@@ -25,6 +25,7 @@ public final class Clouds {
 
     private int tex = -1, fbo;
     private Program gen;
+    private int frame;
     public final int[] originX = new int[3], originZ = new int[3];
 
     /** Uniforms of weather.glsl. */
@@ -61,6 +62,9 @@ public final class Clouds {
         gen.use();
         weatherUniforms(gen, f, gameTime, pt, rain, thunder, showers);
         for (int L = 0; L < 3; L++) {
+            // the two coarse grids move so little in a frame that each is baked every other frame
+            if (L > 0 && frame > 1 && (frame + L & 1) != 0)
+                continue;
             final int c = CELL[L];
             originX[L] = Math.floorDiv((int) Math.floor(camX), c) * c - N / 2 * c;
             originZ[L] = Math.floorDiv((int) Math.floor(camZ), c) * c - N / 2 * c;
@@ -69,6 +73,7 @@ public final class Clouds {
             gen.i2("uOrigin", originX[L], originZ[L]).i("uCell", c);
             Gl.fullscreen();
         }
+        frame++;
     }
 
     /** Uniforms of clouds.fsh that come from the grids. */

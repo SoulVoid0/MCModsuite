@@ -1,4 +1,5 @@
 #version 330 core
+#include depth.glsl
 // Player builds in the far terrain (FarBuilds): one instance per cube, 6 faces of 2 triangles; faces another built
 // cube covers are dropped (face mask), and so is everything in chunks vanilla draws itself.
 layout(location = 0) in ivec3 aCell;   // cube position in cubes, relative to the region and the world bottom
@@ -7,8 +8,7 @@ uniform vec3 uOrigin;                  // region / world-bottom origin relative 
 uniform float uScale;                  // cube size in blocks
 uniform sampler2D uMask;
 uniform vec2 uMaskRel;
-uniform mat4 uProj;
-uniform mat4 uView;
+uniform mat4 uProjView;
 out vec3 vColor;
 out vec3 vNormal;
 out vec3 vRel;
@@ -50,7 +50,7 @@ void main() {
     vRel = rel;
     vNormal = n;
     vColor = col;
-    vec4 clip = uProj * uView * vec4(rel, 1.0);
+    vec4 clip = uProjView * vec4(rel, 1.0);
     vW = clip.w;
-    gl_Position = clip;
+    gl_Position = tv_boundDepth(clip, (uProjView * vec4(base + 0.5 * uScale, 1.0)).w);
 }

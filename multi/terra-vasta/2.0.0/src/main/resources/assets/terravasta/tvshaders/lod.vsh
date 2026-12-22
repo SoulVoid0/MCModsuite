@@ -1,4 +1,5 @@
 #version 330 core
+#include depth.glsl
 uniform sampler2DArray uHeights;
 uniform sampler2DArray uColors;
 uniform usampler2DArray uBiomes; // biome index per ring cell (FarBiomes), 65535 = unknown
@@ -12,15 +13,15 @@ uniform float uCellF;        // cell size (blocks)
 uniform vec3 uOriginRel;     // texel-0 min corner relative to camera; y = -camera Y
 uniform ivec2 uOriginW;      // texel-0 min corner in world blocks (for stable per-cell variation)
 uniform ivec4 uHole;         // cells covered by the finer ring: minI, minJ, maxI, maxJ (exclusive); minI > maxI = none
-uniform float uInner;        // unused (kept for old callers)
+uniform ivec3 uTile;         // the cells of this draw: first i, first j, cells per row
+uniform int uFaces;          // the faces to draw, 3 bits each: 0 = top, 1 = +x, 2 = -x, 3 = +z, 4 = -z
 uniform sampler2D uMask;     // 128x128 chunks, 1 = vanilla draws this chunk
 uniform float uVanillaFloor; // lowest Y vanilla draws (render distance below the camera); under it the far terrain fills in
 uniform vec2 uMaskRel;       // world min corner of mask texel 0, relative to camera
 uniform float uSea;
 uniform int uPass;           // 0 = ground (sea floor under water), 1 = water surface
 uniform int uTreeRings;      // rings that draw tree instances; further rings show forests as canopy colour
-uniform mat4 uProj;
-uniform mat4 uView;
+uniform mat4 uProjView;
 out vec3 vColor;
 out vec3 vNormal;
 out vec3 vRel;
@@ -77,24 +78,8 @@ float snowLine(float temperature) {
 }
 
 void main() {
-    // instances skip the hole (cells a finer ring draws): rows above it, the rows beside it, rows below it
-    int id = gl_InstanceID, i, j;
-    int hw = uHole.z - uHole.x, hh = uHole.w - uHole.y;
-    if (hw <= 0 || hh <= 0 || id < uHole.y * uN) {
-        i = id % uN; j = id / uN;
-    } else {
-        id -= uHole.y * uN;
-        int wrow = uN - hw;
-        if (id < hh * wrow) {
-            j = uHole.y + id / wrow;
-            int c = id % wrow;
-            i = c < uHole.x ? c : c + hw;
-        } else {
-            id -= hh * wrow;
-            j = uHole.w + id / uN; i = id % uN;
-        }
-    }
-    int f = gl_VertexID / 6, k = gl_VertexID % 6;
+    int i = uTile.x + gl_InstanceID % uTile.z, j = uTile.y + gl_InstanceID / uTile.z;
+    int f = (uFaces >> (gl_VertexID / 6 * 3)) & 7, k = gl_VertexID % 6;
     vec2 cc = uOriginRel.xz + (vec2(i, j) + 1.5) * uCellF;
     vAlpha = 1.0;
     vWater = 0.0;
@@ -208,7 +193,7 @@ void main() {
     vRel = rel;
     vNormal = n;
     vColor = col;
-    vec4 clip = uProj * uView * vec4(rel, 1.0);
+    vec4 clip = uProjView * vec4(rel, 1.0);
     vW = clip.w;
-    gl_Position = clip;
+    gl_Position = tv_boundDepth(clip, (uProjView * vec4(cc.x, uOriginRel.y + top, cc.y, 1.0)).w);
 }

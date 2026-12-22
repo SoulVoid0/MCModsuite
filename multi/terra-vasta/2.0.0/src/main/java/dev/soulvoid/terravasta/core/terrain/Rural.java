@@ -67,7 +67,7 @@ final class Rural {
             roads = new ArrayList<>();
         } else {
             for (final City c : civ.cities)
-                if (c.x > x0 - 14_000 && c.x < x1 + 14_000 && c.z > z0 - 14_000 && c.z < z1 + 14_000)
+                if (c.x > x0 - 14_000 - c.reach && c.x < x1 + 14_000 + c.reach && c.z > z0 - 14_000 - c.reach && c.z < z1 + 14_000 + c.reach)
                     near.add(c);
             roads = new ArrayList<>(civ.roads.near((x0 + x1) / 2, (z0 + z1) / 2, cell / 2f + 60f));
             if (gx >= 0 && gz >= 0 && gx < civ.net.nx && gz < civ.net.nz) {

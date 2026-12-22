@@ -56,6 +56,7 @@
 
 
     "PalettedContainerPackMixin",
+    "PlayerChunkSenderMixin",
 
 
 
@@ -76,6 +77,8 @@
     "client.LightTextureMixin",
     "client.MusicMixin",
 
+    "client.ChunkBatchAnswerMixin",
+    "client.MinecraftFrameMixin",
     "client.ClientLightQueueMixin",
 
 

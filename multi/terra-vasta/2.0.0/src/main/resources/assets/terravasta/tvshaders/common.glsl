@@ -24,8 +24,9 @@ float tv_vanillaNdcZ(float d) {
 }
 
 float tv_heightAt(vec2 rel) {
-    for (int L = 0; L < 20; L++) {
-        if (L >= uRings) break;
+    // the rings are centred on the camera and double in size: start at the first one that can reach this far
+    float far = max(abs(rel.x), abs(rel.y)) / (0.55 * float(uTex) * uRingCell[0]);
+    for (int L = far > 1.0 ? int(ceil(log2(far))) : 0; L < uRings; L++) {
         vec2 t = (rel - uRingOrigin[L]) / uRingCell[L];
         if (t.x > 1.0 && t.y > 1.0 && t.x < float(uTex) - 1.0 && t.y < float(uTex) - 1.0)
             return texture(uHeights, vec3(t / float(uTex), float(L))).r;

@@ -254,7 +254,8 @@ class CountryTest {
             all.addAll(Arrays.asList(u.towns));
         final AtomicInteger doors = new AtomicInteger(), shut = new AtomicInteger(), cut = new AtomicInteger();
         all.parallelStream().forEach(c -> {
-            final int e = (int) c.reach + 2, w = 2 * e + 1;
+            // a city is far too big to walk every street of: its middle, where every door must open on some street
+            final int e = c.town ? (int) c.reach + 2 : 1_400, w = 2 * e + 1;
             final byte[] kind = new byte[w * w];
             final CityPlan.Spot o = new CityPlan.Spot();
             final java.util.Map<Integer, int[]> front = new java.util.HashMap<>();
@@ -262,7 +263,7 @@ class CountryTest {
                 for (int x = -e; x <= e; x++) {
                     CityPlan.spot(c, c.x + x, c.z + z, o);
                     kind[(z + e) * w + x + e] = (byte) o.kind;
-                    if (o.kind == 4 && o.fa == o.fw / 2 && o.fb == (o.front == 2 ? 0 : o.fd - 1))
+                    if (o.kind == 4 && o.fa == o.fw / 2 && o.fb == (o.front == 2 ? 0 : o.fd - 1) && Math.max(Math.abs(x), Math.abs(z)) < e - 20)
                         front.put(o.seed, new int[] {x, z, o.front});
                 }
             final boolean[] seen = new boolean[w * w];
@@ -283,7 +284,9 @@ class CountryTest {
                     }
             }
             for (int i = 0; i < kind.length; i++)
-                if (kind[i] == 1 && !seen[i])
+                if (kind[i] == 1 && !seen[i] && !c.town)
+                    seen[i] = true;
+                else if (kind[i] == 1 && !seen[i])
                     cut.incrementAndGet();
             for (final int[] f : front.values()) {
                 // straight out of the door
@@ -410,11 +413,23 @@ class CountryTest {
         final Civ.City city = civ.city((int) near[0], (int) near[1]);
         assertNotNull(city, "the city by spawn");
         final int[] loot = new int[Mat.LOOT.length];
-        // the middle of the city
-        IntStream.range(-14, 15).parallel().forEach(cz -> {
-            for (int cx = -14; cx <= 14; cx++)
-                m.ruins(((city.x >> 4) + cx) << 4, ((city.z >> 4) + cz) << 4, (x, y, z, code) -> count(loot, code));
-        });
+        // a piece of each of the city's districts: towers in the middle, apartment houses, houses
+        final int[] at = {0, 0, 0};
+        for (int bu = 0; bu < city.bn; bu++) {
+            final float t = city.block(bu, 3);
+            if (t > 0.38f && t < 0.46f && at[1] == 0)
+                at[1] = bu * city.pu;
+            if (t > 0.63f && at[2] == 0)
+                at[2] = bu * city.pu;
+        }
+        assertTrue(at[1] > 0 && at[2] > at[1], "districts");
+        for (final int u : at) {
+            final int mx = (int) (city.x + u * city.cos) >> 4, mz = (int) (city.z + u * city.sin) >> 4;
+            IntStream.range(-10, 11).parallel().forEach(cz -> {
+                for (int cx = -10; cx <= 10; cx++)
+                    m.ruins((mx + cx) << 4, (mz + cz) << 4, (x, y, z, code) -> count(loot, code));
+            });
+        }
         // every kind of lone building
         final boolean[] done = new boolean[SitePlan.NAMES.length];
         for (final Rural u : country(civ, 24_000)) {
@@ -682,7 +697,7 @@ class CountryTest {
             float lo = Float.MAX_VALUE, hi = 0f;
             for (int k = 0; k < 72; k++) {
                 float edge = 0f;
-                for (float d = 0; d < c.reach; d += 8f) {
+                for (float d = 0; d < c.reach; d += 40f) {
                     final float b = CityPlan.covers(c, (int) (c.x + Math.cos(k * Math.PI / 36) * d), (int) (c.z + Math.sin(k * Math.PI / 36) * d));
                     if (b == b)
                         edge = d;

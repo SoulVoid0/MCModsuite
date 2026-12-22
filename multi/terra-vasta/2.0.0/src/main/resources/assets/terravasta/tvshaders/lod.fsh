@@ -1,4 +1,5 @@
 #version 330 core
+#extension GL_ARB_conservative_depth : enable
 #include common.glsl
 in vec3 vColor;
 in vec3 vNormal;
@@ -7,6 +8,9 @@ in float vW;
 in float vAlpha;
 in float vWater;
 out vec4 oColor;
+#ifdef GL_ARB_conservative_depth
+layout(depth_greater) out float gl_FragDepth; // see depth.glsl
+#endif
 uniform vec3 uAmbient;
 void main() {
     vec3 n = normalize(vNormal);

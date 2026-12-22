@@ -36,7 +36,13 @@ final class CityPlan {
         boolean collapsed, cut;
         /** Local axis pointing out of the street-facing side (0 -u, 1 +u, 2 -v, 3 +v). */
         int front;
+        // buildings already checked for a main road running over them, by the last bits of their seeds
+        private final int[] checked = new int[64];
+        private final byte[] over = new byte[64];
     }
+
+    /** Every so many streets one is an avenue that goes on over the rivers. */
+    private static final int BRIDGE_U = 14, BRIDGE_V = 18;
 
     /** The city's ground block (the surface is the top of this block; the terrain height is one above it). */
     static int floorY(final Civ.City c) {
@@ -57,7 +63,7 @@ final class CityPlan {
 
     /** Width of the street at the low side of the blocks with index b along an axis, and where their ground ends. */
     private static int width(final Civ.City c, final int b, final boolean first) {
-        return b == 0 ? c.boulevard : Math.floorMod(b + (first ? c.seed : c.seed >> 4), first ? 4 : 5) == 0 ? c.avenue : c.street;
+        return b == 0 ? c.boulevard : !c.town && Math.floorMod(b, first ? BRIDGE_U : BRIDGE_V) == 0 ? c.avenue : Math.floorMod(b + (first ? c.seed : c.seed >> 4), first ? 4 : 5) == 0 ? c.avenue : c.street;
     }
 
     private static int end(final Civ.City c, final int b, final int pitch) {
@@ -183,6 +189,18 @@ final class CityPlan {
         }
         o.ou = bu * PU + swa + 2 + fa0;
         o.ov = bv * PV + swb + 2 + fb0;
+        if (c.civ != null) {
+            // nothing stands in the way of the highways through the city
+            final int slot = seed & 63;
+            if (o.over[slot] == 0 || o.checked[slot] != seed) {
+                o.over[slot] = (byte) (c.civ.roadOver(c, o.ou, o.ov, o.ou + fa1 - fa0, o.ov + fb1 - fb0) ? 2 : 1);
+                o.checked[slot] = seed;
+            }
+            if (o.over[slot] == 2) {
+                o.kind = 3;
+                return;
+            }
+        }
         o.kind = 4;
         o.district = district;
         o.seed = seed;
@@ -259,6 +277,60 @@ final class CityPlan {
         }
     }
 
+    /**
+     * The city's bridges: where an avenue or boulevard meets a river or its valley it goes on level to the other side, on
+     * piers. Builds the part in column (x, z), whose ground lies at {@code ground}; false if there is none.
+     */
+    static boolean bridge(final Civ.City c, final int x, final int z, final float ground, final float water, final Mat.Sink sink) {
+        final int u = (int) Math.floor(c.u(x + 0.5, z + 0.5)), v = (int) Math.floor(c.v(x + 0.5, z + 0.5));
+        final int bu = Math.floorDiv(u, c.pu), bv = Math.floorDiv(v, c.pv);
+        if (Math.abs(bu) > c.bn || Math.abs(bv) > c.bnv || ground > c.ground + 0.6f || water + 2f > floorY(c) || !c.water(bu, bv))
+            return false;
+        final int a = lane(u, bu, c.pu, BRIDGE_U, c), b = lane(v, bv, c.pv, BRIDGE_V, c);
+        final boolean alongV = a >= 0 && lands(c, bu, bv, 0, 1), alongU = b >= 0 && lands(c, bu, bv, 1, 0);
+        if (!alongV && !alongU)
+            return false;
+        final int y = floorY(c), across = alongV ? a : b, along = alongV ? v : u, wide = (alongV ? bu : bv) == 0 || (alongV ? bu : bv) == -1 ? 2 * c.boulevard : c.avenue;
+        final boolean edge = !(alongV && alongU) && (across == 0 || across == wide - 1);
+        final boolean pier = Math.floorMod(along, 28) < 3 && Math.abs(Math.abs(across - wide / 2) - wide / 4) < 2;
+        if (ground > c.ground - 1.6f) { // the approach, on the bank
+            sink.set(x, y, z, Mat.GRAY_CONCRETE);
+            return true;
+        }
+        // parts of the deck have fallen in
+        if (fbm(sub(c.seed, 13), x, 0f, z, 0f, 15, 2, 0.5f) <= 0.4f) {
+            sink.set(x, y, z, Mat.GRAY_CONCRETE);
+            sink.set(x, y - 1, z, h01(c.seed, x, 40, z) < 0.2f ? Mat.MOSSY : Mat.STONE_BRICKS);
+            if (edge && h01(c.seed, x, 41, z) > 0.12f)
+                sink.set(x, y + 1, z, h01(c.seed, x, 42, z) < 0.25f ? Mat.CRACKED : Mat.STONE_BRICKS);
+        }
+        if (pier)
+            for (int py = y - 2; py > (int) Math.floor(ground) - 3 && py > y - 220; py--)
+                sink.set(x, py, z, h01(c.seed, x, py, z) < 0.25f ? Mat.CRACKED : Mat.STONE_BRICKS);
+        return true;
+    }
+
+    /** Position across the bridge street that lies at the low side of block b, or -1. */
+    private static int lane(final int u, final int b, final int pitch, final int every, final Civ.City c) {
+        if (b == 0 || b == -1)
+            return u >= -c.boulevard && u < c.boulevard ? u + c.boulevard : -1;
+        final int a = u - b * pitch;
+        return Math.floorMod(b, every) == 0 && a < c.avenue ? a : -1;
+    }
+
+    /** True if the city goes on both ways from water block (bu, bv) along (du, dv), not too far off. */
+    private static boolean lands(final Civ.City c, final int bu, final int bv, final int du, final int dv) {
+        for (int way = -1; way <= 1; way += 2) {
+            int k = 1;
+            while (k < 40 && c.water(bu + way * k * du, bv + way * k * dv))
+                k++;
+            final float end = c.block(bu + way * k * du, bv + way * k * dv);
+            if (end != end)
+                return false;
+        }
+        return true;
+    }
+
     private static void street(final Civ.City c, final int x, final int z, final Spot o, final Mat.Sink sink) {
         final int G = floorY(c), s = c.seed;
         if (o.boulevard) {
@@ -273,14 +345,12 @@ final class CityPlan {
             m = h01(s, x, 5, z) < 0.5f ? Mat.GRASS : Mat.MOSS;
         else if (green > 0.28f)
             m = Mat.COARSE_DIRT;
-        else if (crack > 0.45f)
+        else if (crack > 0.45f && h01(s, x, 7, z) < 0.2f)
             m = h01(s, x, 6, z) < 0.5f ? Mat.GRAVEL : Mat.COBBLE;
         else if (o.centreLine)
             m = Mat.WHITE_CONCRETE;
         else
-            m = o.avenue ? Mat.BLACK_CONCRETE : Mat.GRAY_CONCRETE;
-        if (m != Mat.WHITE_CONCRETE && h01(s, x, 7, z) < 0.06f)
-            m = Mat.ANDESITE;
+            m = Mat.GRAY_CONCRETE;
         sink.set(x, G, z, m);
         if ((m == Mat.GRASS || m == Mat.MOSS) && h01(s, x, 8, z) < 0.45f)
             sink.set(x, G + 1, z, h01(s, x, 9, z) < 0.8f ? Mat.SHORT_GRASS : Mat.FERN);
