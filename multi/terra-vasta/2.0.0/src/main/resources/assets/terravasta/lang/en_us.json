@@ -1,4 +1,8 @@
 {
+  "terravasta.loading.start": "Terra Vasta: looking for a road to start on (%s s)",
+  "terravasta.loading.roads": "Terra Vasta: building cities and roads (%s s)",
+  "terravasta.loading.rivers": "Terra Vasta: carving rivers and lakes (%s s)",
+  "terravasta.loading.wait": "The first start of a world can take a minute or two. The game has not frozen.",
   "generator.terravasta.realistic": "Terra Vasta Wide",
   "key.terravasta.spooky": "Toggle Spooky Mode",
   "key.categories.terravasta": "Terra Vasta",

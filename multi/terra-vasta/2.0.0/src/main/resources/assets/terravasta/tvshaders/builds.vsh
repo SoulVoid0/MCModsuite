@@ -15,6 +15,9 @@ out vec3 vRel;
 out float vW;
 out float vAlpha;
 out float vWater;
+#ifdef VOXY
+out float vSunk;
+#endif
 
 const vec2 Q[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
 
@@ -30,6 +33,9 @@ vec3 rgb(uint p) {
 void main() {
     vAlpha = 1.0;
     vWater = 0.0;
+#ifdef VOXY
+    vSunk = 0.0;
+#endif
     int f = gl_VertexID / 6, k = gl_VertexID % 6;
     uint mask = aColor.x >> 24;
     vec3 base = uOrigin + vec3(aCell) * uScale;
@@ -45,7 +51,7 @@ void main() {
     else if (f == 3) { p = vec3(0.0, q.y, q.x); n = vec3(-1, 0, 0); }
     else if (f == 4) { p = vec3(q.x, q.y, 1.0); n = vec3(0, 0, 1); }
     else { p = vec3(q.x, q.y, 0.0); n = vec3(0, 0, -1); }
-    vec3 col = f == 0 ? rgb(aColor.x) : rgb(aColor.y) * (f == 1 ? 0.6 : 0.9);
+    vec3 col = f == 0 ? rgb(aColor.x) : rgb(aColor.y);
     vec3 rel = base + p * uScale;
     vRel = rel;
     vNormal = n;

@@ -28,6 +28,12 @@ out vec3 vRel;
 out float vW;
 out float vAlpha;
 out float vWater;
+#ifdef VOXY
+out float vSunk;
+uniform sampler2D uVoxy;     // see lod.fsh
+uniform vec2 uVoxyCam;
+uniform vec2 uVoxyReach;
+#endif
 
 const vec2 Q[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
 
@@ -123,11 +129,10 @@ void main() {
     float rockSlope = rk == 5 ? 0.0 : (rk == 2 || rk == 4 ? 0.12 : 0.3);
     vec3 snowC = vec3(0.93, 0.95, 0.98);
     if (uPass == 1) {
-        float depth = wl - h;
         vec3 wc = known ? pal(b, 2).rgb : vec3(0.15, 0.35, 0.65);
-        // tint like vanilla water over a bright floor, darker the deeper it gets
-        col = mix(wc * 0.55, wc * vec3(0.16, 0.22, 0.32), smoothstep(3.0, 50.0, depth));
-        vAlpha = mix(0.55, 0.95, 1.0 - exp(-depth / 12.0));
+        // vanilla's water: the biome's colour times the mean of the water texture, and as see-through as that texture
+        col = wc * 0.69;
+        vAlpha = 0.7;
         vWater = 1.0;
         bool frozen = known && pal(b, 2).a > 0.5 && wl >= snowLine(pal(b, 0).a);
         if (frozen) { col = vec3(0.62, 0.74, 0.92); vAlpha = 0.97; vWater = 0.0; }
@@ -135,6 +140,8 @@ void main() {
     } else if (known) {
         vec4 t0 = pal(b, 0);
         col = water ? pal(b, 1).rgb : t0.rgb;
+        // tufts of grass stand on green ground and darken it a little (measured against the chunks near by)
+        if (!water) col *= 1.0 - 0.08 * smoothstep(0.02, 0.10, t0.g - max(t0.r, t0.b));
         if (!water) {
             // far rings: forests as canopy colour
             if (uRing >= uTreeRings) {
@@ -158,7 +165,12 @@ void main() {
     // the biome's
     if (uPass == 0 && hd.a > 0.0 && !water)
         col = mix(col, cdata.rgb, min(hd.a, 1.0));
-    col *= vary;
+    if (uPass == 0 && water) {
+        // the bed: skylight fades by one level a block, as in vanilla
+        float s = clamp(1.0 - (wl - h) / 15.0, 0.0, 1.0);
+        col *= max(s / (4.0 - 3.0 * s), 0.04);
+    }
+    if (uPass == 0) col *= vary;
 
     vec3 p;
     vec3 n;
@@ -186,14 +198,25 @@ void main() {
         // low steps look like the top block's side; tall cliffs turn to rock with a darker foot (ambient occlusion)
         float stepH = top - bottom;
         float cliff = smoothstep(2.0, 7.0, stepH);
-        col = mix(col * 0.9, rock * vary * 0.92, cliff * 0.6);
-        col *= mix(mix(1.0, 0.78, cliff), 1.0, clamp((y - bottom) / max(4.0, uCellF), 0.0, 1.0));
+        col = mix(col, rock * vary, cliff * 0.6);
+        col *= mix(mix(1.0, 0.86, cliff), 1.0, clamp((y - bottom) / max(4.0, uCellF), 0.0, 1.0));
     }
     vec3 rel = vec3(uOriginRel.x + (float(i + 1) + p.x) * uCellF, uOriginRel.y + p.y, uOriginRel.z + (float(j + 1) + p.z) * uCellF);
     vRel = rel;
     vNormal = n;
     vColor = col;
+    float sink = 0.0;
+#ifdef VOXY
+    // Voxy draws this land: keep it, but lower, so that a gap in Voxy's shows ground and not the sky
+    vSunk = 0.0;
+    if (dot(cc, cc) < uVoxyReach.x * uVoxyReach.x && top < uVoxyReach.y
+        && texelFetch(uVoxy, ivec2(floor((cc + uVoxyCam) / 128.0)) & 511, 0).r > 0.5) {
+        vSunk = 1.0;
+        sink = 2.0 + 0.125 * uCellF;
+    }
+    rel.y -= sink;
+#endif
     vec4 clip = uProjView * vec4(rel, 1.0);
     vW = clip.w;
-    gl_Position = tv_boundDepth(clip, (uProjView * vec4(cc.x, uOriginRel.y + top, cc.y, 1.0)).w);
+    gl_Position = tv_boundDepth(clip, (uProjView * vec4(cc.x, uOriginRel.y + top - sink, cc.y, 1.0)).w);
 }

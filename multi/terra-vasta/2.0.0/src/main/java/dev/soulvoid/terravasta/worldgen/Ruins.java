@@ -104,10 +104,8 @@ public final class Ruins {
                     proto.addEntity(creature(model, x, y, z, id));
                 return;
             }
-            BlockState state = id == Mat.AIR ? Blocks.AIR.defaultBlockState() : st[id][Mat.dir(code)];
             final int links = Mat.links(code);
-            if (links != 0)
-                state = joined(state, links);
+            final BlockState state = look(st, id, code, links);
             p.set(x, y, z);
             final BlockState old = chunk.setBlockState(p, state, false);
             if (old != null && (PoiTypes.hasPoi(state) || PoiTypes.hasPoi(old)))
@@ -119,6 +117,18 @@ public final class Ruins {
             else if (old != null && old.hasBlockEntity())
                 chunk.removeBlockEntity(p);
         });
+    }
+
+    private static BlockState look(final BlockState[][] st, final int id, final int code, final int links) {
+        final BlockState state = id == Mat.AIR ? Blocks.AIR.defaultBlockState() : st[id][Mat.dir(code)];
+        return links == 0 ? state : joined(state, links);
+    }
+
+    /** The block a code stands for; null for a creature. */
+    // nullable
+    public static BlockState look(final int code) {
+        final int id = Mat.id(code);
+        return id >= Mat.CREATURES ? null : look(states(), id, code, Mat.links(code));
     }
 
     private static BlockState joined(final BlockState state, final int links) {
@@ -204,9 +214,37 @@ public final class Ruins {
 
     /** True if a structure must not start at (x, z) because a city, road, farm or lone building stands there. */
     public static boolean blocks(final TerrainModel m, final Structure structure, final int x, final int z) {
-        if (m == null || m.planet() == null || structure.step() != GenerationStep.Decoration.SURFACE_STRUCTURES)
+        if (m == null)
             return false;
-        return m.built(x, z, structure instanceof JigsawStructure ? 88f : 26f); // villages spread out, most others are small
+        // Minecraft tries these in the overworld too, and reads a whole column of the world each time before it sees that
+        // no biome there has them: a quarter of the world generation thread
+        if (structure instanceof net.minecraft.world.level.levelgen.structure.structures.NetherFossilStructure)
+            return true;
+        if (m.planet() == null || structure.step() != GenerationStep.Decoration.SURFACE_STRUCTURES)
+            return false;
+        final boolean spread = structure instanceof JigsawStructure; // villages spread out, most others are small
+        return m.built(x, z, spread ? 88f : 26f) || overWater(m, x, z, spread ? 80 : 16);
+    }
+
+    /**
+     * Whether a lake or a river above sea level reaches within {@code r} blocks of (x, z). Minecraft only knows the sea:
+     * it takes a lake's surface for ground and would build a village on the water.
+     */
+    public static boolean overWater(final TerrainModel m, final int x, final int z, final int r) {
+        if (wet(m, x, z))
+            return true;
+        for (int d = r; d >= 12; d /= 2)
+            for (int k = 0; k < 12; k++) {
+                final double a = k * Math.PI / 6;
+                if (wet(m, x + (int) Math.round(Math.cos(a) * d), z + (int) Math.round(Math.sin(a) * d)))
+                    return true;
+            }
+        return false;
+    }
+
+    private static boolean wet(final TerrainModel m, final int x, final int z) {
+        final dev.soulvoid.terravasta.core.terrain.Column c = m.column(x, z);
+        return c.lakeLevel > c.height; // NaN: no water
     }
 
     private Ruins() {}

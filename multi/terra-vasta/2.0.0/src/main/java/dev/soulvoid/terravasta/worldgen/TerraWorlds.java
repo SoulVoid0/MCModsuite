@@ -35,6 +35,12 @@ public final class TerraWorlds {
         return model(level.getChunkSource().randomState());
     }
 
+    /** The model behind a level's climate. */
+    // nullable
+    public static TerrainModel model(final net.minecraft.world.level.biome.Climate.Sampler climate) {
+        return find(climate.temperature());
+    }
+
     // nullable
     private static TerrainModel find(final DensityFunction root) {
         final TerrainModel[] found = new TerrainModel[1];

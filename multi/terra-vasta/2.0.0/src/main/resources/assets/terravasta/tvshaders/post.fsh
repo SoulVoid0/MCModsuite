@@ -12,7 +12,6 @@ uniform mat4 uProjView;          // vanilla proj * view (for screen-space shadow
 uniform vec2 uScreen;
 uniform vec3 uSunScreen;         // sun position in uv (xy), z = 1 when in front of the camera
 uniform float uRays;             // god ray strength
-uniform float uShadows;          // shadow strength (0 = off)
 uniform float uHazeVanilla;      // 1 = haze vanilla geometry
 uniform float uUnderFluid;       // camera in water/lava: skip sky effects
 uniform float uDeepGrey;         // 0..1: how much colour vision dark deep water takes away
@@ -39,12 +38,8 @@ void main() {
             vec3 dx = dFdx(rel), dy = dFdy(rel);
             vec3 n = normalize(cross(dy, dx));
             if (dot(n, -viewDir) < 0.0) n = -n;
-            // screen-space normals are noisy on grass and leaves: only trust them on big, far surfaces
-            float facing = mix(1.0, smoothstep(-0.05, 0.15, dot(n, uSunDir)), smoothstep(64.0, 160.0, length(rel)));
-            float lit = facing;
             // only the terrain (mountain) shadow: block-scale shadows need a real shadow map, which shaderpacks do
-            if (lit > 0.0) lit *= tv_terrainShadow(rel + n * 0.6);
-            col *= mix(1.0, 1.0 - uShadows, (1.0 - lit) * uDay);
+            col *= tv_shade(rel, n);
         }
         if (uHazeVanilla > 0.5) col = tv_haze(col, rel, viewDir);
     }

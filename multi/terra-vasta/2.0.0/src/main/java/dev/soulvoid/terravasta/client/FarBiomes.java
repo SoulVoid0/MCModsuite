@@ -55,6 +55,7 @@ public final class FarBiomes {
 
     private record Request(int ring, int ox, int oz, int cell, int tex, int stamp) {}
 
+    /** The biomes of a ring (trees null) or its trees and buildings (ids null). */
     private record Result(int ring, int ox, int oz, int cell, int tex, short[] ids, float[] trees, int count, int[] starts,
                           float[] bounds, int stamp) {}
 
@@ -66,7 +67,9 @@ public final class FarBiomes {
     /** Worker only: the last grid computed per ring, so a ring that moved a few cells only samples the new strip. */
     private record Grid(int ox, int oz, int cell, int tex, int stamp, short[] ids, float[] h, boolean[] bare) {}
     private final Grid[] last = new Grid[FarTerrain.MAX_RINGS];
-    private volatile Thread worker;
+    /** Rings whose biomes are known and whose trees and buildings are still to be placed; guarded by itself. */
+    private final Grid[] grow = new Grid[TREE_RINGS];
+    private volatile Thread worker, grower;
     private volatile boolean stop;
     private volatile Sampler sampler;
     private volatile FarStructures.Scanner scanner;
@@ -120,7 +123,7 @@ public final class FarBiomes {
     public void request(final int L, final int ox, final int oz, final int cell) {
         if (sampler == null || L >= FarTerrain.MAX_RINGS || cell <= 0) // cell 0: the far terrain has not placed this ring yet
             return;
-        if (wantOX[L] == ox && wantOZ[L] == oz && wantCell[L] == cell && (biomeOk[L] || pending[L] != null))
+        if (wantOX[L] == ox && wantOZ[L] == oz && wantCell[L] == cell)
             return;
         wantOX[L] = ox;
         wantOZ[L] = oz;
@@ -168,6 +171,9 @@ public final class FarBiomes {
         synchronized (pending) {
             java.util.Arrays.fill(pending, null);
         }
+        synchronized (grow) {
+            java.util.Arrays.fill(grow, null);
+        }
         done.clear();
         java.util.Arrays.fill(biomeOk, false);
         java.util.Arrays.fill(treeCount, 0);
@@ -186,6 +192,11 @@ public final class FarBiomes {
         worker.setDaemon(true);
         worker.setPriority(Thread.MIN_PRIORITY + 1);
         worker.start();
+        // on its own: the buildings of a continent nobody has been to yet can take a minute, the colours must not wait for them
+        grower = new Thread(this::grow, "Terra Vasta far trees");
+        grower.setDaemon(true);
+        grower.setPriority(Thread.MIN_PRIORITY + 1);
+        grower.start();
     }
 
     public void shutdown() {
@@ -193,7 +204,11 @@ public final class FarBiomes {
         synchronized (pending) {
             pending.notifyAll();
         }
+        synchronized (grow) {
+            grow.notifyAll();
+        }
         worker = null;
+        grower = null;
         reset();
         sampler = null;
         scanner = null;
@@ -225,15 +240,53 @@ public final class FarBiomes {
                 final Result r = FarCpu.POOL.submit(() -> compute(q)).get();
                 if (r != null && r.stamp == stamp.get())
                     done.add(r);
+                else if (q.stamp == stamp.get())
+                    wantCell[q.ring] = 0; // ask again
             } catch (final InterruptedException e) {
                 return;
             } catch (final java.util.concurrent.ExecutionException | RuntimeException e) {
+                wantCell[req.ring] = 0;
                 TerraVasta.LOGGER.warn("[Terra Vasta] far biome sampling failed", e);
                 try {
                     Thread.sleep(2000);
                 } catch (final InterruptedException ie) {
                     return;
                 }
+            }
+        }
+    }
+
+    private void grow() {
+        final Thread self = Thread.currentThread();
+        while (!stop && grower == self) {
+            int ring = -1;
+            Grid g = null;
+            synchronized (grow) {
+                for (int L = 0; L < grow.length && g == null; L++)
+                    if (grow[L] != null) {
+                        ring = L;
+                        g = grow[L];
+                        grow[L] = null;
+                    }
+                if (g == null) {
+                    try {
+                        grow.wait(500);
+                    } catch (final InterruptedException e) {
+                        return;
+                    }
+                    continue;
+                }
+            }
+            try {
+                final int L = ring;
+                final Grid q = g;
+                final Result r = FarCpu.POOL.submit(() -> plant(L, q)).get();
+                if (r != null && r.stamp == stamp.get())
+                    done.add(r);
+            } catch (final InterruptedException e) {
+                return;
+            } catch (final java.util.concurrent.ExecutionException | RuntimeException e) {
+                TerraVasta.LOGGER.warn("[Terra Vasta] placing far trees failed", e);
             }
         }
     }
@@ -275,7 +328,7 @@ public final class FarBiomes {
         final int tex = q.tex, cell = q.cell;
         final short[] out = new short[tex * tex];
         final float[] h = new float[tex * tex];
-        final boolean[] bare = new boolean[tex * tex]; // ruined cities, farms, plots and roads: no trees drawn there
+        final boolean[] bare = new boolean[tex * tex]; // ruined cities, farms, plots, roads and lakes: no trees drawn there
         final int sea = m.settings.seaLevel();
         final Grid prev = last[q.ring];
         final boolean reuse = prev != null && prev.cell == cell && prev.tex == tex && prev.stamp == q.stamp
@@ -299,7 +352,7 @@ public final class FarBiomes {
                 try {
                     final Column c = m.column(x, z);
                     h[j * tex + i] = c.height;
-                    bare[j * tex + i] = c.city != 0 || c.farm != 0 || c.site != 0 || cell <= 32 && Math.abs(m.farRoad(x, z, cell)) > 0.25f;
+                    bare[j * tex + i] = c.city != 0 || c.farm != 0 || c.site != 0 || c.lakeLevel > c.height || cell <= 32 && Math.abs(m.farRoad(x, z, cell)) > 0.25f;
                     final int y = (int) Math.floor(Math.max(c.height, sea - 40));
                     out[j * tex + i] = (short) idOf(s.at(x, y, z));
                 } finally {
@@ -309,11 +362,30 @@ public final class FarBiomes {
         });
         if (stop || q.stamp != stamp.get())
             return null;
-        last[q.ring] = new Grid(q.ox, q.oz, cell, tex, q.stamp, out, h, bare);
-        float[] trees = null;
+        final Grid grid = new Grid(q.ox, q.oz, cell, tex, q.stamp, out, h, bare);
+        last[q.ring] = grid;
+        if (q.ring < TREE_RINGS)
+            synchronized (grow) {
+                if (q.stamp == stamp.get())
+                    grow[q.ring] = grid;
+                grow.notifyAll();
+            }
+        return new Result(q.ring, q.ox, q.oz, cell, tex, out, null, 0, null, null, q.stamp);
+    }
+
+    /** The trees and buildings of a ring whose biomes and heights are known. */
+    private Result plant(final int ring, final Grid q) {
+        final TerrainModel m = model;
+        if (m == null || stop || q.stamp != stamp.get())
+            return null;
+        final int tex = q.tex, cell = q.cell, sea = m.settings.seaLevel();
+        final short[] out = q.ids;
+        final float[] h = q.h;
+        final boolean[] bare = q.bare;
+        final float[] trees;
         int count = 0;
-        if (q.ring < TREE_RINGS) {
-            final int cap = CAP_PER_CELL[q.ring];
+        {
+            final int cap = CAP_PER_CELL[ring];
             final boolean wantTrees = dev.soulvoid.terravasta.Config.LOD_TREES.get();
             trees = scratch;
             final int maxTrees = Math.min(TREE_CAP, (wantTrees ? (tex - 2) * (tex - 2) * cap : 0) + STRUCTURE_CAP);
@@ -325,8 +397,9 @@ public final class FarBiomes {
                 final FarStructures.Sink sink = (x, z, hw, hh, wall, roof, shape) -> {
                     if (n[0] >= limit || stop)
                         return false;
-                    final float ht = m.column(x, z).height;
-                    if (ht < sea + 0.5f)
+                    final Column at = m.column(x, z);
+                    final float ht = at.height;
+                    if (ht < sea + 0.5f || at.lakeLevel > ht)
                         return true;
                     final int o = n[0]++ * 8;
                     tr[o] = x - q.ox + 0.5f;
@@ -398,14 +471,12 @@ public final class FarBiomes {
                     }
                 }
         }
-        if (trees == null)
-            return new Result(q.ring, q.ox, q.oz, cell, tex, out, null, 0, null, null, q.stamp);
         final int[] starts = new int[TILES * TILES + 1];
         final float[] bounds = new float[TILES * TILES * 6];
-        return new Result(q.ring, q.ox, q.oz, cell, tex, out, tiles(trees, count, tex, cell, starts, bounds), count, starts, bounds, q.stamp);
+        return new Result(ring, q.ox, q.oz, cell, tex, null, tiles(trees, count, tex, cell, starts, bounds), count, starts, bounds, q.stamp);
     }
 
-    /** Worker only: the instances of the ring being computed, before they are sorted into tiles. */
+    /** Grower only: the instances of the ring being computed, before they are sorted into tiles. */
     private final float[] scratch = new float[TREE_CAP * 8];
 
     /** The instances sorted by tile; fills in where each tile starts and the box around everything in it. */
@@ -503,19 +574,8 @@ public final class FarBiomes {
     private void upload(final Result r) {
         if (r.tex != texSize || r.ring >= layers || r.stamp != stamp.get())
             return;
-        final ShortBuffer sb = MemoryUtil.memAllocShort(r.ids.length);
-        try {
-            sb.put(r.ids).flip();
-            GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, biomeTex);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 2);
-            GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, r.ring, r.tex, r.tex, 1, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_SHORT, sb);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
-        } finally {
-            MemoryUtil.memFree(sb);
-        }
-        biomeOX[r.ring] = r.ox;
-        biomeOZ[r.ring] = r.oz;
-        biomeOk[r.ring] = true;
+        if (r.ids != null)
+            uploadIds(r);
         if (r.trees != null && r.ring < TREE_RINGS) {
             final int texels = r.count * 2;
             final int rows = (texels + TREE_W - 1) / TREE_W;
@@ -539,6 +599,22 @@ public final class FarBiomes {
             tileBounds[r.ring] = r.bounds;
         }
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, 0);
+    }
+
+    private void uploadIds(final Result r) {
+        final ShortBuffer sb = MemoryUtil.memAllocShort(r.ids.length);
+        try {
+            sb.put(r.ids).flip();
+            GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, biomeTex);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 2);
+            GL12.glTexSubImage3D(GL30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, r.ring, r.tex, r.tex, 1, GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_SHORT, sb);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
+        } finally {
+            MemoryUtil.memFree(sb);
+        }
+        biomeOX[r.ring] = r.ox;
+        biomeOZ[r.ring] = r.oz;
+        biomeOk[r.ring] = true;
     }
 
     private void uploadPalette() {

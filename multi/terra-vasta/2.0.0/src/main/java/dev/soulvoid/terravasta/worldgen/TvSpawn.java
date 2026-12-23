@@ -13,6 +13,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.ServerLevelData;
 
 import dev.soulvoid.terravasta.TerraVasta;
+import dev.soulvoid.terravasta.core.terrain.Progress;
 import dev.soulvoid.terravasta.core.terrain.TerrainModel;
 
 /**
@@ -37,6 +38,15 @@ public final class TvSpawn {
         final TerrainModel m = TerraWorlds.model(level);
         if (m == null)
             return null;
+        Progress.begin(Progress.START);
+        try {
+            return find(level, m);
+        } finally {
+            Progress.end(Progress.START);
+        }
+    }
+
+    private static Start find(final ServerLevel level, final TerrainModel m) {
         final long t0 = System.nanoTime();
         final Start road = onRoad(level, m);
         if (road != null) {
@@ -47,7 +57,7 @@ public final class TvSpawn {
         // continental worlds are mostly ocean: first find the nearest continent with a coarse search (a few thousand
         // samples), then look for a good spot from there
         int ox = 0, oz = 0;
-        final int[] planetStart = m.planet() != null ? temperateStart(m) : null;
+        final int[] planetStart = m.temperateStart();
         if (planetStart != null) {
             ox = planetStart[0];
             oz = planetStart[1];
@@ -122,7 +132,7 @@ public final class TvSpawn {
 
     /** Planet worlds: a place on the road into the nearest temperate city; null if there is none. */
     private static Start onRoad(final ServerLevel level, final TerrainModel m) {
-        final int[] from = m.planet() != null ? temperateStart(m) : null;
+        final int[] from = m.temperateStart();
         final float[] r = from == null ? null : m.roadStart(from[0], from[1]);
         if (r == null)
             return null;
@@ -150,34 +160,6 @@ public final class TvSpawn {
                         any = new BlockPos(x, y, z);
                 }
         return any == null ? null : new Start(any, r[3], true);
-    }
-
-    /**
-     * Planet worlds (shape 3): start in the temperate zone, on the continent nearest the middle latitudes (and nearest
-     * x = 0), at inland lowland; null if none is found.
-     */
-    private static int[] temperateStart(final TerrainModel m) {
-        final dev.soulvoid.terravasta.core.planet.Continents cs = m.planet().continents;
-        final Integer[] order = new Integer[cs.count];
-        for (int i = 0; i < cs.count; i++)
-            order[i] = i;
-        java.util.Arrays.sort(order, java.util.Comparator.comparingDouble(
-            i -> Math.abs(Math.abs(cs.cz[i]) / (double) m.planet().half - 0.45) + Math.abs(cs.cx[i]) / (4.0 * m.planet().half)));
-        for (final int i : order) {
-            final int step = 2048;
-            for (int r = 0; r <= (int) cs.radius[i]; r += step) {
-                final int n = Math.max(1, (int) Math.ceil(2 * Math.PI * r / step));
-                for (int k = 0; k < n; k++) {
-                    final double a = k * 2 * Math.PI / n;
-                    final int x = (int) (cs.cx[i] + Math.cos(a) * r), z = (int) (cs.cz[i] + Math.sin(a) * r);
-                    final dev.soulvoid.terravasta.core.terrain.Column c = m.column(x, z);
-                    if (c.zone == dev.soulvoid.terravasta.core.planet.Climate.TEMPERATE && c.continent > 0.1f && c.elevation > 3f
-                        && c.elevation < 320f && c.mountain < 0.3f)
-                        return new int[] {x, z};
-                }
-            }
-        }
-        return null;
     }
 
     private static boolean good(final TerrainModel m, final int x, final int z, final int sea) {

@@ -103,6 +103,13 @@ public final class TerraVastaNeoForge implements Platform {
 
 
 
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.server.ServerStoppedEvent.class, e -> dev.soulvoid.terravasta.core.terrain.TerrainModel.forget());
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, e -> {
+            for (final ServerLevel level : e.getServer().getAllLevels()) {
+                dev.soulvoid.terravasta.worldgen.Heading.tick(level);
+                dev.soulvoid.terravasta.worldgen.LakeLife.tick(level);
+            }
+        });
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, e -> {
             send(e.getEntity());
             if (e.getEntity() instanceof ServerPlayer sp)

@@ -109,14 +109,16 @@ public abstract class NoiseBasedChunkGeneratorMixin {
         dev.soulvoid.terravasta.worldgen.BiomeBand.CURRENT.remove();
     }
 
-    /** Abandoned cities, roads and bridges (planet worlds), once the surface blocks are in. */
+    /** Abandoned cities, roads and bridges, and the plants of the lakes (planet worlds), once the surface blocks are in. */
     @Inject(method = "buildSurface(Lnet/minecraft/server/level/WorldGenRegion;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/chunk/ChunkAccess;)V",
         at = @At("RETURN"), require = 1)
     private void terravasta$ruins(final net.minecraft.server.level.WorldGenRegion region, final StructureManager structures,
         final RandomState random, final ChunkAccess chunk, final org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         final TerrainModel model = TerraWorlds.model(random);
-        if (model != null && model.planet() != null)
+        if (model != null && model.planet() != null) {
             dev.soulvoid.terravasta.worldgen.Ruins.place(model, chunk, region.getLevel());
+            dev.soulvoid.terravasta.worldgen.LakeLife.plant(model, chunk);
+        }
     }
 
     @Inject(method = "fillFromNoise", at = @At("HEAD"), cancellable = true)

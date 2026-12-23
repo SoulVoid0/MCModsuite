@@ -38,6 +38,7 @@ public final class TvRenderer {
     private final Atmosphere atmo = new Atmosphere();
     private final Clouds cloudGrid = new Clouds();
     private final ChunkMask mask = new ChunkMask();
+    private VoxyMask voxy;
     private final FarBiomes biomes = new FarBiomes();
     private final FarBuilds farBuilds = new FarBuilds();
     private Program sky, lod, tree, builds, composite, clouds, cloudUp, post;
@@ -117,13 +118,20 @@ public final class TvRenderer {
         }
     }
 
+    /** How many tiles of land are left to Voxy right now. */
+    public int voxyTiles() {
+        return voxy == null ? 0 : voxy.drawn();
+    }
+
     private void compile() {
         if (sky != null)
             return;
         sky = new Program("sky", "fullscreen.vsh", "sky.fsh");
-        lod = new Program("lod", "lod.vsh", "lod.fsh");
-        tree = new Program("tree", "tree.vsh", "lod.fsh");
-        builds = new Program("builds", "builds.vsh", "lod.fsh");
+        voxy = new VoxyMask();
+        final String variant = voxy.on() ? "VOXY" : "";
+        lod = new Program("lod", "lod.vsh", "lod.fsh", variant);
+        tree = new Program("tree", "tree.vsh", "lod.fsh", variant);
+        builds = new Program("builds", "builds.vsh", "lod.fsh", variant);
         composite = new Program("composite", "fullscreen.vsh", "composite.fsh");
         clouds = new Program("clouds", "fullscreen.vsh", "clouds.fsh");
         cloudUp = new Program("cloudup", "fullscreen.vsh", "cloudup.fsh");
@@ -210,9 +218,12 @@ public final class TvRenderer {
             GL11.glEnable(GL32.GL_DEPTH_CLAMP); // depth.glsl
             GL11.glEnable(GL30.GL_CLIP_DISTANCE0);
             lod.m4("uProjView", projView).f("uSea", model.settings.seaLevel());
-            lod.f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
             Gl.bindEmptyVao();
             mask.update(mc, level, camX, camZ);
+            voxy.update(level, camX, camZ);
+            if (voxy.on())
+                Gl.bind2D(10, voxy.texture());
+            voxy.uniforms(lod, camX, camZ);
             Gl.bind2D(6, mask.texture());
             lod.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ))
                 // vanilla draws sections at most render distance above / below the camera: fill in under that
@@ -228,7 +239,8 @@ public final class TvRenderer {
                 Gl.bindArray(9, biomes.treeTex);
                 tree.i("uTrees", 9).i("uPalette", 8).i("uMask", 6)
                     .f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
-                tree.m4("uProjView", projView).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
+                tree.m4("uProjView", projView);
+                voxy.uniforms(tree, camX, camZ);
                 far.drawTrees(tree, biomes, inView, camX, camY, camZ);
                 lod.use();
             }
@@ -238,7 +250,8 @@ public final class TvRenderer {
                 commonUniforms(builds);
                 far.ringUniforms(builds, camX, camZ, 4);
                 builds.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ));
-                builds.m4("uProjView", projView).f3("uAmbient", atmo.ambient.x, atmo.ambient.y, atmo.ambient.z);
+                builds.m4("uProjView", projView);
+                voxy.uniforms(builds, camX, camZ);
                 farBuilds.draw(builds, level.dimension().location(), camX, camY, camZ,
                     Minecraft.getInstance().options.getEffectiveRenderDistance(), distance, inView);
                 lod.use();
@@ -288,6 +301,10 @@ public final class TvRenderer {
         p.f3("uSunDir", atmo.light.x, atmo.light.y, atmo.light.z);
         p.f3("uSunColor", atmo.sunColor.x, atmo.sunColor.y, atmo.sunColor.z);
         p.f3("uFogColor", atmo.fog.x, atmo.fog.y, atmo.fog.z);
+        p.f3("uLight", FarLight.r(), FarLight.g(), FarLight.b());
+        // only what the post pass also does to the chunks near by
+        p.f("uShadows", effects && Config.get(Config.SHADOWS, true)
+            ? Config.get(Config.SHADOW_STRENGTH, 0.45).floatValue() * (1f - atmo.rain * 0.6f) : 0f);
         p.f("uHaze", atmo.haze).f("uFar", lodFar).f("uDay", atmo.day).f("uSpooky", spooky);
     }
 
@@ -378,7 +395,6 @@ public final class TvRenderer {
         post.f3("uSunScreen", front ? s.x / s.w * 0.5f + 0.5f : 0f, front ? s.y / s.w * 0.5f + 0.5f : 0f, front && atmo.sun.y > -0.05f ? 1f : 0f);
         final boolean fluid = e.underFluid();
         post.f("uRays", Config.get(Config.GODRAYS, true) ? 0.55f * atmo.day * (1f - atmo.rain * 0.8f) : 0f);
-        post.f("uShadows", Config.get(Config.SHADOWS, true) ? Config.get(Config.SHADOW_STRENGTH, 0.45).floatValue() * (1f - atmo.rain * 0.6f) : 0f);
         post.f("uHazeVanilla", lodDrawn ? 1f : 0f).f("uUnderFluid", fluid ? 1f : 0f);
         post.f("uDeepGrey", fluid ? deepGrey(e) : 0f);
         Gl.fullscreen();

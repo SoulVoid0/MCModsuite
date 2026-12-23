@@ -25,6 +25,11 @@ public final class TerrainModel {
         return MODELS.computeIfAbsent(new Key(seed, settings), k -> new TerrainModel(k.seed, k.settings));
     }
 
+    /** Lets go of every world (a big continent takes about a hundred megabytes). Whoever still uses one keeps it. */
+    public static void forget() {
+        MODELS.clear();
+    }
+
     public final long seed;
     /** 32-bit seed used by every noise layer (the GPU gets this one). */
     public final int s;
@@ -156,11 +161,14 @@ public final class TerrainModel {
     public Column column(final int x, final int z) {
         final Cache c = cache.get();
         if (c.farCell != 0) {
-            final Column f = c.far;
-            if (!c.farValid || f.x != x || f.z != z) {
-                compute(x, z, f, c.tmp);
-                c.farValid = true;
-            }
+            final int at = ((x * 0x1f1f1f1f) ^ (z * 0x5bd1e995)) >>> (32 - Cache.FAR_BITS);
+            Column f = c.far[at];
+            if (f == null)
+                f = c.far[at] = new Column();
+            else if (c.farValid[at] == c.farTurn && f.x == x && f.z == z)
+                return f;
+            compute(x, z, f, c.tmp);
+            c.farValid[at] = c.farTurn;
             return f;
         }
         final int slot = ((x * 0x1f1f1f1f) ^ (z * 0x5bd1e995)) >>> (32 - Cache.BITS);
@@ -186,7 +194,7 @@ public final class TerrainModel {
         if (planet != null && cell >= 128) {
             final Cache c = cache.get();
             c.farCell = cell;
-            c.farValid = false;
+            c.farTurn++;
             planet.far(cell);
         }
     }
@@ -266,6 +274,40 @@ public final class TerrainModel {
     }
 
     /**
+     * Planet worlds (shape 3): start in the temperate zone, on the continent nearest the middle latitudes (and nearest
+     * x = 0), at inland lowland; null if none is found.
+     */
+    public int[] temperateStart() {
+        if (planet() == null)
+            return null;
+        final dev.soulvoid.terravasta.core.planet.Continents cs = planet().continents;
+        final Integer[] order = new Integer[cs.count];
+        for (int i = 0; i < cs.count; i++)
+            order[i] = i;
+        java.util.Arrays.sort(order, java.util.Comparator.comparingDouble(
+            i -> Math.abs(Math.abs(cs.cz[i]) / (double) planet().half - 0.45) + Math.abs(cs.cx[i]) / (4.0 * planet().half)));
+        // the bare land and its climate are enough: a whole column would lay out the rivers, cities and roads of every
+        // continent that is looked at (up to half a minute each)
+        final Column c = new Column();
+        for (int fine = 0; fine < 2; fine++)
+            for (final int i : order) {
+                final int step = fine == 1 ? 2048 : Math.max(2048, (int) cs.radius[i] / 64);
+                for (int r = 0; r <= (int) cs.radius[i]; r += step) {
+                    final int n = Math.max(1, (int) Math.ceil(2 * Math.PI * r / step));
+                    for (int k = 0; k < n; k++) {
+                        final double a = k * 2 * Math.PI / n;
+                        final int x = (int) (cs.cx[i] + Math.cos(a) * r), z = (int) (cs.cz[i] + Math.sin(a) * r);
+                        planet.land(x, z, c);
+                        if (c.zone == dev.soulvoid.terravasta.core.planet.Climate.TEMPERATE && c.continent > 0.1f && c.elevation > 3f
+                            && c.elevation < 320f && c.mountain < 0.3f)
+                            return new int[] {x, z};
+                    }
+                }
+            }
+        return null;
+    }
+
+    /**
      * Cost for roads and buildings of a place where a (big) lake of one of the lake cells may lie: 0 where none can.
      */
     float lakeRisk(final double x, final double z) {
@@ -334,10 +376,11 @@ public final class TerrainModel {
         final Scratch scratch = new Scratch(), rimScratch = new Scratch();
         final Column rim = new Column();
         final Lake[] lakes = new Lake[64], farLakes = new Lake[64];
-        // far-terrain mode (cells of 128 blocks or more, 0 off): one uncached column
-        int farCell;
-        boolean farValid;
-        final Column far = new Column();
+        // far-terrain mode (cells of 128 blocks or more, 0 off): a few columns, good until the mode ends
+        static final int FAR_BITS = 6;
+        int farCell, farTurn;
+        final int[] farValid = new int[1 << FAR_BITS];
+        final Column[] far = new Column[1 << FAR_BITS];
     }
 
     /** Values of a shape-2 column the climate needs after the lakes are applied. */
@@ -747,6 +790,8 @@ public final class TerrainModel {
      * whether it did.
      */
     private boolean lakes(final int x, final int z, final Column out, final Noise.Sample tmp, final Cache cc) {
+        if (out.lakeLevel == out.lakeLevel || out.riverKind != 0)
+            return false; // in a big lake or a river already
         for (int g = 0; g < 2; g++) {
             final int cell = LAKE_CELL[g];
             final int cx = Math.floorDiv(x, cell), cz = Math.floorDiv(z, cell);
@@ -807,13 +852,15 @@ public final class TerrainModel {
         final int sea = settings.seaLevel();
         base(lx, lz, col, tmp, cc.rimScratch);
         if (col.continent < 0.03f || col.mountain > 0.45f || col.rock == 5 || col.river > 0.02f || col.height < sea + 4f
-            || col.city != 0 || col.road > 0f || planet != null && planet.occupied(lx, lz, 1.5f * r))
+            || col.lakeLevel == col.lakeLevel || col.riverKind != 0 || col.city != 0 || col.road > 0f || planet != null && planet.occupied(lx, lz, 1.5f * r))
             return k;
         final float centre = col.height;
         float level = Float.MAX_VALUE;
         for (int i = 0; i < 8; i++) {
             base(lx + (int) Math.floor(RIM_X[i] * 1.15f * r + 0.5f), lz + (int) Math.floor(RIM_Z[i] * 1.15f * r + 0.5f), col,
                 tmp, cc.rimScratch);
+            if (col.lakeLevel == col.lakeLevel || col.riverKind != 0)
+                return k;
             level = Math.min(level, col.height);
         }
         level = (float) Math.floor(level) - 1f;

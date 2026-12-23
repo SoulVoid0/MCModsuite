@@ -247,3 +247,60 @@ The terrain changes, so 2.2.0 needs a new world.
 - Villages have no loose barrels: each counted as a fisherman's workplace and most people became fishermen.
 - Known: the first `/locate` of a city in a session builds the continents round it: 24 s in the test alone, 36 s with other tests running.
   As in 2.3.0.
+
+## 2.5.0: water that lies flat, living lakes, one light near and far
+
+- **Water walls** (`LakeNet`): a big lake's shore used to be a ring of 32 points round its middle; between them the water could
+  end in the open, up to 240 blocks above the ground beside it, and roads then bridged it. A lake is now flooded over the real ground
+  from its hollow until it would run over. Rivers enter and leave at the lake's level, smaller rivers come down into the
+  valleys of bigger ones, and small ponds keep off lakes and rivers. `WaterTest` counts the walls: 4545 in 24 lakes before, 6 now
+  (each 3 blocks, one river beside one pond).
+- **Villages and other surface structures** keep off lakes and rivers above sea level (`Ruins.overWater`): vanilla takes a lake's
+  surface for ground.
+- **Lake life** (`LakeLife`): seagrass meadows, stands of kelp and lily pads as the chunk is made (vanilla goes by biome and sea
+  level, so nothing grew); schools of salmon, cod or tropical fish and a few squid gather round players once a second, at most 36
+  fish, only with doMobSpawning.
+- **Light** (`FarLight`, `tv_shade` in common.glsl): the far terrain is lit by vanilla's own lightmap entry for open ground, with
+  vanilla's shade per face and the same mountain shadows as the chunks near by. Water is the biome's colour times the texture's
+  mean; reflections and relief only come in with distance. No far trees or buildings stand in lakes.
+- **Chunks ahead first** (`Heading`, `Course`, `ChunkTaskQueueMixin`): the queue that starts chunks takes them by
+  distance times 1 + w (1 - cos angle to the way the player goes), w from 0 (walking) to 3 (35 blocks a second), measured from a point
+  the player reaches in 4 s: a chunk nearer than that is behind them before it is made. `TV_NO_HEADING=1` turns it off to
+  compare.
+- **Voxy SeedGen** (`VoxyMask`): in the 128-block tiles SeedGen has laid out, as far as Voxy draws, the far trees and buildings
+  are left out and the far ground is drawn a few blocks lower, so that a gap in Voxy's land shows ground and not the sky. Past them
+  the far terrain takes over. Read by reflection; nothing changes without both mods.
+- **Voxy in tall worlds** (`mixin/compat`): Voxy keeps 8 bits of height, blocks -4096 to 4095, and stopped the game above and below
+  that; it is now only given what fits. SeedGen starts 6 blocks under the lowest ground round a chunk instead of at the bottom of the
+  world (81 to 26 ms of CPU a chunk), stops at once when the world closes (leaving used to hang), and gets the cities, roads and
+  farms, which it does not know of (`SeedGenHelp.build`).
+- **Voxy's memory in tall worlds** (`VoxyIngestMixin`): Voxy stored every section of every chunk, 145 to 250 of them underground, and
+  the save queue filled 6 GB in a city. Sections well below the ground are no longer handed to it: the same place fits in 4.5 GB.
+- **SeedGen's speed in tall worlds**: it filled the air up to the top of the world (`SeedGenLadderMixin`: 14 to 280-470 chunks a second),
+  and its survey of the seed held the server for 50 s (`SeedGenSurveyMixin`: about 1 s, bare land only).
+- **Far work stays in the background**: rivers and cities asked for by the far terrain are laid out by its own low-priority threads;
+  on every core they took the time from the chunks round the player.
+- **World start**: a new world could stand at 0% for minutes. The search for a temperate start laid out the rivers and cities
+  of every continent it looked at (now bare land and climate only); strongholds made the first chunk wait for the whole origin
+  continent on one thread (`StrongholdBiomeMixin`, `PlanetTerrain.everyCore`); lakes are flooded on every third point first
+  (`LakeNet.flood`). Twelve seeds take 1 to 36 s (`StartTest`); one of them never finished before. Models of closed worlds are
+  let go of (`TerrainModel.forget`).
+- **Faster chunks**: nether fossil starts are no longer searched for in the overworld (27 % of the one worldgen thread: it looked
+  down through 32768 blocks), and ModernFix's biome lookup only prepares the band round the surface (22 %,
+  `ModernFixBiomeLookupMixin`, worlds of 1024 blocks and taller).
+- **Far colours after a long jump**: the far terrain laid out every continent whose circle came near, land in view or not, before it
+  showed the biomes round the player: bright green land without trees for minutes. Only continents with land in view count now
+  (`PlanetTerrain.landIn`), and biomes are shown before trees and buildings are placed (`FarBiomes.grow`).
+- **No pits while land loads** (`ChunkMask.connected`): Sodium draws only chunks that hang together with the camera's, so the far terrain
+  is left out under those only.
+- **Loading screen**: says what is being worked out while the bar stands at 0% (`Progress`).
+- **Known**: chunks that were already made keep their old water; new land in an old world meets them with an edge.
+
+### 2.5.0: checks (2026-12-23)
+
+- 41 tests, among them `WaterTest`, `StartTest` (twelve seeds) and `CourseTest`.
+- In game, NeoForge 1.21.1, a new tall world from the Create World screen on a random seed: playable about 25 s after the search
+  for a start began; 876 village pieces near lakes, none over water; far land and chunks alike in colour, trees and houses; 550-720 fps.
+- In game with Voxy and SeedGen, 4.5 to 5 GB: 220-480 fps, no more running out of memory, their land joins the far terrain.
+- Open: once in about nine starts with Voxy the graphics driver hung in the first shader of the sky, which 2.5.0 did not change; not seen again.
+  The text on the loading screen has not been caught in a picture (loading was too quick).
