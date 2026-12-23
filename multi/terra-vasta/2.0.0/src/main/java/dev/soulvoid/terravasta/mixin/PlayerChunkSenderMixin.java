@@ -38,6 +38,13 @@ public abstract class PlayerChunkSenderMixin {
         }
     }
 
+    /** Of the chunks that are ready, the ones ahead of a moving player go first (worldgen.Heading). */
+    @Redirect(method = "sendNextChunks", require = 0,
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;chunkPosition()Lnet/minecraft/world/level/ChunkPos;"))
+    private net.minecraft.world.level.ChunkPos terravasta$ahead(final ServerPlayer player) {
+        return dev.soulvoid.terravasta.worldgen.Heading.ahead(player, player.chunkPosition());
+    }
+
     @Redirect(method = "collectChunksToSend", at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
         target = "Lnet/minecraft/server/network/PlayerChunkSender;memoryConnection:Z"))
     private boolean terravasta$allAtOnce(final PlayerChunkSender self) {

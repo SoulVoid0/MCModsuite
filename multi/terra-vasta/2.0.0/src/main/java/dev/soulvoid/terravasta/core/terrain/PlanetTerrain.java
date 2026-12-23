@@ -91,6 +91,10 @@ final class PlanetTerrain {
             final float qx = clamp(cs.cx[i], minX, maxX), qz = clamp(cs.cz[i], minZ, maxZ);
             if (Math.hypot(qx - cs.cx[i], qz - cs.cz[i]) > cs.bound[i] + 4096f)
                 continue;
+            // the circle round a continent holds a lot of sea and bits of its neighbours: laying all its rivers and cities out
+            // for that took minutes, and everything else the far terrain wanted stood in line behind it
+            if (civs[i] == null && !landIn(i, minX, minZ, maxX, maxZ))
+                continue;
             final Civ civ = civ(i);
             for (final Civ.City c : civ.cities) {
                 final float e = c.reach;
@@ -340,6 +344,18 @@ final class PlanetTerrain {
 
     private final Civ[] civs;
 
+    /**
+     * Runs work that uses parallel streams in the common pool. Such streams run in the pool of the thread that starts them,
+     * and when that is one of Minecraft's workers the others mostly stand waiting for this very work. What the far terrain
+     * asks for stays in its own low-priority threads: on every core it took the time from the chunks round the player.
+     */
+    private static <T> T everyCore(final java.util.function.Supplier<T> work) {
+        final java.util.concurrent.ForkJoinPool common = java.util.concurrent.ForkJoinPool.commonPool();
+        if (Thread.currentThread().getPriority() < Thread.NORM_PRIORITY - 1 || !java.util.concurrent.ForkJoinTask.inForkJoinPool() || java.util.concurrent.ForkJoinTask.getPool() == common || common.getParallelism() < 2)
+            return work.get();
+        return common.submit(work::get).join();
+    }
+
     Civ civ(final int continent) {
         Civ c = civs[continent];
         if (c != null)
@@ -348,7 +364,12 @@ final class PlanetTerrain {
         synchronized (netLocks[continent]) {
             c = civs[continent];
             if (c == null) {
-                c = new Civ(s, model.settings.seaLevel(), continent, net, this::terrainHeight, this::land, model::lakeRisk);
+                Progress.begin(Progress.ROADS);
+                try {
+                    c = everyCore(() -> new Civ(s, model.settings.seaLevel(), continent, net, this::terrainHeight, this::land, model::lakeRisk));
+                } finally {
+                    Progress.end(Progress.ROADS);
+                }
                 civs[continent] = c;
             }
         }
@@ -358,13 +379,13 @@ final class PlanetTerrain {
     /** True if something built lies within {@code margin} blocks of (x, z) (keeps lakes away from it). */
     boolean occupied(final int x, final int z, final float margin) {
         final int cell = tmps.get().cell;
-        final int ci = cell >= 1024 ? -1 : planet.continents.nearest(x, z);
+        final int ci = cell >= 1024 ? -1 : cell > 0 ? owner(x, z) : planet.continents.nearest(x, z);
         return ci >= 0 && civ(ci).occupied(x, z, margin, cell == 0);
     }
 
     /** See {@link TerrainModel#farRoad}. */
     float farRoad(final int x, final int z, final int cell) {
-        final int ci = planet.continents.nearest(x, z);
+        final int ci = owner(x, z);
         return ci < 0 || net(ci) == null ? 0f : civ(ci).farRoad(x, z, cell);
     }
 
@@ -406,8 +427,26 @@ final class PlanetTerrain {
         tmps.get().cell = cell;
     }
 
+    /** Whether any land of a continent lies in a block area (looked up on a grid of 17 x 17 points). */
+    private boolean landIn(final int continent, final int minX, final int minZ, final int maxX, final int maxZ) {
+        final int[] which = new int[1];
+        for (int j = 0; j <= 16; j++)
+            for (int i = 0; i <= 16; i++) {
+                final int x = (int) (minX + ((long) maxX - minX) * i / 16), z = (int) (minZ + ((long) maxZ - minZ) * j / 16);
+                if (planet.continents.value(x, z, which) > 0f && which[0] == continent)
+                    return true;
+            }
+        return false;
+    }
+
+    /** The continent whose land (x, z) is, -1 for islands and the sea. */
+    private int owner(final int x, final int z) {
+        final int[] which = new int[1];
+        return planet.continents.value(x, z, which) > 0f ? which[0] : -1;
+    }
+
     /** Terrain and climate at (x, z), without rivers, lakes or anything built. */
-    private void land(final int x, final int z, final Column out) {
+    void land(final int x, final int z, final Column out) {
         final TerrainModel.Scratch sc = new TerrainModel.Scratch();
         out.lakeLevel = Float.NaN;
         terrain(x, z, out, new Noise.Sample(), sc);
@@ -435,7 +474,12 @@ final class PlanetTerrain {
             n = nets[continent];
             if (n == null) {
                 final Continents cs = planet.continents;
-                n = new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], planet.riverCell, this::riverNode, this::sampleNode, this::terrainHeight);
+                Progress.begin(Progress.RIVERS);
+                try {
+                    n = everyCore(() -> new RiverNet(s, model.settings.seaLevel(), continent, cs.cx[continent], cs.cz[continent], cs.bound[continent], planet.riverCell, this::riverNode, this::sampleNode, this::terrainHeight));
+                } finally {
+                    Progress.end(Progress.RIVERS);
+                }
                 nets[continent] = n;
             }
         }

@@ -54,7 +54,100 @@ public final class AutoTestClient {
 
     private static final List<Scene> SCENES = new ArrayList<>();
 
+    /** Which chunks the server holds: how many wait to be saved and dropped, and how far they are from the player. */
+    private static void heldChunks(final net.minecraft.server.level.ServerLevel level, final int px, final int pz) {
+        try {
+            final var map = level.getChunkSource().chunkMap;
+            final java.util.function.Function<String, Object> get = name -> {
+                try {
+                    final var f = net.minecraft.server.level.ChunkMap.class.getDeclaredField(name);
+                    f.setAccessible(true);
+                    return f.get(map);
+                } catch (final ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            final int[] far = new int[8];
+            for (final var h : ((it.unimi.dsi.fastutil.longs.Long2ObjectMap<net.minecraft.server.level.ChunkHolder>) get.apply("visibleChunkMap")).values())
+                far[Math.min(7, Math.max(Math.abs(h.getPos().x - px), Math.abs(h.getPos().z - pz)) / 6)]++;
+            LOG.info("[TV auto] held: visible {}, updating {}, being dropped {}, to drop {}, waiting to be saved {}; by distance / 6 chunks {}; tick {} ms, used {} MB",
+                ((java.util.Map<?, ?>) get.apply("visibleChunkMap")).size(), ((java.util.Map<?, ?>) get.apply("updatingChunkMap")).size(),
+                ((java.util.Map<?, ?>) get.apply("pendingUnloads")).size(), ((java.util.Collection<?>) get.apply("toDrop")).size(),
+                ((java.util.Collection<?>) get.apply("unloadQueue")).size(), java.util.Arrays.toString(far),
+                level.getServer().getAverageTickTimeNanos() / 1_000_000, (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20);
+            // what a chunk's blocks take up: sections by bits per block, and how many kinds of block those really need
+            final var data = net.minecraft.world.level.chunk.PalettedContainer.class.getDeclaredField("data");
+            data.setAccessible(true);
+            final java.util.Map<String, int[]> bits = new java.util.TreeMap<>();
+            long bytes = 0, chunks = 0;
+            int nth = 0;
+            for (final var h : ((it.unimi.dsi.fastutil.longs.Long2ObjectMap<net.minecraft.server.level.ChunkHolder>) get.apply("visibleChunkMap")).values()) {
+                final var c = h.getLatestChunk();
+                if (c == null || nth++ % 40 != 0)
+                    continue;
+                chunks++;
+                for (int i = 0; i < c.getSectionsCount(); i++) {
+                    final var states = c.getSection(i).getStates();
+                    final Object d = data.get(states);
+                    final var storage = (net.minecraft.util.BitStorage) d.getClass().getDeclaredMethod("storage").invoke(d);
+                    if (storage.getBits() == 0)
+                        continue;
+                    final java.util.Set<Object> kinds = new java.util.HashSet<>();
+                    states.getAll(kinds::add);
+                    final int k = kinds.size() <= 1 ? 0 : Math.max(4, 32 - Integer.numberOfLeadingZeros(kinds.size() - 1));
+                    final int y = c.getSectionYFromSectionIndex(i);
+                    bits.computeIfAbsent(storage.getBits() + " bits, needs " + k + (y < -4 ? " deep" : y < 20 ? " mid" : " high"), q -> new int[1])[0]++;
+                    bytes += storage.getRaw().length * 8L;
+                }
+            }
+            final double each = Math.max(1, chunks);
+            LOG.info("[TV auto] held: {} KB of blocks a chunk, sections a chunk: {}", bytes / 1024 / Math.max(1, chunks), bits.entrySet().stream()
+                .map(e -> e.getKey() + " " + String.format("%.1f", e.getValue()[0] / each)).toList());
+        } catch (final ReflectiveOperationException | RuntimeException e) {
+            LOG.warn("[TV auto] held: {}", e.toString());
+        }
+    }
+
+    private static boolean clicked;
+
+    private static final int STAY = System.getenv("TV_STAY") == null ? 0 : Integer.parseInt(System.getenv("TV_STAY"));
+    private static int stayed;
+
+    /** TV_SCREEN=1: makes the world as a player does, with the Create World screen as it opens and its button. */
+    private static void throughScreen(final net.minecraft.client.gui.screens.worldselection.CreateWorldScreen screen) {
+        clicked = true;
+        Minecraft.getInstance().tell(() -> {
+            try {
+                final var ui = screen.getUiState();
+                ui.setAllowCommands(true);
+                if (System.getenv("TV_SEED") != null)
+                    ui.setSeed(System.getenv("TV_SEED"));
+                LOG.info("[TV auto] Create World pressed: type {}, seed '{}', folder {}", ui.getWorldType().describePreset().getString(), ui.getSeed(), ui.getTargetFolder());
+                final var m = screen.getClass().getDeclaredMethod("onCreate");
+                m.setAccessible(true);
+                m.invoke(screen);
+            } catch (final ReflectiveOperationException e) {
+                LOG.error("[TV auto] Create World failed", e);
+            }
+        });
+    }
+
     public static void onScreen(final net.minecraft.client.gui.screens.Screen screen) {
+        if (ON && created && !clicked && System.getenv("TV_SCREEN") != null && screen instanceof net.minecraft.client.gui.screens.worldselection.CreateWorldScreen s)
+            throughScreen(s);
+        else if (ON && clicked && !(screen instanceof net.minecraft.client.gui.screens.PauseScreen)) {
+            LOG.info("[TV auto] screen {}: {}", screen.getClass().getSimpleName(), screen.getTitle().getString());
+            if (screen instanceof net.minecraft.client.gui.screens.ConfirmScreen)
+                Minecraft.getInstance().tell(() -> {
+                    LOG.info("[TV auto] asked: {}", screen.getNarrationMessage().getString());
+                    for (final var b : screen.children())
+                        if (b instanceof net.minecraft.client.gui.components.Button yes) {
+                            LOG.info("[TV auto] pressing {}", yes.getMessage().getString());
+                            yes.onPress();
+                            return;
+                        }
+                });
+        }
         if (!ON || created || !(screen instanceof TitleScreen
 
             || screen instanceof net.minecraft.client.gui.screens.AccessibilityOnboardingScreen
@@ -64,6 +157,8 @@ public final class AutoTestClient {
         created = true;
         final Minecraft mc = Minecraft.getInstance();
         mc.options.renderDistance().set(12);
+        mc.options.enableVsync().set(false); // a window in the background is held to 30 frames a second with it
+        mc.options.framerateLimit().set(260);
 
 
 
@@ -71,6 +166,10 @@ public final class AutoTestClient {
         mc.options.hideGui = true;
 
         mc.options.simulationDistance().set(5);
+        if (System.getenv("TV_SCREEN") != null) {
+            mc.tell(() -> net.minecraft.client.gui.screens.worldselection.CreateWorldScreen.openFresh(mc, screen));
+            return;
+        }
         final String existing = System.getenv("TV_WORLD");
         if (existing != null) {
             // an existing save (to test loading worlds saved by older versions)
@@ -187,6 +286,7 @@ public final class AutoTestClient {
     }
 
     private static boolean audited;
+    private static int loadingTicks;
 
     public static void onTick() {
         if (!ON)
@@ -204,6 +304,8 @@ public final class AutoTestClient {
             return;
         }
         final Minecraft mc = Minecraft.getInstance();
+        if (screen(mc) instanceof net.minecraft.client.gui.screens.LevelLoadingScreen && ++loadingTicks % 100 == 30)
+            shot("loading_" + loadingTicks);
         if (mc.level == null && screen(mc) != null && System.getenv("TV_WORLD") != null)
             confirmOpen(screen(mc)); // an old save: accept the "are you sure / back up first" questions
         if (mc.player == null || mc.level == null)
@@ -215,6 +317,20 @@ public final class AutoTestClient {
         }
         ticks++;
         final TerrainModel m = TvClientState.model(mc.level.dimension().location());
+        if (System.getenv("TV_PLAIN") != null) { // no searches or scenes: look round the start as a player would, then tell the memory in use
+            if (ticks % 100 == 0)
+                cmd("execute as @p at @s run tp @s ~48 ~ ~");
+            if (ticks % 400 == 0) {
+                System.gc();
+                final Runtime r = Runtime.getRuntime();
+                LOG.info("[TV auto] plain {} s: {} MB live of {} MB, {} fps", ticks / 20, (r.totalMemory() - r.freeMemory()) >> 20, r.maxMemory() >> 20, mc.getFps());
+            }
+            if (ticks >= 1600) {
+                LOG.info("[TV auto] done");
+                mc.stop();
+            }
+            return;
+        }
         if (scene < 0) {
             if (ticks < 60)
                 return;
@@ -256,6 +372,14 @@ public final class AutoTestClient {
             mc.stop();
             return;
         }
+        if (ticks % 200 == 0 && mc.getSingleplayerServer() != null) {
+            final int px = mc.player.chunkPosition().x, pz = mc.player.chunkPosition().z;
+            final var held = mc.getSingleplayerServer();
+            held.execute(() -> heldChunks(held.overworld(), px, pz));
+        }
+        // TV_SERIES=ticks: a picture that often while a scene stands, to see how the land fills in
+        if (System.getenv("TV_SERIES") != null && sceneTick > 0 && sceneTick % Integer.parseInt(System.getenv("TV_SERIES")) == 0)
+            shot(cur.name + "_t" + sceneTick);
         if (ticks % 100 == 0)
             LOG.info("[TV auto] progress: scene {} tick {} player {} {} {} screen {}", cur.name, sceneTick,
                 (int) mc.player.getX(), (int) mc.player.getY(), (int) mc.player.getZ(), screen(mc));
@@ -721,6 +845,24 @@ public final class AutoTestClient {
             lootCheck(cur.name);
         if (sceneTick == 395 && cur.name.startsWith("72"))
             folkCheck(cur.name);
+        if (sceneTick == 395 && cur.name.startsWith("80"))
+            lifeCheck(cur.name);
+        if (sceneTick == 60 && cur.name.startsWith("82"))
+            villageCheck(cur.where);
+        if (cur.name.startsWith("83") && sceneTick <= 100) {
+            mc.player.getAbilities().flying = true;
+            mc.player.setDeltaMovement(0, 0, 0);
+            if (sceneTick == 90)
+                cmd(String.format(java.util.Locale.ROOT, "tp @p %d %.1f %d -90 25", cur.where[0], Math.max(m.column(cur.where[0], cur.where[1]).height, 63) + cur.above, cur.where[1]));
+        }
+        if (cur.name.startsWith("83") && sceneTick > 100) {
+            if (sceneTick <= 700) { // 32 blocks a second, an elytra's speed, moved by the client as a player is
+                mc.player.getAbilities().flying = true;
+                mc.player.setDeltaMovement(1.6, 0, 0);
+            }
+            if (sceneTick % 60 == 0)
+                aheadCheck(cur.name + "@" + sceneTick);
+        }
         if (sceneTick == 60 && cur.name.startsWith("70")) {
             for (final String n : dev.soulvoid.terravasta.core.terrain.Landmarks.NAMES)
                 cmd("locate structure terravasta:" + n);
@@ -734,12 +876,29 @@ public final class AutoTestClient {
             cmd(cur.name.startsWith("09") ? "execute as @p at @s run tp @s ~ ~-2 ~" : "execute as @p at @s run tp @s ~4 ~ ~");
         if (fall && sceneTick % 20 == 0)
             compiledCheck(cur.name + "@" + sceneTick);
-        if (sceneTick == 370 && !fall) {
+        if (sceneTick == 370 && !fall && !cur.name.startsWith("83")) {
             // the player may have dropped while chunks loaded: put the camera back before the screenshot
             final TerrainModel tm = TvClientState.model(mc.level.dimension().location());
             final double y = Math.min(net.minecraft.client.Minecraft.getInstance().level.getMaxBuildHeight() - 20, Math.max(tm.column(cur.where[0], cur.where[1]).height, 63) + cur.above);
             cmd(String.format(java.util.Locale.ROOT, "tp @p %d %.1f %d %.1f %.1f", cur.where[0], y, cur.where[1], cur.yaw, cur.pitch));
             mc.player.getAbilities().flying = true;
+        }
+        if (cur.name.startsWith("83") && sceneTick >= 380) {
+            if (sceneTick == 700)
+                PENDING.add(() -> shot(cur.name));
+            if (sceneTick < 760)
+                return;
+            sceneTick = 430;
+        }
+        // TV_STAY=seconds: look on for that long first (Voxy SeedGen needs time to lay out the land)
+        if (sceneTick == 390 && stayed < 20 * STAY) {
+            stayed++;
+            sceneTick--;
+            return;
+        }
+        if (sceneTick == 391) {
+            LOG.info("[TV auto] voxy tiles {}: {}", cur.name, TvRenderer.INSTANCE.voxyTiles());
+            stayed = 0;
         }
         if (sceneTick == 398) {
             final var f = dev.soulvoid.terravasta.weather.LocalWeather.field(mc.level);
@@ -823,6 +982,10 @@ public final class AutoTestClient {
         // a big mountain, a coast and an ocean near the spawn (continental worlds spawn on the nearest continent)
         final Minecraft mc0 = Minecraft.getInstance();
         final int sx = (int) mc0.player.getX(), sz = (int) mc0.player.getZ();
+        if (System.getenv("TV_SCENES") != null && System.getenv("TV_SCENES").matches("(8[0-9]_?\\w*,?)+")) {
+            planLakes(m, sx, sz);
+            return;
+        }
         int[] peak = null, coast = null;
         float best = 0;
         for (int x = sx - 30000; x <= sx + 30000; x += 500)
@@ -892,6 +1055,146 @@ public final class AutoTestClient {
         SCENES.add(new Scene("13_still", "time set 6000", new int[] {coast[0], coast[1] + 4000}, 0f, 30f, 3, false));
         SCENES.add(new Scene("12_vjump", "time set 6000", coast, 0f, 30f, 3, false));
         SCENES.add(new Scene("07_far_out", "time set 5000", new int[] {far, far}, 45f, 12f, 220, false));
+    }
+
+    private static boolean lake(final TerrainModel m, final int x, final int z) {
+        final Column c = m.column(x, z);
+        return c.lakeLevel > c.height && c.river < 0.3f;
+    }
+
+    /** 2.5 scenes: a big lake by day, at dusk and by night from its shore, its life, and a fast flight over new land. */
+    private static void planLakes(final TerrainModel m, final int sx, final int sz) {
+        final int step = 192;
+        int[] in = null;
+        for (int r = 0; r <= 60_000 && in == null; r += step)
+            for (int i = -r; i < Math.max(r, 1) && in == null; i += step)
+                for (int k = 0; k < 4; k++) {
+                    final int x = sx + (k == 0 ? i : k == 1 ? r : k == 2 ? -i : -r), z = sz + (k == 0 ? -r : k == 1 ? i : k == 2 ? r : -i);
+                    if (lake(m, x, z) && lake(m, x + 200, z) && lake(m, x - 200, z) && lake(m, x, z + 200) && lake(m, x, z - 200)) {
+                        in = new int[] {x, z};
+                        break;
+                    }
+                }
+        if (in == null) {
+            LOG.warn("[TV auto] no big lake");
+            return;
+        }
+        int[] shore = {in[0], in[1]};
+        while (lake(m, shore[0], shore[1]))
+            shore[0] -= 4;
+        int shallow = shore[0] + 4;
+        while (m.column(shallow, shore[1]).lakeLevel - m.column(shallow, shore[1]).height < 9 && shallow < in[0])
+            shallow += 2;
+        final Column lc = m.column(shallow, shore[1]);
+        LOG.info("[TV auto] lake: middle {},{} depth {}, shore {},{}, level {}", in[0], in[1], m.column(in[0], in[1]).lakeLevel - m.column(in[0], in[1]).height,
+            shore[0], shore[1], lc.lakeLevel);
+        final int[] back = {shore[0] - 60, shore[1]};
+        SCENES.add(new Scene("80_lake_day", "time set 6000", back, -90f, 14f, 22, false));
+        SCENES.add(new Scene("80_lake_under", "time set 6000", new int[] {shallow, shore[1]}, -90f, 10f, 3, false));
+        SCENES.add(new Scene("80_lake_life", "gamerule doMobSpawning true", new int[] {shallow, shore[1]}, -90f, 60f, lc.lakeLevel - Math.max(lc.height, 63) + 14, false));
+        final int[] high = {shore[0] - 200, shore[1]};
+        SCENES.add(new Scene("81_day", "time set 6000", high, -90f, 12f, 70, false));
+        SCENES.add(new Scene("81_afternoon", "time set 10500", high, -90f, 12f, 70, false));
+        SCENES.add(new Scene("81_sunset", "time set 12300", high, -90f, 12f, 70, false));
+        SCENES.add(new Scene("81_sunset_back", "time set 12300", high, 90f, 12f, 70, false));
+        SCENES.add(new Scene("81_dusk", "time set 13000", high, -90f, 12f, 70, false));
+        SCENES.add(new Scene("81_night", "time set 18000", high, -90f, 12f, 70, false));
+        SCENES.add(new Scene("81_night_land", "time set 18000", high, 90f, 12f, 70, false));
+        SCENES.add(new Scene("81_day_land", "time set 6000", high, 90f, 12f, 70, false));
+        if (System.getenv("TV_AT") != null) { // x,z,yaw,pitch,height over the ground
+            final double[] a = java.util.Arrays.stream(System.getenv("TV_AT").split(",")).mapToDouble(Double::parseDouble).toArray();
+            if (a.length == 5)
+                SCENES.add(new Scene("82_at", "time set 6000", new int[] {(int) a[0], (int) a[1]}, (float) a[2], (float) a[3], a[4], false));
+        }
+        SCENES.add(new Scene("82_villages", "time set 6000", back, 90f, 12f, 40, false));
+        final int[] from = {shore[0] - 9000, shore[1] - 5000};
+        float top = 0;
+        for (int x = 0; x < 1600; x += 8)
+            top = Math.max(top, m.height(from[0] + x, from[1]));
+        SCENES.add(new Scene("83_flight", "time set 6000", from, -90f, 25f, top + 70 - Math.max(m.height(from[0], from[1]), 63), false));
+    }
+
+    /** Plants and fish in the water round the player. */
+    private static void lifeCheck(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        final var server = mc.getSingleplayerServer();
+        final var dim = mc.level.dimension();
+        final int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+        server.execute(() -> {
+            final var lvl = server.getLevel(dim);
+            final TerrainModel tm = dev.soulvoid.terravasta.worldgen.TerraWorlds.model(lvl);
+            final java.util.Map<String, Integer> plants = new java.util.TreeMap<>(), fish = new java.util.TreeMap<>();
+            int water = 0, planted = 0, floating = 0;
+            for (int x = px - 64; x < px + 64; x++)
+                for (int z = pz - 64; z < pz + 64; z++) {
+                    final Column c = tm.column(x, z);
+                    if (!(c.lakeLevel > c.height) || lvl.getChunkSource().getChunkNow(x >> 4, z >> 4) == null)
+                        continue;
+                    water++;
+                    boolean any = false;
+                    for (int y = (int) c.height - 2; y <= (int) c.lakeLevel + 1; y++) {
+                        final net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(x, y, z);
+                        final var s = lvl.getBlockState(p);
+                        final String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
+                        if (id.contains("seagrass") || id.contains("kelp") || id.equals("lily_pad")) {
+                            any = true;
+                            plants.merge(id, 1, Integer::sum);
+                            if (!s.canSurvive(lvl, p))
+                                floating++;
+                        }
+                    }
+                    planted += any ? 1 : 0;
+                }
+            for (final var e : lvl.getEntitiesOfClass(net.minecraft.world.entity.animal.WaterAnimal.class,
+                new net.minecraft.world.phys.AABB(mc.player.blockPosition()).inflate(80)))
+                fish.merge(e.getType().toShortString(), 1, Integer::sum);
+            LOG.info("[TV auto] life {}: {} water columns, {} planted {}, {} that cannot stand; fish {}", name, water, planted, plants, floating, fish);
+        });
+    }
+
+    /** Every village within reach of some spots: does any of its pieces stand over a lake? */
+    private static void villageCheck(final int[] at) {
+        final Minecraft mc = Minecraft.getInstance();
+        final var server = mc.getSingleplayerServer();
+        server.execute(() -> {
+            final var lvl = server.overworld();
+            final TerrainModel tm = dev.soulvoid.terravasta.worldgen.TerraWorlds.model(lvl);
+            final java.util.Set<net.minecraft.core.BlockPos> seen = new java.util.HashSet<>();
+            int pieces = 0, wet = 0;
+            final long t0 = System.nanoTime();
+            for (int i = 0; i < 9 && System.nanoTime() - t0 < 60_000_000_000L; i++) {
+                final var p = lvl.findNearestMapStructure(net.minecraft.tags.StructureTags.VILLAGE,
+                    new net.minecraft.core.BlockPos(at[0] + (i % 3 - 1) * 4000, 64, at[1] + (i / 3 - 1) * 4000), 30, false);
+                if (p == null || !seen.add(p))
+                    continue;
+                final var chunk = lvl.getChunk(p.getX() >> 4, p.getZ() >> 4, net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_STARTS);
+                for (final var st : chunk.getAllStarts().values())
+                    for (final var piece : st.getPieces()) {
+                        pieces++;
+                        final var c = tm.column(piece.getBoundingBox().getCenter().getX(), piece.getBoundingBox().getCenter().getZ());
+                        if (c.lakeLevel > c.height)
+                            wet++;
+                    }
+            }
+            LOG.info("[TV auto] villages: {} looked at, {} pieces, {} over lakes or rivers ({} s)", seen.size(), pieces, wet, (System.nanoTime() - t0) / 1_000_000_000L);
+        });
+    }
+
+    /** How much of the land in view is there, ahead of a player flying east and behind. */
+    private static void aheadCheck(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        final int cx = mc.player.chunkPosition().x, cz = mc.player.chunkPosition().z, r = mc.options.getEffectiveRenderDistance();
+        final int[] have = new int[3], all = new int[3];
+        for (int dx = -r; dx <= r; dx++)
+            for (int dz = -r; dz <= r; dz++) {
+                if (dx * dx + dz * dz > r * r)
+                    continue;
+                final int k = dx > Math.abs(dz) ? 0 : dx < -Math.abs(dz) ? 2 : 1;
+                all[k]++;
+                if (mc.level.getChunkSource().getChunk(cx + dx, cz + dz, false) != null)
+                    have[k]++;
+            }
+        LOG.info("[TV auto] ahead {} x {} y {}: {}% of the chunks ahead, {}% at the sides, {}% behind", name, mc.player.getBlockX(), mc.player.getBlockY(), 100 * have[0] / all[0], 100 * have[1] / all[1], 100 * have[2] / all[2]);
     }
 
     /** 2.4 scenes: /locate for everything, each kind of public place in the city, and a village of people in its ruins. */

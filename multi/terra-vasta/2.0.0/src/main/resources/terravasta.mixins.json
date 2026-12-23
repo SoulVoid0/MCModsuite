@@ -8,7 +8,11 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "ChunkMapMixin",
+    "DistanceManagerAccessor",
+    "ChunkTaskSorterAccessor",
+    "ChunkTaskQueueMixin",
     "ChunkGeneratorLocateMixin",
+    "StrongholdBiomeMixin",
     "LocateCommandMixin",
     "ChunkSerializerMixin",
     "GameTestServerMixin",
@@ -51,6 +55,7 @@
     "ChunkGeneratorStatsMixin",
     "HeightRangePlacementMixin",
     "ModernFixPrefetchMixin",
+    "ModernFixBiomeLookupMixin",
 
     "MineshaftStructureMixin",
     "StructureMixin",
@@ -71,6 +76,17 @@
 
 
     "client.LevelRendererMixin",
+    "compat.VoxyHeightMixin",
+    "compat.VoxyIngestMixin",
+    "compat.SeedGenChunksMixin",
+    "compat.SeedGenClosingMixin",
+    "compat.SeedGenSpansMixin",
+    "compat.SeedGenSurveyMixin",
+    "compat.SeedGenLadderMixin",
+    "compat.SeedGenExistingMixin",
+    "compat.SeedGenLayersMixin",
+    "compat.SeedGenReachMixin",
+    "client.LevelLoadingScreenMixin",
     "client.FogRendererMixin",
     "client.ClientChunkDirtyMixin",
     "client.DynamicLightMixin",

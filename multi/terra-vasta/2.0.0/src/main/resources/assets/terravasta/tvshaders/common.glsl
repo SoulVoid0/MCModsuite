@@ -55,6 +55,20 @@ float tv_terrainShadow(vec3 rel) {
     return lit;
 }
 
+uniform float uShadows;            // strength of the terrain shadows (0 = off)
+
+// How much of the daylight reaches the ground at rel (n: its face). The chunks near by (post.fsh) and the far terrain
+// (lod.fsh) both use this, so the ground does not change where one hands over to the other.
+float tv_shade(vec3 rel, vec3 n) {
+    float strength = uShadows * uDay * smoothstep(0.01, 0.10, uSunDir.y);
+    if (strength <= 0.0) return 1.0;
+    // screen-space normals are noisy on grass and leaves: only trust them on big, far surfaces. Level ground counts as
+    // facing the sun however low it stands
+    float lit = mix(1.0, smoothstep(-0.05, 0.15, dot(n, uSunDir) + 0.15 * max(n.y, 0.0)), smoothstep(64.0, 160.0, length(rel)));
+    if (lit > 0.0) lit *= tv_terrainShadow(rel + n * 0.6);
+    return 1.0 - strength * (1.0 - lit);
+}
+
 vec3 tv_haze(vec3 col, vec3 rel, vec3 viewDir) {
     float d = length(rel);
     float hAbs = uCamY + rel.y * 0.5;

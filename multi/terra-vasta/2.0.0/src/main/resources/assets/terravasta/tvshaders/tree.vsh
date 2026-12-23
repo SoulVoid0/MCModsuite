@@ -22,6 +22,9 @@ out vec3 vRel;
 out float vW;
 out float vAlpha;
 out float vWater;
+#ifdef VOXY
+out float vSunk;
+#endif
 
 const vec2 Q[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
 
@@ -44,6 +47,9 @@ void cullV() {
 void main() {
     vAlpha = 1.0;
     vWater = 0.0;
+#ifdef VOXY
+    vSunk = 0.0;
+#endif
     int inst = uFirst + gl_InstanceID;
     vec4 a = tex(inst * 2);
     vec2 pos = uTreeOrigin + a.xz;
@@ -120,7 +126,6 @@ void main() {
         if (di != 0) p = vec3(float(di) * w, y, s);
         else p = vec3(s, y, float(dj) * w);
         n = vec3(float(di), 0.0, float(dj));
-        col *= 0.88;
     }
     vec3 rel = vec3(pos.x + p.x, uCamYNeg + p.y, pos.y + p.z);
     vRel = rel;

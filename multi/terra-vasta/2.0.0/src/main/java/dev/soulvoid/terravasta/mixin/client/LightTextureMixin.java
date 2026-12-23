@@ -16,7 +16,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import dev.soulvoid.terravasta.client.DeepDark;
 
 
-/** Deep caves get darker with depth (client.DeepDark): the lightmap's dim entries are darkened before upload. */
+/** Hands the daylight to the far terrain (client.FarLight). Deep caves get darker with depth (client.DeepDark): the lightmap's dim entries are darkened before upload. */
 @Mixin(LightTexture.class)
 public abstract class LightTextureMixin {
 
@@ -26,6 +26,7 @@ public abstract class LightTextureMixin {
     @Inject(method = "updateLightTexture", require = 0, at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/texture/DynamicTexture;upload()V"))
     private void terravasta$deepDark(final float partialTicks, final CallbackInfo ci) {
+        dev.soulvoid.terravasta.client.FarLight.set(lightPixels.getPixelRGBA(0, 15));
         final float amount = DeepDark.amount();
         if (amount <= 0f)
             return;

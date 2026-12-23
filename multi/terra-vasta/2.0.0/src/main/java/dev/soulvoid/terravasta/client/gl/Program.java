@@ -20,10 +20,17 @@ public final class Program {
 
     public final String name;
     private final int id;
+    private final String define;
     private final Map<String, Integer> locations = new HashMap<>();
 
     public Program(final String name, final String vsh, final String fsh) {
+        this(name, vsh, fsh, "");
+    }
+
+    /** @param define a name the shaders can test with {@code #ifdef}, or empty */
+    public Program(final String name, final String vsh, final String fsh, final String define) {
         this.name = name;
+        this.define = define;
         final int vs = compile(GL20.GL_VERTEX_SHADER, vsh);
         final int fs = compile(GL20.GL_FRAGMENT_SHADER, fsh);
         id = GL20.glCreateProgram();
@@ -38,7 +45,11 @@ public final class Program {
     }
 
     private int compile(final int type, final String file) {
-        final String src = load(file, 0);
+        String src = load(file, 0);
+        if (!define.isEmpty()) { // right after #version, which has to come first
+            final int line = src.indexOf('\n', src.indexOf("#version")) + 1;
+            src = src.substring(0, line) + "#define " + define + "\n" + src.substring(line);
+        }
         final int s = GL20.glCreateShader(type);
         GL20.glShaderSource(s, src);
         GL20.glCompileShader(s);
