@@ -222,12 +222,21 @@ final class PlanetTerrain {
         }
         if (o.kind != 4 || !seen.add(o.seed))
             return;
+        if (o.district == CityPlan.LANDMARK) {
+            for (final float[] b : CityStyle.boxes(o)) {
+                final float u = o.ou + b[0], v = o.ov + b[1];
+                list.add(new float[] {c.x + u * c.cos - v * c.sin, c.z + u * c.sin + v * c.cos, b[2], b[3], rgb(o.wall), rgb(o.roofFull), b[4]});
+            }
+            return;
+        }
         final float cu = o.ou + o.fw * 0.5f, cv = o.ov + o.fd * 0.5f;
         final float h = o.collapsed ? 3f + 0.1f * o.h : o.cut ? 0.8f * o.h : o.h;
         final int wall = o.district == CityPlan.TOWERS ? mix(rgb(o.frame), rgb(o.glass)) : rgb(o.wall);
-        final int shape = o.district == CityPlan.HOUSES && !o.collapsed ? 0 : 1;
+        final boolean styled = o.style != CityStyle.AMERICAN && o.district != CityPlan.TOWERS;
+        final boolean roofed = styled ? o.roofKind != CityStyle.FLAT : o.district == CityPlan.HOUSES;
+        final int shape = roofed && !o.collapsed && o.roofKind != CityStyle.MANSARD ? 0 : 1;
         list.add(new float[] {c.x + cu * c.cos - cv * c.sin, c.z + cu * c.sin + cv * c.cos, (o.fw + o.fd) * 0.25f, h, wall,
-            o.district == CityPlan.HOUSES ? rgb(o.roof) : darker(wall), shape});
+            roofed ? rgb(o.roof) : darker(wall), shape});
     }
 
     /** The boxes of one building of a public place: boxes are square, so a long building takes several. */
@@ -248,7 +257,7 @@ final class PlanetTerrain {
         return out;
     }
 
-    private static int rgb(final int mat) {
+    static int rgb(final int mat) {
         return switch (Mat.id(mat)) {
             case Mat.LIGHT_GRAY_CONCRETE -> 0x9A9A94;
             case Mat.WHITE_CONCRETE -> 0xCFD5D6;
@@ -266,6 +275,22 @@ final class PlanetTerrain {
             case Mat.GLASS_GRAY -> 0x4C4C4C;
             case Mat.GLASS_BLACK -> 0x191919;
             case Mat.GLASS -> 0xB8D4DA;
+            case Mat.DEEPSLATE_TILES, Mat.DEEPSLATE_STAIRS -> 0x363637;
+            case Mat.SANDSTONE, Mat.SMOOTH_SANDSTONE, Mat.CUT_SANDSTONE -> 0xD8CB9B;
+            case Mat.YELLOW_TERRACOTTA -> 0xBA8523;
+            case Mat.ORANGE_TERRACOTTA -> 0xA15325;
+            case Mat.PINK_TERRACOTTA -> 0xA14E4E;
+            case Mat.RED_TERRACOTTA -> 0x8F3D2E;
+            case Mat.LIGHT_BLUE_TERRACOTTA -> 0x716C89;
+            case Mat.CALCITE -> 0xDFE0DC;
+            case Mat.QUARTZ -> 0xECE6DF;
+            case Mat.OXIDIZED_COPPER -> 0x4F997E;
+            case Mat.DARK_PRISMARINE, Mat.PRISMARINE_STAIRS -> 0x335B4B;
+            case Mat.MANGROVE -> 0x753630;
+            case Mat.TUFF_BRICKS -> 0x62675F;
+            case Mat.MUD_BRICKS -> 0x89674F;
+            case Mat.PACKED_MUD -> 0x8E6A50;
+            case Mat.BIRCH -> 0xC0AF79;
             default -> 0x7A7A7A;
         };
     }
@@ -287,6 +312,9 @@ final class PlanetTerrain {
         final Civ.RoadHit rd = new Civ.RoadHit();
         final int sea = model.settings.seaLevel();
         RoadPlan.Fences fences = null;
+        final Civ.City[] under = new Civ.City[256];
+        final float[] level = new float[256];
+        final boolean[] dry = new boolean[256], paved = new boolean[256];
         for (int dz = 0; dz < 16; dz++)
             for (int dx = 0; dx < 16; dx++) {
                 final int x = x0 + dx, z = z0 + dz;
@@ -299,6 +327,13 @@ final class PlanetTerrain {
                 final float height = col.height, lake = col.lakeLevel, road = col.road;
                 final boolean wet = col.riverKind != 0 || col.lakeLevel == col.lakeLevel || col.height < sea;
                 final Civ.City big = civ.city(x, z);
+                if (big != null) {
+                    final int i = dz << 4 | dx;
+                    under[i] = big;
+                    level[i] = height;
+                    dry[i] = !wet && Math.abs(height - big.ground) < 0.6f;
+                    paved[i] = city != 0 && roadClass < 2;
+                }
                 // a city's own bridges, where a river has cut its valley through the streets
                 if (big != null && roadClass < 2 && CityPlan.bridge(big, x, z, height, lake == lake ? lake : sea, sink))
                     continue;
@@ -340,6 +375,29 @@ final class PlanetTerrain {
                     fences.build(t, x, z, sink);
                 }
             }
+        // last, so that the ways down stay open
+        for (int i = 0; i < 256; i++)
+            if (under[i] != null)
+                CityTunnels.build(under[i], x0 + (i & 15), z0 + (i >> 4), dry[i], paved[i], level[i], sink);
+    }
+
+    /** See {@link TerrainModel#tunnels}. */
+    long[] tunnels(final int x0, final int z0) {
+        long[] out = null;
+        for (int i = 0; i < 16; i++) {
+            final int x = x0 + 4 * (i & 3) + 2, z = z0 + 4 * (i >> 2) + 2;
+            final int ci = owner(x, z);
+            final Civ.City c = ci < 0 ? null : civ(ci).city(x, z);
+            if (c == null)
+                continue;
+            final long rows = CityTunnels.biome(c, x, z);
+            if (rows == CityTunnels.NONE)
+                continue;
+            if (out == null)
+                java.util.Arrays.fill(out = new long[16], CityTunnels.NONE);
+            out[i] = rows;
+        }
+        return out;
     }
 
     private final Civ[] civs;

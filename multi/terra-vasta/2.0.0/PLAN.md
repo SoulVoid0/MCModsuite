@@ -304,3 +304,47 @@ The terrain changes, so 2.2.0 needs a new world.
 - In game with Voxy and SeedGen, 4.5 to 5 GB: 220-480 fps, no more running out of memory, their land joins the far terrain.
 - Open: once in about nine starts with Voxy the graphics driver hung in the first shader of the sky, which 2.5.0 did not change; not seen again.
   The text on the loading screen has not been caught in a picture (loading was too quick).
+
+
+## 2.6.0: cities of five kinds, tunnels under them, Voxy and SeedGen put right
+
+- **City styles** (`CityStyle`): each city is American, European, Mediterranean, Eastern or Asian, by its climate and chance
+  (`Civ.City.style`). European: half-timbered gabled houses round a church, mansard flats. Mediterranean: sandstone and flat roofs round a
+  domed hall. Eastern: stone fronts and panel slabs round a stepped high-rise. Asian: thin glass towers, signs, a pagoda. The
+  landmark stands in the middle. The street plan, public places and villages are shared; American cities are as in 2.5.0.
+- **Tunnels** (`CityTunnels`): two-track metro 23 blocks under every avenue and boulevard, a station between every two crossings, stairs
+  from the pavement, trains that never left; sewers under every third plain street with manholes. A pure function of city and
+  position; walled off under rivers and wherever the ground above is not the city's.
+- **Biome** `terravasta:city_tunnels`: no spawners, no features. Biomes are stored in cells of 4 blocks and blurred, so its
+  rows take a margin and stop below the surface (`BiomeBand.tunnel`).
+- **/locate**: `city_church`, `domed_hall`, `stone_high_rise`, `pagoda`, `metro_station`. The continent one stands on is searched
+  first; before, the 12 s could run out over its neighbours.
+- **Voxy, visited land** (`VoxyLand`, `VoxyDepth`, `voxy.glsl`): Voxy's own coarsest level is asked which chunks it has, from any
+  session; there the far trees and buildings are left out. Voxy's cut-off sides at the end of its land, seen from outside as dark walls,
+  are hidden behind the far ground.
+- **Deep sea**: where a part of a sea was loaded, Voxy's water stood in walls down to its floor; the test above now knows our water's
+  surface as well (`TvRenderer`, `copyGround`). And far water over a deep bed is painted as one with it: the bed is 4 km down, so at
+  a flat angle it was seen tens of kilometres off, pale with haze or past the last ring, as light and dark stripes in the sea.
+- **SeedGen's speed** (`SeedGenChunk`, `SeedGenPaint`): Dynamic Trees asked SeedGen's stand-in world for a new 2048-section
+  chunk per question, and each primed a height map and logged an error under one lock: 5 chunks a second. One reusable empty chunk:
+  about 250.
+- **SeedGen where the player is** (`SeedGenNearestMixin`): it worked through a list of 3,333 tiles round the place where the player joined
+  before it looked where they are now. The lists are short, and one is dropped once the player is more than 16 chunks away.
+- **SeedGen's trees with Dynamic Trees** (`SeedGenTreesMixin`): Dynamic Trees takes the trees out of the biomes, so SeedGen's land was
+  bare (12 of 114 biomes with trees, now 90). It is shown the biomes as they were before that.
+- **Stairs to the metro under highways**: closed over where a highway runs across the pavement, full of rubble where the ground is not
+  the city's; both were open to the rock at first.
+- **Manholes**: none where a public place or a village lies on either side of the street; one came up through a park's pond.
+- **Room for the far buildings** (`FarBiomes`): a European city has up to 166,361 of them within 4 km, more than twice an American one's
+  70,303, and only 98,304 fitted, so a part of the city would have been missing from afar. Now 196,608.
+- **Known**: in cities that were partly explored before, new chunks can differ from old ones where the city got a new style.
+- **Open**: with Voxy, right after arriving 90 blocks or more above a city, a strip near the player can stand empty: Voxy has data for
+  those chunks, so the far buildings are left out, but neither Voxy nor the game drew them yet (seen 40 s after a teleport). Whether it
+  fills in by itself has not been looked at.
+
+### 2.6.0: checks (2026-12-24)
+
+- All unit tests, among them `CityStyleTest`: tunnels of five cities without a hole to the rock, water or a spot outside their biome.
+- In game, NeoForge 1.21.1, with Voxy, SeedGen and a long list of other mods: an American and a European city, their stations and
+  platforms; 0 monsters in the tunnels, 70 elsewhere near the player; 360-560 fps. Sea and lake without walls or stripes.
+- Not looked at in game: Mediterranean, Eastern and Asian cities (pictures from the unit test only), `/locate` of the new places.

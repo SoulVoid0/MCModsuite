@@ -1,4 +1,5 @@
 {
+  "biome.terravasta.city_tunnels": "City Tunnels",
   "terravasta.loading.start": "Terra Vasta: looking for a road to start on (%s s)",
   "terravasta.loading.roads": "Terra Vasta: building cities and roads (%s s)",
   "terravasta.loading.rivers": "Terra Vasta: carving rivers and lakes (%s s)",

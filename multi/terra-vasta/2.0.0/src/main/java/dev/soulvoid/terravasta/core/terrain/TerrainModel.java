@@ -62,6 +62,18 @@ public final class TerrainModel {
             planet.ruins(x0, z0, sink);
     }
 
+    /** In {@link #tunnels}: none here. */
+    public static final long NO_TUNNEL = CityTunnels.NONE;
+
+    /**
+     * For each of the 4 x 4 biome cells of the chunk from (x0, z0), x first, the rows of cells (counted from height 0) that
+     * belong to the tunnels under a city: lowest in the upper half, highest in the lower, or {@link #NO_TUNNEL}. Null if the
+     * whole chunk has none.
+     */
+    public long[] tunnels(final int x0, final int z0) {
+        return planet == null ? null : planet.tunnels(x0, z0);
+    }
+
     /** Receives one far-terrain building box: centre, half width, height, wall and roof colours (RGB), shape. */
     public interface BuildingSink {
         boolean building(int x, int z, float halfWidth, float height, int wall, int roof, int shape);

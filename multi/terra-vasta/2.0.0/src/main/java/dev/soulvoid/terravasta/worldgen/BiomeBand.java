@@ -15,6 +15,16 @@ public final class BiomeBand {
     @SuppressWarnings("unchecked")
     public final Holder<Biome>[] top = new Holder[16];
 
+    /** The tunnels under a city in this chunk ({@code TerrainModel.tunnels}) and their biome; null without any. */
+    public long[] tunnels;
+    public Holder<Biome> tunnelBiome;
+
+    /** Whether the biome cell lies in a tunnel. */
+    public boolean tunnel(final int qx, final int qy, final int qz) {
+        final long rows = tunnels[(qz & 3) << 2 | (qx & 3)];
+        return rows != dev.soulvoid.terravasta.core.terrain.TerrainModel.NO_TUNNEL && qy >= (int) (rows >> 32) && qy <= (int) rows;
+    }
+
     public BiomeBand(final int lowSection, final int highSection) {
         this.lowSection = lowSection;
         this.highSection = highSection;

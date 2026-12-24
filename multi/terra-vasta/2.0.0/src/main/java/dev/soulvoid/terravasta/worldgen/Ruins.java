@@ -69,6 +69,8 @@ public final class Ruins {
                     st = st.setValue(BlockStateProperties.FACING, DIRS[d]);
                 if (st.hasProperty(RotatedPillarBlock.AXIS))
                     st = st.setValue(RotatedPillarBlock.AXIS, d == 1 ? Direction.Axis.X : d == 2 ? Direction.Axis.Z : Direction.Axis.Y);
+                if (st.hasProperty(BlockStateProperties.RAIL_SHAPE))
+                    st = st.setValue(BlockStateProperties.RAIL_SHAPE, (d & 1) == 1 ? net.minecraft.world.level.block.state.properties.RailShape.EAST_WEST : net.minecraft.world.level.block.state.properties.RailShape.NORTH_SOUTH);
                 if (st.getBlock() instanceof VineBlock)
                     st = st.setValue(VineBlock.getPropertyForFace(DIRS[d]), true);
                 if (st.hasProperty(LeavesBlock.PERSISTENT))

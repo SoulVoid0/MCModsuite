@@ -127,8 +127,11 @@ class PlacesTest {
                                 if (id == Mat.WATER)
                                     for (int k = 0; k < 5; k++) {
                                         final int o = k == 4 ? b.at(x, y - 1, z) : b.at(x + PublicPlan.DX[k], y, z + PublicPlan.DZ[k]);
-                                        if (!solid(o) && Mat.id(Math.max(0, o)) != Mat.WATER)
+                                        if (!solid(o) && Mat.id(Math.max(0, o)) != Mat.WATER) {
                                             spills++;
+                                            System.out.printf("water beside %d at %d %d %d, %.1f %.1f in the place of %d x %d; below: %s%n", Mat.id(Math.max(0, o)), b.x0 + x, y, b.z0 + z,
+                                                u - p.u0, v - p.v0, p.w, p.d, CityTunnels.where(c, b.x0 + x, b.z0 + z));
+                                        }
                                     }
                             }
                         }

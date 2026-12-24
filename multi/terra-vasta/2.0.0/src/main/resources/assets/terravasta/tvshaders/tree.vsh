@@ -24,6 +24,7 @@ out float vAlpha;
 out float vWater;
 #ifdef VOXY
 out float vSunk;
+#include voxy.glsl
 #endif
 
 const vec2 Q[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
@@ -60,6 +61,15 @@ void main() {
         return;
     }
     vec4 d = tex(inst * 2 + 1);
+#ifdef VOXY
+    if (d.y > -0.5) { // a tree: whole or not at all; a building ends where Voxy's begins
+        if (a.y < uVoxyReach.z && voxyAt(pos)) {
+            cullV();
+            return;
+        }
+        vSunk = 1.0;
+    }
+#endif
     int vid = gl_VertexID, per = uFaceN * 6;
     int box = vid / per + (3 - uBoxes);
     int f = (uFaces >> ((vid % per) / 6 * 3)) & 7, k = vid % 6;

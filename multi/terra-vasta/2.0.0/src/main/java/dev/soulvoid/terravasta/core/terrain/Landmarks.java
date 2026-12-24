@@ -17,11 +17,15 @@ public final class Landmarks {
     /** Names of what can be looked for, as in {@code terravasta:<name>}. */
     public static final String[] NAMES = {"abandoned_city", "abandoned_town", "city_village", "shopping_mall", "shopping_center", "city_park",
         "police_station", "fire_station", "hospital", "skyscraper", "apartment_building", "city_house", "farm", "log_cabin", "lodge", "lookout_tower",
-        "cottage_ruin", "chapel_ruin", "shack", "country_house", "mud_brick_hut", "service_station", "well", "road_tunnel", "road_bridge"};
+        "cottage_ruin", "chapel_ruin", "shack", "country_house", "mud_brick_hut", "service_station", "well", "road_tunnel", "road_bridge",
+        "city_church", "domed_hall", "stone_high_rise", "pagoda", "metro_station"};
 
     static final int CITY = 0, TOWN = 1, VILLAGE = 2, MALL = 3, SHOPS = 4, PARK = 5, POLICE = 6, FIRE = 7, HOSPITAL = 8, TOWER = 9, FLATS = 10, HOUSE = 11,
-        FARM = 12, SITE = 13, TUNNEL = 23, BRIDGE = 24;
+        FARM = 12, SITE = 13, TUNNEL = 23, BRIDGE = 24, CHURCH = 25, PAGODA = 28, METRO = 29;
     private static final int[] PLACES = {PublicPlan.VILLAGE, PublicPlan.MALL, PublicPlan.SHOPS, PublicPlan.PARK, PublicPlan.POLICE, PublicPlan.FIRE, PublicPlan.HOSPITAL};
+
+    /** The style of the cities in which the buildings from {@link #CHURCH} on stand. */
+    private static final int[] STYLE = {CityStyle.EUROPEAN, CityStyle.MEDITERRANEAN, CityStyle.EASTERN, CityStyle.ASIAN};
 
     /** Squares of countryside looked through on one continent at most, and for how long: the server waits for the answer. */
     private static final int MOST = 900;
@@ -60,15 +64,17 @@ public final class Landmarks {
         final Landmarks l = new Landmarks(kind, x, z);
         final long end = System.nanoTime() + PATIENCE;
         final var cs = t.planet.continents;
-        // continents in order of their bounding circle's distance: stop once none can hold a nearer one
-        for (final int i : sorted(cs.count, k -> Math.max(0.0, Math.hypot(x - cs.cx[k], z - cs.cz[k]) - cs.bound[k]))) {
+        // continents in order of their bounding circle's distance: stop once none can hold a nearer one. The circles overlap:
+        // the one this is on comes first, or the time would run out over others
+        final int here = cs.nearest(x, z);
+        for (final int i : sorted(cs.count, k -> k == here ? -1.0 : Math.max(0.0, Math.hypot(x - cs.cx[k], z - cs.cz[k]) - cs.bound[k]))) {
             if (Math.max(0.0, Math.hypot(x - cs.cx[i], z - cs.cz[i]) - cs.bound[i]) >= l.best || kind > CITY && System.nanoTime() > end)
                 break;
             final Civ civ = t.civ(i);
             if (kind == CITY)
                 for (final Civ.City c : civ.cities)
                     l.offer(c.x, c.z, c.ground);
-            else if (kind >= VILLAGE && kind <= HOUSE)
+            else if (kind >= VILLAGE && kind <= HOUSE || kind >= CHURCH)
                 l.inCities(civ, end);
             else
                 l.inCountry(civ, end);
@@ -87,6 +93,8 @@ public final class Landmarks {
             final Civ.City c = civ.cities[i];
             if (away(c) >= best || found != null && System.nanoTime() > end)
                 return;
+            if (kind >= CHURCH && kind <= PAGODA && c.style != STYLE[kind - CHURCH])
+                continue;
             // its squares of street blocks, from the nearest outwards
             final int n = PublicPlan.CELL, ku = Math.floorDiv(c.bn, n) + 1, kv = Math.floorDiv(c.bnv, n) + 1, w = 2 * ku + 1;
             final double u = c.u(x, z), v = c.v(x, z), su = n * c.pu, sv = n * c.pv;
@@ -99,7 +107,9 @@ public final class Landmarks {
                 if (far.applyAsDouble(k) >= best)
                     break;
                 final int bu = (k % w - ku) * n, bv = (k / w - kv) * n;
-                if (kind < TOWER) {
+                if (kind == METRO)
+                    stations(c, bu, bv);
+                else if (kind < TOWER) {
                     for (final PublicPlan.Place p : PublicPlan.cell(c, bu, bv).places())
                         if (p.kind == PLACES[kind - VILLAGE]) {
                             final double was = best;
@@ -117,8 +127,18 @@ public final class Landmarks {
         return Math.max(0.0, Math.hypot(x - c.x, z - c.z) - c.reach);
     }
 
+    private void stations(final Civ.City c, final int bu0, final int bv0) {
+        for (int bv = bv0; bv < bv0 + PublicPlan.CELL; bv++)
+            for (int bu = bu0; bu < bu0 + PublicPlan.CELL; bu++)
+                for (int q = 0; q < 2; q++) {
+                    final double[] at = CityTunnels.way(c, q == 0, q == 0 ? bu : bv, q == 0 ? bv : bu);
+                    if (at != null)
+                        offer(at[0], at[1], c.ground);
+                }
+    }
+
     private void buildings(final Civ.City c, final int bu0, final int bv0, final CityPlan.Spot o) {
-        final int district = kind == TOWER ? CityPlan.TOWERS : kind == FLATS ? CityPlan.APARTMENTS : CityPlan.HOUSES;
+        final int district = kind >= CHURCH ? CityPlan.LANDMARK : kind == TOWER ? CityPlan.TOWERS : kind == FLATS ? CityPlan.APARTMENTS : CityPlan.HOUSES;
         for (int bv = bv0; bv < bv0 + PublicPlan.CELL; bv++)
             for (int bu = bu0; bu < bu0 + PublicPlan.CELL; bu++) {
                 final float at = c.block(bu, bv);
@@ -128,7 +148,7 @@ public final class Landmarks {
                     for (int i = 1; i < 6; i++) {
                         final double u = (bu + i / 6.0) * c.pu, v = (bv + j / 6.0) * c.pv;
                         CityPlan.spot(c, (int) Math.floor(c.x + u * c.cos - v * c.sin), (int) Math.floor(c.z + u * c.sin + v * c.cos), o);
-                        if (o.kind == 4 && o.district == district && !o.collapsed)
+                        if (o.kind == 4 && o.district == district && !o.collapsed && (kind < CHURCH || o.special == kind - CHURCH + 1))
                             offer(CityPlan.worldX(c, o, o.fw / 2f, o.fd / 2f) + 0.5, CityPlan.worldZ(c, o, o.fw / 2f, o.fd / 2f) + 0.5, c.ground);
                     }
             }

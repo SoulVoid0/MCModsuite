@@ -15,6 +15,8 @@ public final class Targets {
 
     /** Far terrain: own color + log depth. */
     public int lodFbo, lodColor, lodDepth;
+    /** The depth of the far terrain's ground and water alone, for Voxy (client.VoxyDepth); 0 until it is needed. */
+    public int groundFbo, groundDepth;
     /** Writes into the main color texture (no depth): sky, LOD composite, post output. */
     public int mainColorFbo;
     /** Clouds: main color + cloud distance, with its own depth buffer. */
@@ -100,6 +102,17 @@ public final class Targets {
         GL30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
     }
 
+    /** Keeps the depth of what is in the far terrain's target so far. */
+    public void copyGround() {
+        if (groundFbo == 0) {
+            groundDepth = tex(GL30.GL_DEPTH_COMPONENT32F, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, GL11.GL_NEAREST);
+            groundFbo = fbo(0, 0, groundDepth);
+        }
+        GlState.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, lodFbo);
+        GlState.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, groundFbo);
+        GL30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+    }
+
     public void delete() {
         if (width < 0)
             return;
@@ -107,6 +120,11 @@ public final class Targets {
             GlState.deleteFramebuffer(f);
         for (final int t : new int[] {lodColor, lodDepth, cloudDist, cloudDepth, copyColor, cloudHalfColor, cloudHalfDist})
             GlState.deleteTexture(t);
+        if (groundFbo != 0) {
+            GlState.deleteFramebuffer(groundFbo);
+            GlState.deleteTexture(groundDepth);
+            groundFbo = groundDepth = 0;
+        }
         width = height = -1;
     }
 

@@ -151,6 +151,26 @@ public final class Mat {
         "minecraft:chain",                     // 140
         "minecraft:flower_pot",                // 141
         "minecraft:azalea_leaves",             // 142
+        "minecraft:deepslate_tile_stairs",     // 143 (facing)
+        "minecraft:smooth_sandstone",          // 144
+        "minecraft:cut_sandstone",             // 145
+        "minecraft:yellow_terracotta",         // 146
+        "minecraft:orange_terracotta",         // 147
+        "minecraft:pink_terracotta",           // 148
+        "minecraft:light_blue_terracotta",     // 149
+        "minecraft:calcite",                   // 150
+        "minecraft:oxidized_cut_copper",       // 151
+        "minecraft:dark_prismarine",           // 152
+        "minecraft:dark_prismarine_stairs",    // 153 (facing)
+        "minecraft:mangrove_planks",           // 154
+        "minecraft:tuff_bricks",               // 155
+        "minecraft:quartz_pillar",             // 156 (axis)
+        "minecraft:rail",                      // 157 (facing: the way it runs)
+        "minecraft:iron_block",                // 158
+        "minecraft:sea_lantern",               // 159
+        "minecraft:iron_trapdoor",             // 160
+        "minecraft:white_glazed_terracotta",   // 161
+        "minecraft:polished_blackstone",       // 162
     };
 
     public static final int AIR = 0, STONE_BRICKS = 1, CRACKED = 2, MOSSY = 3, BRICKS = 4, GRAY_CONCRETE = 5, LIGHT_GRAY_CONCRETE = 6,
@@ -172,7 +192,10 @@ public final class Mat {
         ORANGE_CONCRETE = 116, GREEN_CONCRETE = 117, LIGHT_BLUE_CONCRETE = 118, RED_CARPET = 119, WHITE_CARPET = 120, BROWN_CARPET = 121,
         MELON = 122, REDSTONE_LAMP = 123, QUARTZ = 124, PANE = 125, BIRCH = 126, JUNGLE = 127, ACACIA = 128, BIRCH_SLAB = 129,
         JUNGLE_SLAB = 130, PLATE = 131, NOTE_BLOCK = 132, POPPY = 133, DANDELION = 134, CORNFLOWER = 135, LILY_PAD = 136, SAND = 137,
-        PODZOL = 138, SPRUCE_LEAVES = 139, CHAIN = 140, FLOWER_POT = 141, AZALEA_LEAVES = 142;
+        PODZOL = 138, SPRUCE_LEAVES = 139, CHAIN = 140, FLOWER_POT = 141, AZALEA_LEAVES = 142, DEEPSLATE_STAIRS = 143, SMOOTH_SANDSTONE = 144,
+        CUT_SANDSTONE = 145, YELLOW_TERRACOTTA = 146, ORANGE_TERRACOTTA = 147, PINK_TERRACOTTA = 148, LIGHT_BLUE_TERRACOTTA = 149, CALCITE = 150,
+        OXIDIZED_COPPER = 151, DARK_PRISMARINE = 152, PRISMARINE_STAIRS = 153, MANGROVE = 154, TUFF_BRICKS = 155, QUARTZ_PILLAR = 156, RAIL = 157,
+        IRON_BLOCK = 158, SEA_LANTERN = 159, IRON_TRAPDOOR = 160, WHITE_TILES = 161, BLACKSTONE = 162;
 
     /** Not blocks but creatures that live there: they are spawned once, with the chunk. */
     public static final int VILLAGER = 250, CHILD = 251, GOLEM = 252, CAT = 253, SHEEP = 254, CHICKEN = 255, CREATURES = 250;
