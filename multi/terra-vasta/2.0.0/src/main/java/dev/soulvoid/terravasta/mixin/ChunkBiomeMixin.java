@@ -56,7 +56,16 @@ public abstract class ChunkBiomeMixin {
 
     private static void fill(final LevelChunkSection section, final BiomeResolver resolver, final Climate.Sampler sampler,
         final int qx, final int qy, final int qz) {
-
+        final BiomeBand band = BiomeBand.CURRENT.get();
+        if (band != null && band.tunnels != null) {
+            boolean any = false;
+            for (int i = 0; i < 64 && !any; i++)
+                any = band.tunnel(i & 3, qy + (i >> 4), i >> 2 & 3);
+            if (any) {
+                section.fillBiomesFromNoise((x, y, z, s) -> band.tunnel(x, y, z) ? band.tunnelBiome : resolver.getNoiseBiome(x, y, z, s), sampler, qx, qy, qz);
+                return;
+            }
+        }
         section.fillBiomesFromNoise(resolver, sampler, qx, qy, qz);
 
 

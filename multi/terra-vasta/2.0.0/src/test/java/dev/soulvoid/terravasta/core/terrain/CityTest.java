@@ -155,13 +155,23 @@ class CityTest {
             final long t0 = System.nanoTime();
             final int[] n = new int[2];
             // the whole of the last ring with trees, houses and all
-            m.farBuildings(big.x - 4_096, big.z - 4_096, big.x + 4_096, big.z + 4_096, 0f, (x, z, hw, h, wall, roof, shape) -> ++n[0] < 98_304);
+            m.farBuildings(big.x - 4_096, big.z - 4_096, big.x + 4_096, big.z + 4_096, 0f, (x, z, hw, h, wall, roof, shape) -> ++n[0] < 1_000_000);
             m.farBuildings(big.x - 1_000, big.z - 1_000, big.x + 1_000, big.z + 1_000, 0f, (x, z, hw, h, wall, roof, shape) -> ++n[1] < 16_384);
             if (pass == 1)
                 assertTrue(System.nanoTime() - t0 < 5_000_000_000L, "far boxes are kept");
             System.out.printf("far boxes: %d within 4 km, %d within 1 km (%d ms)%n", n[0], n[1], (System.nanoTime() - t0) / 1_000_000);
             assertTrue(n[0] > 500 && n[1] > 500, "boxes");
-            assertTrue(n[0] < 98_304, "room for every building as far as the trees go");
+            assertTrue(n[0] < 196_608, "room for every building as far as the trees go"); // FarBiomes.STRUCTURE_CAP
+        }
+        for (int style = 0; style < CityStyle.NAMES.length; style++) {
+            final int st = style;
+            final Civ.City c = java.util.Arrays.stream(civ.cities).filter(k -> k.style == st).max(java.util.Comparator.comparingDouble(k -> k.across)).orElse(null);
+            if (c == null)
+                continue;
+            final int[] n = new int[1];
+            m.farBuildings(c.x - 4_096, c.z - 4_096, c.x + 4_096, c.z + 4_096, 0f, (x, z, hw, h, wall, roof, shape) -> ++n[0] < 1_000_000);
+            System.out.printf("%s city: %d far boxes within 4 km%n", CityStyle.NAMES[style], n[0]);
+            assertTrue(n[0] < 196_608, "room for every building of a " + CityStyle.NAMES[style] + " city");
         }
         final long t1 = System.nanoTime();
         final int[] deck = new int[1];

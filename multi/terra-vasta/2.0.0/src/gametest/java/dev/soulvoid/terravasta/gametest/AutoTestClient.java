@@ -285,12 +285,21 @@ public final class AutoTestClient {
 
     }
 
-    private static boolean audited;
+    private static boolean audited, probing;
     private static int loadingTicks;
 
     public static void onTick() {
         if (!ON)
             return;
+        if (!probing && System.getenv("TV_VOXY_PROBE") != null) {
+            // Voxy counts what it draws and what it leaves out, level by level (its shaders are built with that or without)
+            probing = true;
+            try {
+                Class.forName("me.cortex.voxy.client.RenderStatistics").getField("enabled").setBoolean(null, true);
+            } catch (final ReflectiveOperationException e) {
+                LOG.warn("[TV auto] no Voxy to count for: {}", e.toString());
+            }
+        }
         if (!audited && System.getenv("TV_MIXIN_AUDIT") != null) {
             // apply every mixin now (Mixin loads each target class), so a broken target shows on the first tick
             audited = true;
@@ -847,8 +856,18 @@ public final class AutoTestClient {
             folkCheck(cur.name);
         if (sceneTick == 395 && cur.name.startsWith("80"))
             lifeCheck(cur.name);
-        if (sceneTick == 60 && cur.name.startsWith("82"))
+        if (sceneTick == 60 && cur.name.equals("82_villages"))
             villageCheck(cur.where);
+        if ((cur.name.startsWith("82") || cur.name.startsWith("84")) && cur.above < 0) { // in the metro
+            if (sceneTick == 60) {
+                cmd("difficulty hard");
+                cmd("gamerule doMobSpawning true");
+                cmd("time set 18000");
+                cmd("effect give @p night_vision 600 0 true");
+            }
+            if (sceneTick == 395)
+                tunnelCheck(cur.name);
+        }
         if (cur.name.startsWith("83") && sceneTick <= 100) {
             mc.player.getAbilities().flying = true;
             mc.player.setDeltaMovement(0, 0, 0);
@@ -897,7 +916,8 @@ public final class AutoTestClient {
             return;
         }
         if (sceneTick == 391) {
-            LOG.info("[TV auto] voxy tiles {}: {}", cur.name, TvRenderer.INSTANCE.voxyTiles());
+            LOG.info("[TV auto] voxy tiles {}: {}, chunks {}", cur.name, TvRenderer.INSTANCE.voxyTiles(), TvRenderer.INSTANCE.voxyChunks());
+            voxyState();
             stayed = 0;
         }
         if (sceneTick == 398) {
@@ -982,6 +1002,10 @@ public final class AutoTestClient {
         // a big mountain, a coast and an ocean near the spawn (continental worlds spawn on the nearest continent)
         final Minecraft mc0 = Minecraft.getInstance();
         final int sx = (int) mc0.player.getX(), sz = (int) mc0.player.getZ();
+        if (System.getenv("TV_SCENES") != null && System.getenv("TV_SCENES").matches("(84_?\\w*,?)+")) {
+            planCity(m, sx, sz);
+            return;
+        }
         if (System.getenv("TV_SCENES") != null && System.getenv("TV_SCENES").matches("(8[0-9]_?\\w*,?)+")) {
             planLakes(m, sx, sz);
             return;
@@ -1101,10 +1125,11 @@ public final class AutoTestClient {
         SCENES.add(new Scene("81_night", "time set 18000", high, -90f, 12f, 70, false));
         SCENES.add(new Scene("81_night_land", "time set 18000", high, 90f, 12f, 70, false));
         SCENES.add(new Scene("81_day_land", "time set 6000", high, 90f, 12f, 70, false));
-        if (System.getenv("TV_AT") != null) { // x,z,yaw,pitch,height over the ground
-            final double[] a = java.util.Arrays.stream(System.getenv("TV_AT").split(",")).mapToDouble(Double::parseDouble).toArray();
+        int spot = 0;
+        for (final String at : System.getenv().getOrDefault("TV_AT", "").split(";")) { // x,z,yaw,pitch,height over the ground; and the next place
+            final double[] a = at.isEmpty() ? new double[0] : java.util.Arrays.stream(at.split(",")).mapToDouble(Double::parseDouble).toArray();
             if (a.length == 5)
-                SCENES.add(new Scene("82_at", "time set 6000", new int[] {(int) a[0], (int) a[1]}, (float) a[2], (float) a[3], a[4], false));
+                SCENES.add(new Scene("82_at" + (spot++ == 0 ? "" : "_" + spot), "time set 6000", new int[] {(int) a[0], (int) a[1]}, (float) a[2], (float) a[3], a[4], false));
         }
         SCENES.add(new Scene("82_villages", "time set 6000", back, 90f, 12f, 40, false));
         final int[] from = {shore[0] - 9000, shore[1] - 5000};
@@ -1112,6 +1137,170 @@ public final class AutoTestClient {
         for (int x = 0; x < 1600; x += 8)
             top = Math.max(top, m.height(from[0] + x, from[1]));
         SCENES.add(new Scene("83_flight", "time set 6000", from, -90f, 25f, top + 70 - Math.max(m.height(from[0], from[1]), 63), false));
+    }
+
+    /** 2.6 scenes: a city from above and from its streets, the metro under it, and the city left behind; TV_AT=x,z: the city nearest to there. */
+    private static void planCity(final TerrainModel m, final int sx, final int sz) {
+        // or TV_AT=city_church: the nearest city with one
+        final int kindOf = dev.soulvoid.terravasta.core.terrain.Landmarks.kind(System.getenv().getOrDefault("TV_AT", ""));
+        final float[] built = kindOf < 0 ? null : m.nearestLandmark(kindOf, sx, sz);
+        final String[] near = kindOf >= 0 ? new String[] {String.valueOf((int) built[0]), String.valueOf((int) built[1])} : System.getenv().getOrDefault("TV_AT", sx + "," + sz).split(",");
+        final float[] c = m.nearestCity(Integer.parseInt(near[0]), Integer.parseInt(near[1]));
+        final int cx = (int) c[0], cz = (int) c[1];
+        LOG.info("[TV auto] city at {},{}: {}", cx, cz, m.cityShape(cx, cz));
+        SCENES.add(new Scene("84_above", "time set 6000", new int[] {cx, cz}, -60f, 20f, 110, false));
+        for (final String kind : new String[] {"city_church", "domed_hall", "stone_high_rise", "pagoda"}) {
+            final float[] l = m.nearestLandmark(dev.soulvoid.terravasta.core.terrain.Landmarks.kind(kind), cx, cz);
+            if (l != null && Math.hypot(l[0] - cx, l[1] - cz) < 1500)
+                SCENES.add(new Scene("84_landmark", "time set 6000", new int[] {(int) l[0] + 45, (int) l[1] + 45}, 135f, 12f, 35, false));
+        }
+        final float[] at = m.nearestLandmark(dev.soulvoid.terravasta.core.terrain.Landmarks.kind("metro_station"), cx + 300, cz + 200);
+        LOG.info("[TV auto] station at {},{}", (int) at[0], (int) at[1]);
+        SCENES.add(new Scene("84_stairs", "time set 6000", new int[] {(int) at[0], (int) at[1] + 9}, 180f, 30f, 8, false));
+        // the yellow edges of the platforms
+        final java.util.List<int[]> edge = new java.util.ArrayList<>();
+        final int ground = Math.round(at[2]);
+        for (int x0 = (int) at[0] - 64 >> 4 << 4; x0 < at[0] + 64; x0 += 16)
+            for (int z0 = (int) at[1] - 64 >> 4 << 4; z0 < at[1] + 64; z0 += 16)
+                m.ruins(x0, z0, (x, y, z, code) -> {
+                    if (y < ground - 18 && y > ground - 26 && dev.soulvoid.terravasta.core.terrain.Mat.id(code) == dev.soulvoid.terravasta.core.terrain.Mat.YELLOW_CONCRETE)
+                        edge.add(new int[] {x, z, y});
+                });
+        if (!edge.isEmpty()) {
+            final java.util.function.ToDoubleFunction<int[]> off = e -> Math.hypot(e[0] - at[0], e[1] - at[1]);
+            final int[] a = edge.stream().min(java.util.Comparator.comparingDouble(off)).get();
+            final int[] b = edge.stream().max(java.util.Comparator.comparingDouble(e -> Math.hypot(e[0] - a[0], e[1] - a[1]))).get();
+            final float yaw = (float) Math.toDegrees(Math.atan2(a[0] - b[0], b[1] - a[1]));
+            final double up = a[2] + 1 - Math.max(m.height(a[0], a[1]), 63);
+            SCENES.add(new Scene("84_platform", "time set 6000", new int[] {a[0], a[1]}, yaw, 10f, up, false));
+            SCENES.add(new Scene("84_platform_back", "time set 6000", new int[] {b[0], b[1]}, yaw + 180f, 10f, up, false));
+        }
+        SCENES.add(new Scene("84_left", "time set 6000", new int[] {cx - 900, cz}, -90f, 8f, 90, false));
+        SCENES.add(new Scene("84_left_far", "time set 6000", new int[] {cx - 2200, cz}, -90f, 8f, 130, false));
+    }
+
+    /** Monsters in the tunnels' biome and elsewhere near the player, with spawning on; and how much of the biome is dark enough for them. */
+    private static void tunnelCheck(final String name) {
+        final net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        final var dim = mc.level.dimension();
+        final net.minecraft.core.BlockPos at = mc.player.blockPosition();
+        mc.getSingleplayerServer().execute(() -> {
+            final var level = mc.getSingleplayerServer().getLevel(dim);
+            int in = 0, out = 0;
+            for (final var e : level.getEntitiesOfClass(net.minecraft.world.entity.monster.Monster.class, new net.minecraft.world.phys.AABB(at).inflate(128))) {
+                if (level.getBiome(e.blockPosition()).unwrapKey().map(k -> k.location().getPath().equals("city_tunnels")).orElse(false)) {
+                    in++;
+                    LOG.warn("[TV auto] error: a monster in the tunnels: {} at {}", e.getType(), e.blockPosition());
+                } else
+                    out++;
+            }
+            LOG.info("[TV auto] life {}: biome here {}, light {}, {} monsters in the tunnels, {} elsewhere", name, level.getBiome(at).unwrapKey().orElseThrow().location(),
+                level.getMaxLocalRawBrightness(at), in, out);
+        });
+    }
+
+    private static Object field(final Object o, final String name) throws ReflectiveOperationException {
+        for (Class<?> c = o instanceof Class<?> k ? k : o.getClass(); c != null; c = c.getSuperclass())
+            for (final var f : c.getDeclaredFields())
+                if (f.getName().equals(name)) {
+                    f.setAccessible(true);
+                    return f.get(o instanceof Class<?> ? null : o);
+                }
+        throw new NoSuchFieldException(name);
+    }
+
+    /**
+     * Voxy's squares of 512 blocks round the player, south down and east to the right, at heights 0 to 511: the finest level SeedGen has
+     * laid out in their 16 tiles (. none), and what Voxy's renderer makes of them (R waits for itself, L leaf, r leaf that waits for its
+     * children, I has children), with the children it knows of and the ones it still waits for.
+     */
+    private static void voxyMap(final Object sys) throws ReflectiveOperationException {
+        final Object fill = ((java.util.concurrent.atomic.AtomicReference<?>) field(Class.forName("mobius.voxyseedgen.voxy.SeedFill"), "RUNNING")).get();
+        final Object written = fill == null ? null : field(fill, "written");
+        final var levelOf = written == null ? null : written.getClass().getDeclaredMethod("levelOf", int.class, int.class, int.class);
+        if (levelOf != null)
+            levelOf.setAccessible(true);
+        final Object nodes = field(field(sys, "nodeManager"), "manager"), data = field(nodes, "nodeData"), requests = field(nodes, "childRequests");
+        final var active = (it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap) field(nodes, "activeSectionMap");
+        final var id = Class.forName("me.cortex.voxy.common.world.WorldEngine").getMethod("getWorldSectionId", int.class, int.class, int.class, int.class);
+        final var px = Minecraft.getInstance().player.getBlockX() >> 9;
+        final var pz = Minecraft.getInstance().player.getBlockZ() >> 9;
+        for (int z = pz - 4; z <= pz + 4; z++) {
+            final StringBuilder row = new StringBuilder();
+            for (int x = px - 4; x <= px + 4; x++) {
+                int n = 0, lo = 9, hi = -1;
+                for (int k = 0; k < 16 && levelOf != null; k++) {
+                    final int l = (Integer) levelOf.invoke(written, x * 4 + (k & 3), z * 4 + (k >> 2), -1);
+                    if (l >= 0) {
+                        n++;
+                        lo = Math.min(lo, l);
+                        hi = Math.max(hi, l);
+                    }
+                }
+                final int node = active.get((long) id.invoke(null, 4, x, 0, z));
+                String st;
+                if (node == -1)
+                    st = "-";
+                else if ((node & 0xC0000000) == 0x80000000)
+                    st = "R";
+                else {
+                    final int i = node & 0xFFFFFF;
+                    final var ex = data.getClass().getMethod("getNodeChildExistence", int.class);
+                    final var fl = data.getClass().getMethod("isNodeRequestInFlight", int.class);
+                    ex.setAccessible(true);
+                    fl.setAccessible(true);
+                    final boolean waits = (Boolean) fl.invoke(data, i);
+                    st = (node & 0xC0000000) == 0x40000000 ? waits ? "i" : "I" : waits ? "r" : "L";
+                    st += Integer.toHexString((Byte) ex.invoke(data, i) & 255);
+                    if (waits) {
+                        final var rq = data.getClass().getMethod("getNodeRequest", int.class);
+                        rq.setAccessible(true);
+                        final var get = requests.getClass().getMethod("get", int.class);
+                        get.setAccessible(true);
+                        final Object r = get.invoke(requests, rq.invoke(data, i));
+                        final var msk = r.getClass().getMethod("getMsk");
+                        msk.setAccessible(true);
+                        st += "/" + Integer.toHexString((Byte) msk.invoke(r) & 255);
+                        for (final var fd : r.getClass().getDeclaredFields())
+                            if (fd.getType() == byte.class) {
+                                fd.setAccessible(true);
+                                st += "," + Integer.toHexString(fd.getByte(r) & 255);
+                            }
+                    }
+                }
+                row.append(String.format("%-22s", (n == 0 ? "." : n + ":" + lo + "-" + hi) + " " + st));
+            }
+            LOG.info("[TV auto] voxy map {}: {}", z - pz, row);
+        }
+    }
+
+    /** What Voxy itself says about its renderer, if it is there. */
+    private static void voxyState() {
+        try {
+            final Object sys = Class.forName("me.cortex.voxy.client.core.IGetVoxyRenderSystem").getMethod("getNullable").invoke(null);
+            if (sys == null) {
+                LOG.info("[TV auto] voxy: no renderer");
+                return;
+            }
+            final List<String> lines = new ArrayList<>();
+            sys.getClass().getMethod("addDebugInfo", List.class).invoke(sys, lines);
+            lines.forEach(l -> LOG.info("[TV auto] voxy: {}", l));
+            final Object view = sys.getClass().getMethod("getViewport").invoke(sys);
+            Object fog = null;
+            for (Class<?> c = view.getClass(); c != null && fog == null; c = c.getSuperclass())
+                for (final var fd : c.getDeclaredFields())
+                    if (fd.getName().equals("fogParameters")) {
+                        fd.setAccessible(true);
+                        fog = fd.get(view);
+                    }
+            LOG.info("[TV auto] voxy: fog {}, render distance {}", fog, Minecraft.getInstance().gameRenderer.getRenderDistance());
+            if (System.getenv("TV_VOXY_PROBE") != null)
+                voxyMap(sys);
+        } catch (final ClassNotFoundException e) {
+            // no Voxy
+        } catch (final ReflectiveOperationException | RuntimeException e) {
+            LOG.info("[TV auto] voxy: {}", e.toString());
+        }
     }
 
     /** Plants and fish in the water round the player. */

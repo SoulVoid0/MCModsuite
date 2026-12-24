@@ -17,8 +17,8 @@ import dev.soulvoid.terravasta.client.gl.Program;
 
 /**
  * Where Voxy draws the land that Voxy SeedGen has laid out: tiles of 128 x 128 blocks, as far as Voxy's render distance
- * goes. The far terrain leaves those out and carries on from their edge. Both mods are read by reflection; without them,
- * or if a new version of them looks different, the far terrain is drawn everywhere, behind Voxy's.
+ * goes. The far terrain leaves its trees and buildings out there. {@link VoxyLand} knows single chunks, but not as far.
+ * Both mods are read by reflection; without them, or if a new version of them looks different, nothing is left out.
  */
 public final class VoxyMask {
 
@@ -29,6 +29,8 @@ public final class VoxyMask {
     private static final long GRACE = 10_000_000_000L, EVERY = 500_000_000L;
 
     private final boolean on;
+    /** The chunks Voxy has, from SeedGen or not. */
+    final VoxyLand land = new VoxyLand();
     private Field running, writtenOf, dimensionOf;
     private Method holds, ring;
     private Object written; // SeedGen's list of the tiles it has laid out, for `level`
@@ -68,7 +70,7 @@ public final class VoxyMask {
 
     /** Whether the shaders need to look at the mask at all. */
     boolean on() {
-        return on;
+        return on || land.on();
     }
 
     int drawn() {
@@ -152,11 +154,11 @@ public final class VoxyMask {
 
     /** For lod.fsh (its VOXY variant); the mask's texture goes on unit 10. */
     void uniforms(final Program p, final double camX, final double camZ) {
-        if (!on)
+        if (!on())
             return;
         final double span = SIZE * TILE;
-        p.i("uVoxy", 10).f2("uVoxyCam", (float) (camX - Math.floor(camX / span) * span), (float) (camZ - Math.floor(camZ / span) * span))
-            .f2("uVoxyReach", reach, TOP);
+        p.i("uVoxy", 10).i("uVoxyChunks", 11).f2("uVoxyCam", (float) (camX - Math.floor(camX / span) * span), (float) (camZ - Math.floor(camZ / span) * span))
+            .f3("uVoxyReach", reach, land.reach(), TOP);
     }
 
     int texture() {

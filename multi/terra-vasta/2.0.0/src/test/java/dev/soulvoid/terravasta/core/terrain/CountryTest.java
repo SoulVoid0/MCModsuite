@@ -202,6 +202,7 @@ class CountryTest {
         float smallest = Float.MAX_VALUE, biggest = 0f;
         double km = 0;
         final CityPlan.Spot o = new CityPlan.Spot();
+        final int[] tallest = new int[CityStyle.NAMES.length];
         for (final Rural u : country(civ, 40_000)) {
             farms += u.farms.length;
             for (final Civ.City t : u.towns) {
@@ -225,7 +226,9 @@ class CountryTest {
                         if (o.kind != 4 || !seen.add(o.seed))
                             continue;
                         assertNotEquals(CityPlan.TOWERS, o.district, "a tower in a town");
-                        assertTrue(o.h <= 16, "too tall for a town");
+                        if (o.h > tallest[t.style])
+                            System.out.printf("%s town: district %d, special %d, %d blocks tall%n", CityStyle.NAMES[t.style], o.district, o.special, tallest[t.style] = o.h);
+                        assertTrue(o.h <= (o.district == CityPlan.LANDMARK ? 55 : 24), "too tall for a town"); // a church is 34 to 55, a high-rise 70 and up
                         if (o.district == CityPlan.HOUSES)
                             houses++;
                         else
@@ -263,7 +266,7 @@ class CountryTest {
                 for (int x = -e; x <= e; x++) {
                     CityPlan.spot(c, c.x + x, c.z + z, o);
                     kind[(z + e) * w + x + e] = (byte) o.kind;
-                    if (o.kind == 4 && o.fa == o.fw / 2 && o.fb == (o.front == 2 ? 0 : o.fd - 1) && Math.max(Math.abs(x), Math.abs(z)) < e - 20)
+                    if (o.kind == 4 && o.front >= 2 && o.fa == o.fw / 2 && o.fb == (o.front == 2 ? 0 : o.fd - 1) && Math.max(Math.abs(x), Math.abs(z)) < e - 20)
                         front.put(o.seed, new int[] {x, z, o.front});
                 }
             final boolean[] seen = new boolean[w * w];
@@ -430,6 +433,12 @@ class CountryTest {
                     m.ruins((mx + cx) << 4, (mz + cz) << 4, (x, y, z, code) -> count(loot, code));
             });
         }
+        // the towers of a city that has them: not every kind does
+        final Civ.City tall = Arrays.stream(civ.cities).filter(c -> c.style == CityStyle.AMERICAN).findFirst().orElseThrow();
+        IntStream.range(-10, 11).parallel().forEach(cz -> {
+            for (int cx = -10; cx <= 10; cx++)
+                m.ruins((tall.x >> 4) + cx << 4, (tall.z >> 4) + cz << 4, (x, y, z, code) -> count(loot, code));
+        });
         // every kind of lone building
         final boolean[] done = new boolean[SitePlan.NAMES.length];
         for (final Rural u : country(civ, 24_000)) {

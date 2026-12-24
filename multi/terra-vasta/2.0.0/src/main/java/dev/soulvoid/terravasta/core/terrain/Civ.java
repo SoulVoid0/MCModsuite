@@ -54,6 +54,8 @@ final class Civ {
         /** The continent it stands on; null for a town (its ground is checked before it is built). */
         Civ civ;
         final int ground, seed, zone, shape;
+        /** What its buildings are like, see {@link CityStyle}. */
+        final int style;
         final boolean town;
         /** Widths of its streets and avenues, and half the width of the two boulevards (those of the road they lead into). */
         final int street, avenue, boulevard;
@@ -101,6 +103,7 @@ final class Civ {
             seed = o.seed;
             zone = o.zone;
             shape = o.shape;
+            style = o.style;
             town = o.town;
             street = o.street;
             avenue = o.avenue;
@@ -130,6 +133,7 @@ final class Civ {
             this.seed = seed;
             this.zone = zone;
             this.town = town;
+            style = CityStyle.of(zone, rnd(40));
             street = town ? 7 : CityPlan.STREET;
             avenue = town ? 9 : CityPlan.AVENUE;
             boulevard = town ? 4 : CityPlan.BOULEVARD;

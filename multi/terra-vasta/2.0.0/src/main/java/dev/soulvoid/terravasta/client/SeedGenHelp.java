@@ -62,8 +62,11 @@ public final class SeedGenHelp {
         return Math.max(min, f);
     }
 
-    /** How far below the surface a chunk's sections can still show beside it, on a cliff. */
-    private static final int CLIFF = 96;
+    /**
+     * How far below the lowest ground in and round a real chunk Voxy still gets it. Little, for the same reason as {@link
+     * #UNDER}; 96 blocks stood as a wall of rock and caves round all land that had been visited.
+     */
+    private static final int CLIFF = 12;
 
     /** The lowest section of a real chunk that can be seen from afar, by the height of its ground; all of them in low worlds. */
     public static int lowestSection(final LevelChunk chunk) {
@@ -72,6 +75,19 @@ public final class SeedGenHelp {
         int low = Integer.MAX_VALUE;
         for (int i = 0; i < 256; i += 5) // every fifth column: 16 and 5 share no factor, so they spread over the chunk
             low = Math.min(low, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, i & 15, i >> 4));
+        // what stands beside it may be lower: a cliff
+        final TerrainModel m = TvClientState.model(chunk.getLevel().dimension().location());
+        if (m != null) {
+            m.beginFar(1024); // without rivers and roads, which would be laid out for it; the chunk's own columns know them
+            try {
+                final int x = chunk.getPos().getMinBlockX(), z = chunk.getPos().getMinBlockZ();
+                for (int dz = -1; dz <= 2; dz++)
+                    for (int dx = -1; dx <= 2; dx++)
+                        low = Math.min(low, (int) m.height(x + dx * 16, z + dz * 16));
+            } finally {
+                m.endFar();
+            }
+        }
         return low - CLIFF >> 4;
     }
 

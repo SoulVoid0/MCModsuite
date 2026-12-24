@@ -50,6 +50,7 @@ neoForge {
             systemProperty 'terravasta.autotest', 'true'
             systemProperty 'terravasta.gputime', 'true'
             jvmArgument "-Xmx${System.getenv('TV_HEAP') ?: '6G'}"
+            if (System.getenv('TV_VOXY_PROBE')) systemProperty 'voxyseedgen.probe', 'true'
             if (System.getenv('TV_JFR')) jvmArgument "-XX:StartFlightRecording=filename=${System.getenv('TV_JFR')},settings=profile"
         }
     }

@@ -30,9 +30,7 @@ out float vAlpha;
 out float vWater;
 #ifdef VOXY
 out float vSunk;
-uniform sampler2D uVoxy;     // see lod.fsh
-uniform vec2 uVoxyCam;
-uniform vec2 uVoxyReach;
+#include voxy.glsl
 #endif
 
 const vec2 Q[6] = vec2[6](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
@@ -132,7 +130,15 @@ void main() {
         vec3 wc = known ? pal(b, 2).rgb : vec3(0.15, 0.35, 0.65);
         // vanilla's water: the biome's colour times the mean of the water texture, and as see-through as that texture
         col = wc * 0.69;
-        vAlpha = 0.7;
+        // over a deep bed, which is black, it is painted as one with it: at a flat angle that bed lies tens of kilometres
+        // off, pale with haze or past the last ring, and the sea had light and dark stripes
+        float deep = smoothstep(15.0, 40.0, wl - h);
+        vAlpha = mix(0.7, 1.0, deep);
+#ifdef VOXY
+        col *= mix(1.0, 0.9, deep); // Voxy lays its water under the game's, which makes both lighter
+#else
+        col *= mix(1.0, 0.73, deep);
+#endif
         vWater = 1.0;
         bool frozen = known && pal(b, 2).a > 0.5 && wl >= snowLine(pal(b, 0).a);
         if (frozen) { col = vec3(0.62, 0.74, 0.92); vAlpha = 0.97; vWater = 0.0; }
@@ -207,13 +213,11 @@ void main() {
     vColor = col;
     float sink = 0.0;
 #ifdef VOXY
-    // Voxy draws this land: keep it, but lower, so that a gap in Voxy's shows ground and not the sky
-    vSunk = 0.0;
-    if (dot(cc, cc) < uVoxyReach.x * uVoxyReach.x && top < uVoxyReach.y
-        && texelFetch(uVoxy, ivec2(floor((cc + uVoxyCam) / 128.0)) & 511, 0).r > 0.5) {
-        vSunk = 1.0;
+    // where Voxy draws this land, keep it, but lower: a gap in Voxy's shows ground and not the sky, and what of Voxy's
+    // lies deep under it is left out (client.VoxyDepth)
+    vSunk = 1.0;
+    if (top < uVoxyReach.z && voxyAt(cc))
         sink = 2.0 + 0.125 * uCellF;
-    }
     rel.y -= sink;
 #endif
     vec4 clip = uProjView * vec4(rel, 1.0);

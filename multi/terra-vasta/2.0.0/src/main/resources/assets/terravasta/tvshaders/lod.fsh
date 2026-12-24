@@ -8,7 +8,7 @@ in float vW;
 in float vAlpha;
 in float vWater;
 #ifdef VOXY
-in float vSunk;                    // 1 = ground drawn lower, under what Voxy draws
+in float vSunk;                    // 1 = drawn where Voxy draws too
 #endif
 out vec4 oColor;
 #ifdef GL_ARB_conservative_depth
@@ -16,14 +16,11 @@ layout(depth_greater) out float gl_FragDepth; // see depth.glsl
 #endif
 uniform vec3 uLight;               // vanilla's light on open ground right now (client.FarLight)
 #ifdef VOXY
-uniform sampler2D uVoxy;           // 1 = Voxy draws this 128 x 128 tile (client.VoxyMask), wrapping round every 512 tiles
-uniform vec2 uVoxyCam;             // the camera in that texture, in blocks
-uniform vec2 uVoxyReach;           // how far Voxy draws, and the height it draws up to
+#include voxy.glsl
 #endif
 void main() {
 #ifdef VOXY
-    if (vSunk < 0.5 && dot(vRel.xz, vRel.xz) < uVoxyReach.x * uVoxyReach.x && vRel.y + uCamY < uVoxyReach.y
-        && texelFetch(uVoxy, ivec2(floor((vRel.xz - vNormal.xz * step(abs(vNormal.y), 0.001) * 0.01 + uVoxyCam) / 128.0)) & 511, 0).r > 0.5)
+    if (vSunk < 0.5 && vRel.y + uCamY < uVoxyReach.z && voxyAt(vRel.xz - vNormal.xz * step(abs(vNormal.y), 0.001) * 0.01))
         discard;
 #endif
     vec3 n = normalize(vNormal);

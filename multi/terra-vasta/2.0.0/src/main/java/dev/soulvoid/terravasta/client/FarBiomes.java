@@ -39,11 +39,11 @@ import dev.soulvoid.terravasta.core.terrain.TerrainModel;
  */
 public final class FarBiomes {
 
-    public static final int MAX_BIOMES = 1024, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 256;
+    public static final int MAX_BIOMES = 1024, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 512;
     public static final int TREE_CAP = TREE_W * TREE_H / 2;
     private static final int[] CAP_PER_CELL = {3, 2, 1, 1};
     /** Buildings per ring: enough for every house of a city over the whole of the last tree ring. */
-    private static final int STRUCTURE_CAP = 98304;
+    private static final int STRUCTURE_CAP = 196_608;
     /** The trees and buildings of a ring are kept in TILES x TILES squares, so that only those in view are drawn. */
     public static final int TILES = 16;
     public static final int UNKNOWN = 0xFFFF;

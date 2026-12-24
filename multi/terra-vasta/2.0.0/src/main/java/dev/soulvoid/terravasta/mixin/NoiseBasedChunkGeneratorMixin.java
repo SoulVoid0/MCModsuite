@@ -99,8 +99,13 @@ public abstract class NoiseBasedChunkGeneratorMixin {
                 lo = Math.min(lo, h);
                 hi = Math.max(hi, h);
             }
-        dev.soulvoid.terravasta.worldgen.BiomeBand.CURRENT.set(new dev.soulvoid.terravasta.worldgen.BiomeBand(
-            Math.floorDiv((int) lo - 128, 16), Math.floorDiv((int) hi + 64, 16)));
+        final dev.soulvoid.terravasta.worldgen.BiomeBand band = new dev.soulvoid.terravasta.worldgen.BiomeBand(
+            Math.floorDiv((int) lo - 128, 16), Math.floorDiv((int) hi + 64, 16));
+        band.tunnelBiome = structures.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME)
+            .getHolder(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("terravasta", "city_tunnels")).orElse(null);
+        if (band.tunnelBiome != null)
+            band.tunnels = model.tunnels(cp.getMinBlockX(), cp.getMinBlockZ());
+        dev.soulvoid.terravasta.worldgen.BiomeBand.CURRENT.set(band);
     }
 
     @Inject(method = "doCreateBiomes", at = @At("RETURN"), require = 0)

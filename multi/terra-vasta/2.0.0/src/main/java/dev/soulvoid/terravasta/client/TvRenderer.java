@@ -123,6 +123,11 @@ public final class TvRenderer {
         return voxy == null ? 0 : voxy.drawn();
     }
 
+    /** How many chunks Voxy has round here. */
+    public int voxyChunks() {
+        return voxy == null ? 0 : voxy.land.chunks();
+    }
+
     private void compile() {
         if (sky != null)
             return;
@@ -143,6 +148,7 @@ public final class TvRenderer {
         final ClientLevel level = mc.level;
         frameOk = false;
         effects = lodDrawn = cloudsDrawn = false;
+        VoxyDepth.none();
         if (level == null || !ClientMc.overworldSky(level))
             return;
         final RenderTarget main = ClientMc.mainTarget();
@@ -221,8 +227,11 @@ public final class TvRenderer {
             Gl.bindEmptyVao();
             mask.update(mc, level, camX, camZ);
             voxy.update(level, camX, camZ);
-            if (voxy.on())
+            voxy.land.update(level, model, camX, camZ);
+            if (voxy.on()) {
                 Gl.bind2D(10, voxy.texture());
+                Gl.bind2D(11, voxy.land.texture());
+            }
             voxy.uniforms(lod, camX, camZ);
             Gl.bind2D(6, mask.texture());
             lod.i("uMask", 6).f2("uMaskRel", (float) (mask.originCX * 16.0 - camX), (float) (mask.originCZ * 16.0 - camZ))
@@ -232,6 +241,14 @@ public final class TvRenderer {
             Gl.bind2D(8, biomes.paletteTex);
             lod.i("uTreeRings", biomes.active() && Config.get(Config.LOD_TREES, true) ? FarBiomes.TREE_RINGS : 0);
             far.draw(lod, biomes, inView, camX, camY, camZ, 0);
+            if (voxy.on()) {
+                targets.copyGround();
+                // and the water over it: where only a part of a sea is loaded, Voxy's water ends in walls down to its floor
+                targets.bind(targets.groundFbo);
+                far.draw(lod, biomes, inView, camX, camY, camZ, 1);
+                targets.bind(targets.lodFbo);
+                VoxyDepth.ground(targets.groundDepth, projView, lodFar);
+            }
             if (biomes.active() && (Config.get(Config.LOD_TREES, true) || Config.get(Config.LOD_STRUCTURES, true))) {
                 tree.use();
                 commonUniforms(tree);
