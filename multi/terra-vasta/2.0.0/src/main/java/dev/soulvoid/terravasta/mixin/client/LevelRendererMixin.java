@@ -122,7 +122,7 @@ public abstract class LevelRendererMixin {
             return p;
         final var level = Minecraft.getInstance().level;
         final WeatherField f = level == null ? null : LocalWeather.field(level);
-        if (f != null && f.rain(pos.getX(), pos.getZ(), level.getGameTime(), dev.soulvoid.terravasta.weather.LocalWeather.globalRain(level), dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(level), Config.showers()) < 0.15f)
+        if (f != null && LocalWeather.rainAt(level, f, pos.getX(), pos.getZ()) < 0.15f)
             return Biome.Precipitation.NONE;
         return p;
     }

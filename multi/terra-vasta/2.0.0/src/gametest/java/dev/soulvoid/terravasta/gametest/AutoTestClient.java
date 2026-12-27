@@ -326,6 +326,10 @@ public final class AutoTestClient {
         }
         ticks++;
         final TerrainModel m = TvClientState.model(mc.level.dimension().location());
+        if (System.getenv("TV_PAINT") != null) {
+            PaintCheck.tick(ticks);
+            return;
+        }
         if (System.getenv("TV_PLAIN") != null) { // no searches or scenes: look round the start as a player would, then tell the memory in use
             if (ticks % 100 == 0)
                 cmd("execute as @p at @s run tp @s ~48 ~ ~");
@@ -927,8 +931,8 @@ public final class AutoTestClient {
                 for (int dx = -2048; dx <= 2048; dx += 64)
                     for (int dz = -2048; dz <= 2048; dz += 64) {
                         final int x = (int) mc.player.getX() + dx, z = (int) mc.player.getZ() + dz;
-                        if (f.cloud(x, z, mc.level.getGameTime(), dev.soulvoid.terravasta.weather.LocalWeather.globalRain(mc.level), dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(mc.level)) > 0.04f) covered++;
-                        if (f.rain(x, z, mc.level.getGameTime(), dev.soulvoid.terravasta.weather.LocalWeather.globalRain(mc.level), dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(mc.level), Config.showers()) > 0.15f) raining++;
+                        if (dev.soulvoid.terravasta.weather.LocalWeather.cloudAt(mc.level, f, x, z) > 0.04f) covered++;
+                        if (dev.soulvoid.terravasta.weather.LocalWeather.rainAt(mc.level, f, x, z) > 0.15f) raining++;
                         n++;
                     }
             LOG.info("[TV auto] weather: rainLevel {} field {} cloudsActive {} cloudsDrawn {} covered {}/{} raining {}/{} localRain {}",
@@ -2241,7 +2245,7 @@ public final class AutoTestClient {
         }
     }
 
-    private static void shot(final String name) {
+    static void shot(final String name) {
         final Minecraft mc = Minecraft.getInstance();
 
 

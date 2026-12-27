@@ -339,7 +339,7 @@ public final class TvRenderer {
             f = new WeatherField(model != null ? model.s : 0x5eed1234);
         final float rainG = dev.soulvoid.terravasta.weather.LocalWeather.globalRain(level);
         final float thunderG = dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(level);
-        cloudGrid.update(f, level.getGameTime(), pt, rainG, thunderG, local && Config.showers(), camX, camZ);
+        cloudGrid.update(f, ClientWeather.clock(pt), rainG, thunderG, local && Config.showers(), camX, camZ);
 
         // clouds march at half resolution (the most expensive pass), then get scaled up onto the frame
         targets.bindHalf(targets.cloudHalfFbo);

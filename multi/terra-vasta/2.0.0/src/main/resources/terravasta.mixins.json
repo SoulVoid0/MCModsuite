@@ -19,6 +19,8 @@
     "LevelChunkMixin",
     "LevelChunkSectionMixin",
     "LevelWeatherMixin",
+    "ServerWeatherMixin",
+    "WeatherCheckMixin",
     "NoiseChunkMixin",
     "SurfaceSystemMixin",
     "WorldGenRegionMixin",

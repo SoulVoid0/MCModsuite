@@ -27,6 +27,7 @@ public final class TerraVastaNeoForgeClient {
 
     public static void init(final IEventBus modBus) {
         TvClient.init();
+        dev.soulvoid.terravasta.client.paint.PaintClient.register(modBus);
         modBus.addListener(RegisterKeyMappingsEvent.class, e -> e.register(TvClient.SPOOKY_KEY));
 
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, e -> TvClient.tick());

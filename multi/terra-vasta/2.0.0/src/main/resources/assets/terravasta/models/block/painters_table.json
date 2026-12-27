@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "terravasta:block/painters_table_front",
+    "up": "terravasta:block/painters_table_top",
+    "down": "minecraft:block/oak_planks",
+    "north": "terravasta:block/painters_table_front",
+    "south": "terravasta:block/painters_table_side",
+    "east": "terravasta:block/painters_table_side",
+    "west": "terravasta:block/painters_table_side"
+  }
+}

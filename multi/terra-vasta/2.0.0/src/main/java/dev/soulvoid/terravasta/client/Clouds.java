@@ -28,10 +28,13 @@ public final class Clouds {
     private int frame;
     public final int[] originX = new int[3], originZ = new int[3];
 
+    /** Climate grid points a side in weather.glsl: enough for the widest column grid, wherever the camera is in its cell. */
+    private static final int BIAS_N = 10;
+    private static final float[] BIAS = new float[BIAS_N * BIAS_N];
+
     /** Uniforms of weather.glsl. */
-    public static void weatherUniforms(final Program p, final WeatherField f, final long gameTime, final float partial,
+    public static void weatherUniforms(final Program p, final WeatherField f, final double t, final double camX, final double camZ,
                                        final float rain, final float thunder, final boolean showers) {
-        final double t = gameTime + partial;
         final double ox = f.windX() * t, oz = f.windZ() * t;
         final double ox2 = ox * 1.6, oz2 = oz * 1.6;
         final double c1 = Math.ceil(ox), c2 = Math.ceil(oz), c3 = Math.ceil(ox2), c4 = Math.ceil(oz2);
@@ -40,10 +43,16 @@ public final class Clouds {
         p.f4("uWindF", (float) (c1 - ox), (float) (c2 - oz), (float) (c3 - ox2), (float) (c4 - oz2));
         final float rt = WeatherField.rainThreshold(rain, thunder, showers);
         p.f2("uWeatherT", WeatherField.cloudThreshold(rain, thunder), rt);
+        // what the climate adds, at the grid points around the camera
+        final int gx = ((int) Math.floor(camX) >> WeatherField.GRID_SHIFT) - BIAS_N / 2 + 1, gz = ((int) Math.floor(camZ) >> WeatherField.GRID_SHIFT) - BIAS_N / 2 + 1;
+        final float a = WeatherField.afternoon(t);
+        for (int i = 0; i < BIAS_N * BIAS_N; i++)
+            BIAS[i] = f.bias(gx + i % BIAS_N, gz + i / BIAS_N, a);
+        p.i2("uBiasO", gx, gz).fa("uBias", BIAS);
     }
 
     /** Bakes the column grids around the camera for this frame's wind offset. */
-    public void update(final WeatherField f, final long gameTime, final float pt, final float rain, final float thunder,
+    public void update(final WeatherField f, final double clock, final float rain, final float thunder,
                        final boolean showers, final double camX, final double camZ) {
         if (tex < 0) {
             tex = GL11.glGenTextures();
@@ -60,7 +69,7 @@ public final class Clouds {
         GlState.depthTest(false);
         GlState.blend(false);
         gen.use();
-        weatherUniforms(gen, f, gameTime, pt, rain, thunder, showers);
+        weatherUniforms(gen, f, clock, camX, camZ, rain, thunder, showers);
         for (int L = 0; L < 3; L++) {
             // the two coarse grids move so little in a frame that each is baked every other frame
             if (L > 0 && frame > 1 && (frame + L & 1) != 0)

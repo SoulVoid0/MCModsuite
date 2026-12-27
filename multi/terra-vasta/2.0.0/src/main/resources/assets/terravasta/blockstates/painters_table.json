@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "terravasta:block/painters_table"
+    },
+    "facing=east": {
+      "model": "terravasta:block/painters_table",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "terravasta:block/painters_table",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "terravasta:block/painters_table",
+      "y": 270
+    }
+  }
+}

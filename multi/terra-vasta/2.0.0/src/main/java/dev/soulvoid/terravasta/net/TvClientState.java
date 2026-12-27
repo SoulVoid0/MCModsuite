@@ -19,7 +19,7 @@ public final class TvClientState {
         dimension = info.dimension();
         if (info.terraVasta()) {
             model = TerrainModel.get(info.seed(), info.settings());
-            weather = new WeatherField(model.s);
+            weather = new WeatherField(model);
             localWeather = info.localWeather();
         } else {
             model = null;
@@ -30,6 +30,7 @@ public final class TvClientState {
     }
 
     public static void clear() {
+        clock = null;
         dimension = null;
         model = null;
         weather = null;
@@ -46,6 +47,18 @@ public final class TvClientState {
     // nullable
     public static WeatherField weather(final ResourceLocation dim) {
         return localWeather && dim.equals(dimension) ? weather : null;
+    }
+
+    private static volatile WeatherPayload clock;
+
+    public static void accept(final WeatherPayload p) {
+        clock = p;
+    }
+
+    /** The weather clock when the time of day is {@code day}: what the server last said, and the time since. */
+    public static long clock(final long day) {
+        final WeatherPayload p = clock;
+        return p == null || !p.dimension().equals(dimension) ? day : p.clock() + dev.soulvoid.terravasta.weather.WeatherClock.passed(p.day(), day);
     }
 
     public static int version() {
