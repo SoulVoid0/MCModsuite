@@ -88,6 +88,7 @@ public final class FarSample {
                 if (col.city != 0 && cell <= 16)
                     switch (m.cityGround(ox + i * cell + cell / 2, oz + j * cell + cell / 2, col.continentId)) {
                         case 1 -> set(rgb, 0.25f, 0.26f, 0.27f); // streets
+                        case 4 -> set(rgb, 0.50f, 0.48f, 0.46f); // the gravel ones of a town
                         case 2 -> set(rgb, 0.46f, 0.46f, 0.45f);
                         case 3 -> set(rgb, 0.36f, 0.45f, 0.24f); // overgrown lots
                         default -> {
@@ -98,9 +99,9 @@ public final class FarSample {
                     if (road > 0.02f) { // asphalt
                         h[t + 3] = road;
                         set(rgb, 0.27f, 0.27f, 0.28f);
-                    } else if (road < -0.02f) { // a lane
+                    } else if (road < -0.02f) { // gravel
                         h[t + 3] = -road;
-                        set(rgb, 0.27f, 0.27f, 0.28f);
+                        set(rgb, 0.50f, 0.48f, 0.46f);
                     }
                 }
                 c[t] = (byte) Math.round(clamp01(rgb[0]) * 255f);

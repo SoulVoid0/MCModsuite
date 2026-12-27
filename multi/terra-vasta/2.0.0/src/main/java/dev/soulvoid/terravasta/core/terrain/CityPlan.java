@@ -446,7 +446,13 @@ final class CityPlan {
     static void street(final Civ.City c, final int x, final int z, final Spot o, final boolean heaps, final Mat.Sink sink) {
         final int G = floorY(c), s = c.seed;
         if (o.boulevard) {
-            RoadPlan.surface(sub(s, 12), x, G, z, c.town ? RoadNet.COUNTRY : RoadNet.HIGHWAY, o.across, o.along, false, sink);
+            RoadPlan.surface(sub(s, 12), x, G, z, c.town ? RoadNet.COUNTRY : RoadNet.HIGHWAY, c.town, o.across, o.along, false, sink);
+            if (heaps)
+                rubble(c, x, z, sink);
+            return;
+        }
+        if (c.town) { // a small town has gravel streets
+            RoadPlan.surface(sub(s, 12), x, G, z, RoadNet.COUNTRY, true, 2f, 0f, false, sink);
             if (heaps)
                 rubble(c, x, z, sink);
             return;

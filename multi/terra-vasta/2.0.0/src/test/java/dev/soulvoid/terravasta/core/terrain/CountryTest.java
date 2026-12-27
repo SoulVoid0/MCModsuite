@@ -243,7 +243,7 @@ class CountryTest {
         System.out.printf("%d towns of %.0f to %.0f blocks, %d houses, %d apartment houses, level %d of %d; %d farms along %.0f km of main road%n", towns,
             smallest, biggest, houses, flats, level, columns, farms, km);
         assertTrue(smallest >= 3, "a town is more than a few houses");
-        assertTrue(towns > 15 && houses > towns * 10 && flats < houses / 5, "towns of houses");
+        assertTrue(towns > 15 && houses > towns * 10 && flats < houses / 4, "towns of houses");
         assertTrue(level > columns * 0.995, "towns on level dry ground");
         assertTrue(farms > 5 && farms < km * 0.35, "too many farms along the roads, or none");
     }

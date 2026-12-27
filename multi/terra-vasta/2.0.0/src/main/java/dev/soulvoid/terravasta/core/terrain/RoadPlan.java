@@ -9,7 +9,7 @@ import dev.soulvoid.terravasta.core.noise.Noise;
 /**
  * The blocks of the abandoned roads and fences, as a pure function of the position. Highways are 18 blocks of cracked
  * asphalt with a double yellow line, lane marks and what is left of the guard rails; country roads are 7 wide, lanes
- * 3. All of them are the same grey. All of them are broken up: moss and grass grow over some stretches, others have crumbled to gravel and
+ * 3. Lanes, side roads and the streets of small towns are gravel. All of them are broken up: moss and grass grow over some stretches, others have crumbled to gravel and
  * cobble, there are potholes and ragged edges. Over water and deep hollows they run on bridges with piers, some of
  * whose deck has fallen in.
  */
@@ -30,19 +30,22 @@ final class RoadPlan {
      *
      * @param across signed distance from the middle of the road
      * @param along  distance along it
+     * @param gravel laid with gravel, not asphalt
      * @param deck   on a bridge: no potholes, nothing grows through
      */
-    static void surface(final int s, final int x, final int y, final int z, final int cls, final float across, final float along, final boolean deck,
+    static void surface(final int s, final int x, final int y, final int z, final int cls, final boolean gravel, final float across, final float along, final boolean deck,
                         final Mat.Sink sink) {
         final float r = h01(s, x, 1, z), r2 = h01(s, x, 2, z);
         // growth and wear come in patches; the edges go first
         final float edge = smoothstep(0.55f, 1f, Math.abs(across) / RoadNet.HALF[cls]);
         final float green = fbm(sub(s, 1), x, 0f, z, 0f, 46, 3, 0.5f) + 0.16f * edge + 0.22f * (r - 0.5f);
         final float worn = fbm(sub(s, 2), x, 0f, z, 0f, 27, 3, 0.5f) + 0.12f * edge + 0.18f * (r2 - 0.5f);
-        if (cls == RoadNet.LANE) {
-            // narrow, cracked, grown over in whole stretches
-            final int m = green > 0.27f ? (r < 0.55f ? Mat.GRASS : r < 0.8f ? Mat.MOSS : Mat.COARSE_DIRT)
-                : worn > 0.26f && r2 < 0.18f ? Mat.GRAVEL : Mat.GRAY_CONCRETE;
+        if (gravel) {
+            // two wheel tracks, and between them and at the edges what has grown up since; washed out to dirt and stones in places
+            final float a = Math.abs(across), track = cls == RoadNet.LANE ? 0.6f : 1.6f;
+            final float grown = green + (a < 0.4f * track ? 0.10f : 0f) + (a > RoadNet.HALF[cls] - 0.9f ? 0.12f : 0f);
+            final int m = !deck && grown > 0.30f ? (r < 0.6f ? Mat.GRASS : r < 0.85f ? Mat.COARSE_DIRT : Mat.MOSS)
+                : worn > 0.24f && r2 < 0.45f ? (r < 0.6f ? Mat.COARSE_DIRT : r < 0.85f ? Mat.COBBLE : Mat.ANDESITE) : r2 < 0.05f ? Mat.COBBLE : r2 < 0.09f ? Mat.ANDESITE : Mat.GRAVEL;
             sink.set(x, y, z, m);
             if (m == Mat.GRASS && r2 < 0.35f)
                 sink.set(x, y + 1, z, Mat.SHORT_GRASS);
@@ -101,13 +104,13 @@ final class RoadPlan {
         // the ground as it is really built: it slopes down for a few blocks where a bridge begins
         final int y = model.top(x, z);
         if (wet || gone(ground, y, bed)) {
-            bridge(s, civ, x, z, c, v, along, Math.max(Math.round(bed), wet ? (int) Math.ceil(water) + 2 : Integer.MIN_VALUE) - 1,
+            bridge(s, civ, x, z, c, h.gravel[c], v, along, Math.max(Math.round(bed), wet ? (int) Math.ceil(water) + 2 : Integer.MIN_VALUE) - 1,
                 wet ? ground : Math.min(ground, y + 1f), sink);
             return;
         }
         for (int up = 1; up <= 3; up++)
             sink.set(x, y + up, z, Mat.AIR);
-        surface(s, x, y, z, c, v, along, false, sink);
+        surface(s, x, y, z, c, h.gravel[c], v, along, false, sink);
         // guard rails along the highways, open where another road comes in
         if (c == RoadNet.HIGHWAY && model.column(x, z).city == 0 && rail(s, civ, x, z, null))
             sink.set(x, y + 1, z, Mat.fence(Mat.ANDESITE_WALL, rail(s, civ, x, z - 1, null), rail(s, civ, x + 1, z, null), rail(s, civ, x, z + 1, null),
@@ -128,7 +131,7 @@ final class RoadPlan {
             return;
         }
         sink.set(x, y - 1, z, lining(s, x, y - 1, z));
-        surface(s, x, y, z, c, h.v[c], h.along[c], true, sink);
+        surface(s, x, y, z, c, h.gravel[c], h.v[c], h.along[c], true, sink);
         // a row of lamps down the middle (one down each side of a highway); in most stretches they are long gone
         final boolean lamp = top > roof && mod(h.along[c], 14f) < 1f && Math.abs(c == RoadNet.HIGHWAY ? a - 3.5f : h.v[c]) < 0.5f
             && fbm(sub(s, 9), x, 0f, z, 0f, 60, 2, 0.5f) > 0.02f && h01(s, x, 11, z) < 0.6f;
@@ -169,7 +172,7 @@ final class RoadPlan {
 
     private static final ThreadLocal<Civ.RoadHit> HIT = ThreadLocal.withInitial(Civ.RoadHit::new);
 
-    private static void bridge(final int s, final Civ civ, final int x, final int z, final int c, final float v, final float along, final int y, final float ground,
+    private static void bridge(final int s, final Civ civ, final int x, final int z, final int c, final boolean gravel, final float v, final float along, final int y, final float ground,
                                final Mat.Sink sink) {
         final float half = RoadNet.HALF[c];
         // parts of the deck have fallen in, rarely all across it
@@ -177,14 +180,14 @@ final class RoadPlan {
         final int floor = (int) Math.floor(ground) - 3;
         if (c == RoadNet.LANE) {
             if (!hole)
-                sink.set(x, y, z, Mat.GRAY_CONCRETE);
+                sink.set(x, y, z, Mat.SPRUCE); // planks: gravel would not stay up
             if (Math.abs(v) > half - 0.8f && mod(along, 8f) < 1f)
                 for (int py = y + 1; py > floor && py > y - 40; py--)
                     sink.set(x, py, z, py == y + 1 ? Mat.SPRUCE_FENCE : Mat.SPRUCE_LOG);
             return;
         }
         if (!hole) {
-            surface(s, x, y, z, c, v, along, true, sink);
+            surface(s, x, y, z, c, gravel, v, along, true, sink);
             sink.set(x, y - 1, z, h01(s, x, 7, z) < 0.2f ? Mat.MOSSY : Mat.STONE_BRICKS);
             if (rail(s, civ, x, z, c))
                 sink.set(x, y + 1, z, Mat.fence(Mat.STONE_BRICK_WALL, rail(s, civ, x, z - 1, c), rail(s, civ, x + 1, z, c), rail(s, civ, x, z + 1, c), rail(s, civ, x - 1, z, c)));

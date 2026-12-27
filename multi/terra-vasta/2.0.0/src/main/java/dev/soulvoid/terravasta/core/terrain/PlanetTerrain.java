@@ -471,7 +471,7 @@ final class PlanetTerrain {
             return 0;
         final CityPlan.Spot o = spots.get()[0];
         CityPlan.spot(c, x, z, o);
-        return o.kind == 5 ? PublicPlan.ground(o.place, o.u, o.v) : o.kind;
+        return o.kind == 5 ? PublicPlan.ground(o.place, o.u, o.v) : o.kind == 1 && c.town ? 4 : o.kind;
     }
 
     /** See {@link TerrainModel#roadStart}. */
