@@ -238,7 +238,7 @@ public final class AutoTestClient {
 
     }
 
-    private static void cmd(final String c) {
+    static void cmd(final String c) {
         final MinecraftServer s = Minecraft.getInstance().getSingleplayerServer();
 
 
@@ -326,6 +326,10 @@ public final class AutoTestClient {
         }
         ticks++;
         final TerrainModel m = TvClientState.model(mc.level.dimension().location());
+        if (System.getenv("TV_GEO") != null) {
+            GeoCheck.tick(ticks, m);
+            return;
+        }
         if (System.getenv("TV_PAINT") != null) {
             PaintCheck.tick(ticks);
             return;

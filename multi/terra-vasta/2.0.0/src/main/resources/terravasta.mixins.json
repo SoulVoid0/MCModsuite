@@ -42,6 +42,9 @@
     "SectionSharingMixin",
     "StepUpMixin",
     "ChunkBiomeMixin",
+    "HabitatSourceMixin",
+    "BiomeSnowMixin",
+    "GeneratorMobsMixin",
     "EntityChunkLoadMixin",
     "ServerPlayerTickMixin",
     "NetherBiomeSourceMixin",
@@ -78,6 +81,7 @@
 
 
     "client.LevelRendererMixin",
+    "client.BiomeColorsMixin",
     "compat.VoxyHeightMixin",
     "compat.VoxyIngestMixin",
     "compat.SeedGenChunksMixin",

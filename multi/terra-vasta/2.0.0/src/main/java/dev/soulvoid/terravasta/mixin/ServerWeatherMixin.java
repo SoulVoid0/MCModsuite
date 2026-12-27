@@ -32,6 +32,18 @@ public abstract class ServerWeatherMixin {
         return LocalWeather.field(level) != null || level.isThundering(); // the first question was already about storms
     }
 
+    /** Before the level has any chunk: what grows where in it (planet worlds). */
+    @org.spongepowered.asm.mixin.injection.Inject(method = "<init>", at = @At("TAIL"))
+    private void terravasta$habitats(final org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        dev.soulvoid.terravasta.worldgen.Habitats.link((ServerLevel) (Object) this);
+    }
+
+    @Redirect(method = "tickPrecipitation", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/level/biome/Biome;getPrecipitationAt(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/biome/Biome$Precipitation;"))
+    private net.minecraft.world.level.biome.Biome.Precipitation terravasta$rainOrSnow(final net.minecraft.world.level.biome.Biome biome, final BlockPos at, final BlockPos pos) {
+        return dev.soulvoid.terravasta.worldgen.Sky.falls((ServerLevel) (Object) this, biome, at);
+    }
+
     @Redirect(method = "tickPrecipitation", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;isRaining()Z"))
     private boolean terravasta$rainOnColumn(final ServerLevel level, final BlockPos pos) {
         final WeatherField f = LocalWeather.field(level);

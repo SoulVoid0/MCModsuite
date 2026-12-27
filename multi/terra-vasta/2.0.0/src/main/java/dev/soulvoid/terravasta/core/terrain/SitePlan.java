@@ -451,13 +451,26 @@ final class SitePlan {
             weeds(p, 0.35f);
     }
 
+    /** Roofs of the lone houses: stairs, slab of the ridge, and the colour from afar. */
+    private static final int[][] ROOF = {{Mat.DARK_OAK_STAIRS, Mat.DARK_OAK_SLAB, 0x42301A}, {Mat.SPRUCE_STAIRS, Mat.SPRUCE_SLAB, 0x735531}, {Mat.BRICK_STAIRS, Mat.BRICK_SLAB, 0x966153},
+        {Mat.STONE_BRICK_STAIRS, Mat.STONE_BRICK_SLAB, 0x7A7A7A}, {Mat.DEEPSLATE_STAIRS, Mat.DEEPSLATE_SLAB, 0x363637}, {Mat.OAK_STAIRS, Mat.OAK_SLAB, 0xA2834F},
+        {Mat.PRISMARINE_STAIRS, Mat.PRISMARINE_SLAB, 0x335B4B}};
+    private static final int[] HOME = {Mat.OAK, Mat.SPRUCE, Mat.BIRCH, Mat.DARK_OAK, Mat.WHITE_TERRACOTTA, Mat.BRICKS, Mat.CALCITE, Mat.STONE_BRICKS, Mat.YELLOW_TERRACOTTA, Mat.TUFF_BRICKS,
+        Mat.LIGHT_BLUE_TERRACOTTA, Mat.RED_TERRACOTTA, Mat.MUD_BRICKS};
+
+    /** The walls of a lone house; one in five is painted. */
+    private static int homeWall(final Civ.Site s) {
+        final float k = h01(s.seed, 9, 5, 0), r = h01(s.seed, 9, 11, 0);
+        return r < 0.2f ? Mat.paint(Mat.PAINT, Mat.design(s.seed >>> 4, s.seed >>> 9, s.seed >>> 14, r < 0.12f ? Mat.PLAIN : Mat.FADED), 0) : HOME[(int) (k * HOME.length)];
+    }
+
     private static void house(final At p) {
         final int a = p.a, b = p.b;
         final float k = h01(p.s.seed, 9, 5, 0);
-        final int wall = k < 0.3f ? Mat.OAK : k < 0.5f ? Mat.SPRUCE : k < 0.75f ? Mat.WHITE_TERRACOTTA : Mat.BRICKS;
+        final int wall = homeWall(p.s), roof = (int) (h01(p.s.seed, 9, 8, 0) * ROOF.length), post = (int) (h01(p.s.seed, 9, 10, 0) * 3f);
         final boolean tall = h01(p.s.seed, 9, 7, 0) < 0.55f;
-        final House h = new House(5, -6, 2, tall ? 7 : 4, wall, k < 0.5f ? Mat.DARK_OAK_LOG : Mat.OAK_LOG, k < 0.6f ? Mat.DARK_OAK_STAIRS : Mat.BRICK_STAIRS,
-            k < 0.6f ? Mat.DARK_OAK_SLAB : Mat.STONE_BRICK_SLAB, Mat.OAK, decay(p.s), true);
+        final House h = new House(5, -6, 2, tall ? 7 : 4, wall, post == 0 ? Mat.DARK_OAK_LOG : post == 1 ? Mat.OAK_LOG : Mat.SPRUCE_LOG, ROOF[roof][0], ROOF[roof][1],
+            k < 0.5f ? Mat.OAK : k < 0.8f ? Mat.SPRUCE : Mat.BIRCH, decay(p.s), true);
         house(p, h);
         chimney(p, -5, -2, h.h + 7);
         if (h.in(a, b)) {
@@ -630,7 +643,8 @@ final class SitePlan {
             case ADOBE -> sink.building(s.x, s.z, 4f, hgt, 0x8A6A4E, 0x7A5C42, 1);
             case STATION -> sink.building(s.x, s.z, 6f, hgt, 0xB8B8B4, 0x9A3A34, 1);
             case WELL -> sink.building(s.x, s.z, 1.5f, hgt, 0x76786E, 0x5A4228, 1);
-            default -> sink.building(s.x, s.z, s.kind == HOUSE ? 5f : 3f, hgt, s.kind == HOUSE ? 0xA89078 : 0x7A6040, 0x42301A, 0);
+            case HOUSE -> sink.building(s.x, s.z, 5f, hgt, PlanetTerrain.rgb(homeWall(s)), ROOF[(int) (h01(s.seed, 9, 8, 0) * ROOF.length)][2], 0);
+            default -> sink.building(s.x, s.z, 3f, hgt, 0x7A6040, 0x42301A, 0);
         };
     }
 

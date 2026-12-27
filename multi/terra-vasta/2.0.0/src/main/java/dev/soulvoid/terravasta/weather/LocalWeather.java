@@ -134,7 +134,7 @@ public final class LocalWeather {
             return false;
         if (level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, pos).getY() > pos.getY())
             return false;
-        return dev.soulvoid.terravasta.Mc.precipitation(level.getBiome(pos).value(), pos, level) == net.minecraft.world.level.biome.Biome.Precipitation.RAIN;
+        return dev.soulvoid.terravasta.worldgen.Sky.falls(level, level.getBiome(pos).value(), pos) == net.minecraft.world.level.biome.Biome.Precipitation.RAIN;
     }
 
     private LocalWeather() {}

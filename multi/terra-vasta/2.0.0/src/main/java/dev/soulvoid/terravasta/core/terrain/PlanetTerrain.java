@@ -229,14 +229,22 @@ final class PlanetTerrain {
             }
             return;
         }
+        if (o.wings > 0) {
+            final int wall = o.district == CityPlan.TOWERS ? mix(rgb(o.wall), rgb(o.glass)) : rgb(Arch.wallMat(o));
+            for (final float[] b : Arch.boxes(o)) {
+                final float u = o.ou + b[0], v = o.ov + b[1];
+                final float h = o.collapsed ? 3f + 0.1f * b[3] : o.cut ? Math.min(b[3], 0.8f * o.h) : b[3];
+                final boolean roofed = b[4] > 0f && !o.collapsed && !o.cut;
+                list.add(new float[] {c.x + u * c.cos - v * c.sin, c.z + u * c.sin + v * c.cos, b[2], h, wall, o.slope == Arch.MANSARD || roofed ? rgb(o.roofFull) : darker(wall), roofed ? 0 : 1});
+            }
+            return;
+        }
         final float cu = o.ou + o.fw * 0.5f, cv = o.ov + o.fd * 0.5f;
         final float h = o.collapsed ? 3f + 0.1f * o.h : o.cut ? 0.8f * o.h : o.h;
         final int wall = o.district == CityPlan.TOWERS ? mix(rgb(o.frame), rgb(o.glass)) : rgb(o.wall);
-        final boolean styled = o.style != CityStyle.AMERICAN && o.district != CityPlan.TOWERS;
-        final boolean roofed = styled ? o.roofKind != CityStyle.FLAT : o.district == CityPlan.HOUSES;
-        final int shape = roofed && !o.collapsed && o.roofKind != CityStyle.MANSARD ? 0 : 1;
-        list.add(new float[] {c.x + cu * c.cos - cv * c.sin, c.z + cu * c.sin + cv * c.cos, (o.fw + o.fd) * 0.25f, h, wall,
-            roofed ? rgb(o.roof) : darker(wall), shape});
+        final boolean roofed = o.district == CityPlan.HOUSES;
+        list.add(new float[] {c.x + cu * c.cos - cv * c.sin, c.z + cu * c.sin + cv * c.cos, (o.fw + o.fd) * 0.25f, h, wall, roofed ? rgb(o.roof) : darker(wall),
+            roofed && !o.collapsed ? 0 : 1});
     }
 
     /** The boxes of one building of a public place: boxes are square, so a long building takes several. */
@@ -259,11 +267,27 @@ final class PlanetTerrain {
 
     static int rgb(final int mat) {
         return switch (Mat.id(mat)) {
+            case Mat.PAINT, Mat.PAINT_SLAB, Mat.PAINT_STAIRS, Mat.PAINT_UPRIGHT -> darker(Mat.DYES[Mat.design(mat) & 15]);
+            case Mat.GLASS_BLUE -> 0x334CB2;
+            case Mat.GLASS_LIGHT_BLUE -> 0x6699D8;
+            case Mat.GLASS_GREEN -> 0x667F33;
+            case Mat.GLASS_BROWN -> 0x664C33;
+            case Mat.POLISHED_GRANITE -> 0x9A6B59;
+            case Mat.POLISHED_DIORITE -> 0xC1C1C2;
+            case Mat.DEEPSLATE_BRICKS, Mat.DEEPSLATE_SLAB -> 0x464647;
+            case Mat.RED_SANDSTONE -> 0xBA631D;
+            case Mat.BROWN_TERRACOTTA -> 0x4D3323;
+            case Mat.GREEN_TERRACOTTA -> 0x4C532A;
+            case Mat.COPPER_STAIRS, Mat.COPPER_SLAB -> 0x4F997E;
+            case Mat.MUD_BRICK_STAIRS, Mat.MUD_BRICK_SLAB -> 0x89674F;
+            case Mat.BLACK_CONCRETE -> 0x080A0F;
+            case Mat.BLACKSTONE -> 0x353038;
+            case Mat.WHITE_TILES -> 0xBCD4CA;
             case Mat.LIGHT_GRAY_CONCRETE -> 0x9A9A94;
             case Mat.WHITE_CONCRETE -> 0xCFD5D6;
             case Mat.GRAY_CONCRETE -> 0x36393D;
             case Mat.POLISHED_ANDESITE -> 0x84868A;
-            case Mat.BRICKS, Mat.BRICK_STAIRS -> 0x966153;
+            case Mat.BRICKS, Mat.BRICK_STAIRS, Mat.BRICK_SLAB -> 0x966153;
             case Mat.TERRACOTTA -> 0x985E43;
             case Mat.WHITE_TERRACOTTA -> 0xD1B2A1;
             case Mat.LIGHT_GRAY_TERRACOTTA -> 0x876A61;
@@ -285,7 +309,7 @@ final class PlanetTerrain {
             case Mat.CALCITE -> 0xDFE0DC;
             case Mat.QUARTZ -> 0xECE6DF;
             case Mat.OXIDIZED_COPPER -> 0x4F997E;
-            case Mat.DARK_PRISMARINE, Mat.PRISMARINE_STAIRS -> 0x335B4B;
+            case Mat.DARK_PRISMARINE, Mat.PRISMARINE_STAIRS, Mat.PRISMARINE_SLAB -> 0x335B4B;
             case Mat.MANGROVE -> 0x753630;
             case Mat.TUFF_BRICKS -> 0x62675F;
             case Mat.MUD_BRICKS -> 0x89674F;
@@ -831,7 +855,12 @@ final class PlanetTerrain {
         // heights to metres: the world's tallest belts stand for about 8000 m
         final float metres = out.elevation * 8000f / Math.max(400f, model.settings.mountainHeight());
         final float cf = out.continent >= 0f ? out.continent / 0.8f : out.continent / 0.35f;
-        Climate.compute(planet, x, z, cf, metres, t.shadow, t.co);
+        // from grove to grove (some 40 to 160 blocks) a little warmer or colder, wetter or drier
+        final int gs = sub(s, 640);
+        Climate.compute(planet, x, z, cf, metres, t.shadow, 1.4f * Noise.fbm(gs, x, 0f, z, 0f, 160, 3, 0.55f),
+            1f + 0.1f * Noise.fbm(sub(gs, 1), x, 0f, z, 0f, 192, 3, 0.55f), t.co);
+        out.seaC = t.co.tempC + 6.5f * Math.max(0f, metres) / 1000f;
+        out.season = t.co.season;
         out.zone = t.co.zone;
         out.tempC = t.co.tempC;
         out.rain = t.co.rain;

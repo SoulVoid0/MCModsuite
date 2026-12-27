@@ -68,11 +68,12 @@ final class CityStyle {
      * @param middle it belongs to downtown rather than to one of the lesser centres
      */
     static boolean plan(final Civ.City c, final Spot o, final int bu, final int bv, final float bt, final boolean middle, final int ia, final int ib, final int iw, final int id) {
-        final float own = CityPlan.h01(c.seed, bu, 30, bv), kind = CityPlan.h01(c.seed, bu, 9, bv);
+        final float own = CityPlan.h01(c.seed, bu, 30, bv), kind = CityPlan.h01(c.seed, bu, 9, bv), wide = CityPlan.h01(c.seed, bu, 32, bv);
         final boolean tall = bt < 0.29f && !c.town, flats = bt < 0.55f && !c.town, big = iw >= 34 && id >= 26;
         o.district = CityPlan.HOUSES;
         o.roofKind = HIP;
         o.old = false;
+        o.tight = false;
         switch (o.style) {
             case EUROPEAN -> {
                 if (tall && !middle)
@@ -95,9 +96,10 @@ final class CityStyle {
                         o.fb0 = Math.max(o.fb0, o.fb1 - 10);
                     }
                     o.roofKind = ALONG_A;
+                    o.tight = true;
                     return true;
                 }
-                return grid(o, Math.max(1, Math.round(iw / 16f)), id >= 26 ? 2 : 1, 2, 2, ia, ib, iw, id);
+                return grid(o, Math.max(1, Math.round(iw / (14f + 9f * wide))), id >= 26 ? 2 : 1, 1, 1, ia, ib, iw, id);
             }
             case MEDITERRANEAN -> {
                 if (tall && !middle)
@@ -119,9 +121,10 @@ final class CityStyle {
                     o.fb1 -= 1;
                     if (o.lv > 0 && o.front == 2)
                         o.front = 1; // onto the lane
+                    o.tight = true;
                     return true;
                 }
-                return grid(o, Math.max(1, Math.round(iw / 14f)), id >= 26 ? 2 : 1, 2, 2, ia, ib, iw, id);
+                return grid(o, Math.max(1, Math.round(iw / (12f + 8f * wide))), id >= 26 ? 2 : 1, 1, 1, ia, ib, iw, id);
             }
             case EASTERN -> {
                 if (tall && middle) {
@@ -137,7 +140,7 @@ final class CityStyle {
                     final int nu = iw > 44 ? 2 : 1, w = (iw + 3) / nu, u = Math.min(nu - 1, ia / w);
                     return id < 25 || ib < id / 2 ? lot(o, u * w, u * w + w - 3, 1, 12, u, 0, 2) : lot(o, u * w, u * w + w - 3, id - 12, id - 1, u, 1, 3);
                 }
-                return grid(o, Math.max(1, Math.round(iw / 17f)), id >= 26 ? 2 : 1, 3, 3, ia, ib, iw, id);
+                return grid(o, Math.max(1, Math.round(iw / (14f + 8f * wide))), id >= 26 ? 2 : 1, 2, 2, ia, ib, iw, id);
             }
             default -> { // ASIAN
                 if (tall)
@@ -149,7 +152,7 @@ final class CityStyle {
                     o.roofKind = FLAT;
                     return grid(o, Math.max(2, iw / 12), 2, 0, 1, ia, ib, iw, id);
                 }
-                if (!grid(o, Math.max(1, Math.round(iw / 13f)), id >= 26 ? 2 : 1, 1, 2, ia, ib, iw, id))
+                if (!grid(o, Math.max(1, Math.round(iw / (12f + 7f * wide))), id >= 26 ? 2 : 1, 0, 1, ia, ib, iw, id))
                     return false;
                 o.roofKind = o.fa1 - o.fa0 >= o.fb1 - o.fb0 ? ALONG_A : ALONG_B;
                 return true;
@@ -172,6 +175,7 @@ final class CityStyle {
 
     /** Buildings {@code depth} deep and about {@code width} wide, wall to wall round a courtyard. */
     private static boolean ring(final Spot o, final int depth, final int width, final int ia, final int ib, final int iw, final int id) {
+        o.tight = true;
         if (ib < depth || ib >= id - depth) {
             final int n = Math.max(1, Math.round((float) iw / width)), lu = Math.min(n - 1, ia * n / iw);
             o.roofKind = o.old && width < 12 ? ALONG_B : MANSARD;
@@ -192,177 +196,37 @@ final class CityStyle {
         return lot(o, a0, a0 + fw, b0, b0 + fd, 7, 7, turn < 0.275f ? 2 : 3);
     }
 
-    /** Heights and materials of a building, once its lot and district are known; r0, r1, r2 are its own random numbers. */
-    static void dress(final Spot o, final boolean town, final float r0, final float r1, final float r2) {
+    /** Height and materials of what stands alone; r0, r1, r2 are its own random numbers. All other buildings are {@link Arch}'s. */
+    static void dress(final Spot o, final float r0, final float r1, final float r2) {
         final float r = r0 * 13f % 1f;
         o.floorH = 4;
         o.glass = Mat.GLASS;
         o.floorMat = Mat.SMOOTH_STONE;
-        o.timber = 0;
-        o.sign = 0;
-        final boolean flats = o.district == CityPlan.APARTMENTS;
-        switch (o.style) {
-            case EUROPEAN -> {
-                o.wall = pick(r2, Mat.WHITE_TERRACOTTA, Mat.YELLOW_TERRACOTTA, Mat.CALCITE, Mat.PINK_TERRACOTTA, Mat.SMOOTH_SANDSTONE, Mat.LIGHT_BLUE_TERRACOTTA, Mat.BRICKS,
-                    Mat.ORANGE_TERRACOTTA);
-                o.frame = Mat.STONE_BRICKS;
-                final boolean slate = r > 0.6f;
-                o.roof = slate ? Mat.DEEPSLATE_STAIRS : Mat.BRICK_STAIRS;
-                o.roofFull = slate ? Mat.DEEPSLATE_TILES : Mat.BRICKS;
-                if (o.old) {
-                    o.h = 4 * (2 + (int) (3f * r1));
-                    o.floorMat = Mat.SPRUCE;
-                    if (r2 < 0.5f && r2 > 0.05f || o.wall == Mat.CALCITE) {
-                        o.timber = r1 < 0.5f ? Mat.DARK_OAK_LOG : Mat.SPRUCE_LOG;
-                        o.wall = pick(r2 * 2f % 1f, Mat.WHITE_TERRACOTTA, Mat.CALCITE, Mat.YELLOW_TERRACOTTA);
-                    }
-                } else if (flats) {
-                    o.h = 4 * (4 + (int) (2.4f * r1));
-                    o.frame = o.wall == Mat.SMOOTH_SANDSTONE ? Mat.CUT_SANDSTONE : Mat.POLISHED_ANDESITE;
-                } else {
-                    o.h = 8;
-                    o.floorMat = Mat.SPRUCE;
-                }
-            }
-            case MEDITERRANEAN -> {
-                o.wall = pick(r2, Mat.SMOOTH_SANDSTONE, Mat.WHITE_TERRACOTTA, Mat.CALCITE, Mat.SANDSTONE, Mat.MUD_BRICKS, Mat.PACKED_MUD, Mat.ORANGE_TERRACOTTA);
-                o.frame = o.wall == Mat.MUD_BRICKS || o.wall == Mat.PACKED_MUD ? Mat.PACKED_MUD : Mat.CUT_SANDSTONE;
-                o.h = 4 * (flats ? o.old ? 2 + (int) (2.6f * r1) : 3 + (int) (5f * r1) : 1 + (int) (2f * r1));
-                o.floorMat = flats && !o.old ? Mat.SMOOTH_STONE : Mat.SPRUCE;
-                o.roof = Mat.BRICK_STAIRS;
-                o.roofFull = o.wall;
-            }
-            case EASTERN -> {
-                if (flats && o.old) {
-                    o.h = 4 * (6 + (int) (3f * r1));
-                    o.wall = pick(r2, Mat.SMOOTH_SANDSTONE, Mat.YELLOW_TERRACOTTA, Mat.WHITE_TERRACOTTA, Mat.LIGHT_GRAY_TERRACOTTA);
-                    o.frame = Mat.CUT_SANDSTONE;
-                    o.roof = Mat.STONE_BRICK_STAIRS;
-                    o.roofFull = Mat.DEEPSLATE_TILES;
-                } else if (flats) {
-                    o.h = 4 * (town ? 5 : r1 < 0.45f ? 5 : r1 < 0.8f ? 9 : 16);
-                    o.wall = pick(r2, Mat.LIGHT_GRAY_CONCRETE, Mat.WHITE_CONCRETE, Mat.POLISHED_ANDESITE, Mat.WHITE_TERRACOTTA);
-                    o.frame = pick(r, Mat.ANDESITE, Mat.LIGHT_GRAY_TERRACOTTA, Mat.CYAN_TERRACOTTA, Mat.LIGHT_BLUE_TERRACOTTA);
-                } else {
-                    o.h = 4;
-                    o.wall = pick(r2, Mat.SPRUCE, Mat.DARK_OAK, Mat.OAK, Mat.BRICKS);
-                    o.frame = Mat.SPRUCE;
-                    o.roof = pick(r, Mat.SPRUCE_STAIRS, Mat.DARK_OAK_STAIRS, Mat.STONE_BRICK_STAIRS);
-                    o.floorMat = Mat.SPRUCE;
-                }
-            }
-            case ASIAN -> {
-                if (flats) {
-                    o.h = 4 * (4 + (int) (8f * r1));
-                    o.wall = pick(r2, Mat.LIGHT_GRAY_CONCRETE, Mat.WHITE_TERRACOTTA, Mat.CYAN_TERRACOTTA, Mat.PINK_TERRACOTTA, Mat.WHITE_CONCRETE, Mat.LIGHT_GRAY_TERRACOTTA);
-                    o.frame = Mat.GRAY_CONCRETE;
-                    o.sign = r0 < 0.75f ? pick(r, Mat.RED_CONCRETE, Mat.YELLOW_CONCRETE, Mat.BLUE_CONCRETE, Mat.GREEN_CONCRETE, Mat.ORANGE_CONCRETE, Mat.LIGHT_BLUE_CONCRETE) : 0;
-                } else {
-                    o.h = 4 * (r1 < 0.6f ? 1 : 2);
-                    o.wall = pick(r2, Mat.CALCITE, Mat.WHITE_TERRACOTTA, Mat.OAK, Mat.BIRCH);
-                    o.timber = Mat.DARK_OAK_LOG;
-                    o.frame = Mat.DARK_OAK;
-                    o.roof = r < 0.75f ? Mat.DEEPSLATE_STAIRS : Mat.PRISMARINE_STAIRS;
-                    o.roofFull = r < 0.75f ? Mat.DEEPSLATE_TILES : Mat.DARK_PRISMARINE;
-                    o.floorMat = Mat.OAK;
-                }
-            }
-            default -> {
-            }
-        }
-        if (o.district == CityPlan.LANDMARK) {
-            o.decay = 0.3f + 0.3f * r1;
-            o.collapsed = o.cut = false;
-            o.h = switch (o.special) {
-                case CHURCH -> 34 + (int) (22f * r1);
-                case DOMES -> 34;
-                case HIGHRISE -> 70 + 5 * (int) (12f * r1);
-                default -> 6 * (4 + (int) (2.9f * r1));
-            };
-            o.wall = switch (o.special) {
-                case CHURCH -> pick(r2, Mat.STONE_BRICKS, Mat.BRICKS, Mat.SMOOTH_SANDSTONE, Mat.TUFF_BRICKS);
-                case DOMES -> pick(r2, Mat.SMOOTH_SANDSTONE, Mat.CALCITE, Mat.WHITE_TERRACOTTA);
-                case HIGHRISE -> pick(r2, Mat.SMOOTH_SANDSTONE, Mat.YELLOW_TERRACOTTA, Mat.WHITE_TERRACOTTA);
-                default -> pick(r2, Mat.RED_TERRACOTTA, Mat.MANGROVE, Mat.CALCITE);
-            };
-            o.roofFull = switch (o.special) {
-                case CHURCH -> pick(r, Mat.DEEPSLATE_TILES, Mat.OXIDIZED_COPPER, Mat.BRICKS);
-                case DOMES -> pick(r, Mat.OXIDIZED_COPPER, Mat.LIGHT_BLUE_TERRACOTTA, Mat.QUARTZ);
-                case HIGHRISE -> Mat.OXIDIZED_COPPER;
-                default -> r < 0.6f ? Mat.DEEPSLATE_TILES : Mat.DARK_PRISMARINE;
-            };
-            o.frame = o.special == CHURCH ? Mat.STONE_BRICKS : o.special == PAGODA ? Mat.DARK_OAK : Mat.CUT_SANDSTONE;
-        }
+        o.decay = 0.3f + 0.3f * r1;
+        o.collapsed = o.cut = false;
+        o.h = switch (o.special) {
+            case CHURCH -> 34 + (int) (22f * r1);
+            case DOMES -> 34;
+            case HIGHRISE -> 70 + 5 * (int) (12f * r1);
+            default -> 6 * (4 + (int) (2.9f * r1));
+        };
+        o.wall = switch (o.special) {
+            case CHURCH -> pick(r2, Mat.STONE_BRICKS, Mat.BRICKS, Mat.SMOOTH_SANDSTONE, Mat.TUFF_BRICKS);
+            case DOMES -> pick(r2, Mat.SMOOTH_SANDSTONE, Mat.CALCITE, Mat.WHITE_TERRACOTTA);
+            case HIGHRISE -> pick(r2, Mat.SMOOTH_SANDSTONE, Mat.YELLOW_TERRACOTTA, Mat.WHITE_TERRACOTTA);
+            default -> pick(r2, Mat.RED_TERRACOTTA, Mat.MANGROVE, Mat.CALCITE);
+        };
+        o.roofFull = switch (o.special) {
+            case CHURCH -> pick(r, Mat.DEEPSLATE_TILES, Mat.OXIDIZED_COPPER, Mat.BRICKS);
+            case DOMES -> pick(r, Mat.OXIDIZED_COPPER, Mat.LIGHT_BLUE_TERRACOTTA, Mat.QUARTZ);
+            case HIGHRISE -> Mat.OXIDIZED_COPPER;
+            default -> r < 0.6f ? Mat.DEEPSLATE_TILES : Mat.DARK_PRISMARINE;
+        };
+        o.frame = o.special == CHURCH ? Mat.STONE_BRICKS : o.special == PAGODA ? Mat.DARK_OAK : Mat.CUT_SANDSTONE;
     }
 
     private static int pick(final float r, final int... mats) {
         return mats[Math.min(mats.length - 1, (int) (r * mats.length))];
-    }
-
-    /** Whether the outer wall has a window at (along, y); fy is the height in its storey (0 is the floor above). */
-    static boolean window(final Spot o, final int along, final int y, final int fy, final boolean frontWall) {
-        if (fy == 0 || fy == 1 && !(frontWall && y < o.floorH))
-            return false;
-        final boolean flats = o.district == CityPlan.APARTMENTS;
-        return switch (o.style) {
-            case EUROPEAN -> flats && y < o.floorH && frontWall && !o.old ? along % 4 != 0 : along % 3 == 1 && fy >= 2;
-            case MEDITERRANEAN -> o.old || !flats ? along % 4 == 2 && fy == 2 : along % 4 != 0 && along % 4 != 3 && fy >= 2;
-            case EASTERN -> flats ? o.old ? along % 3 == 1 && fy >= 2 : (along & 3) != 0 && (along & 3) != 3 && fy >= 2 : along % 4 == 2 && fy == 2;
-            default -> flats ? along % 5 != 0 && fy >= 2 : along % 4 != 0 && fy == 2;
-        };
-    }
-
-    /** The wall itself at a place without a window. */
-    static int wall(final Spot o, final int along, final int y, final int fy, final boolean corner, final boolean frontWall) {
-        if (o.timber != 0)
-            return corner || along % 4 == 0 ? o.timber : fy == 0 ? o.style == ASIAN ? Mat.DARK_OAK : Mat.SPRUCE : o.wall;
-        final boolean flats = o.district == CityPlan.APARTMENTS;
-        if (o.sign != 0 && frontWall && along % 10 == 5 && y > o.floorH && y < o.h - 2 && y % 13 > 2)
-            return o.sign;
-        if (flats && o.style == EASTERN && !o.old)
-            return fy == 0 || (along & 3) == 0 ? o.frame : o.wall; // the joints of the panels
-        if (flats && o.style != ASIAN && (fy == 0 && (y == o.h || y == o.floorH) || corner && !o.old || y < o.floorH && !o.old))
-            return o.frame;
-        return flats && o.style == ASIAN && fy == 0 ? o.frame : o.wall;
-    }
-
-    /** A wall block after all these years. */
-    static int weathered(final Spot o, final int x, final int y, final int z, final int mat) {
-        final float r = CityPlan.h01(o.seed, x, y, z);
-        if (mat == Mat.STONE_BRICKS)
-            return r < 0.2f ? Mat.CRACKED : r < 0.35f ? Mat.MOSSY : mat;
-        return mat != o.timber && r < 0.03f * (1f + 2f * o.decay) ? Mat.MOSSY_COBBLE : mat;
-    }
-
-    /** The roof over (fa, fb); y0 is the height of the topmost floor. */
-    static void roof(final Civ.City c, final Spot o, final int x, final int z, final int y0, final Mat.Sink sink) {
-        final boolean alongA = o.roofKind == ALONG_A || o.roofKind == MANSARD && o.front >= 2;
-        final int p = alongA ? o.fb : o.fa, n = alongA ? o.fd : o.fw, q = alongA ? o.fa : o.fb, m = alongA ? o.fw : o.fd;
-        final int k = Math.min(p, n - 1 - p);
-        final boolean end = q == 0 || q == m - 1, hole = o.decay > 0.5f && fbm(sub(o.seed, 16), x, 0f, z, 0f, 7, 2, 0.5f) > 0.3f;
-        if (o.roofKind == MANSARD) {
-            final int up = Math.min(k, 2);
-            for (int y = 1; y <= 2 * up + 1; y++)
-                if (end || y >= 2 * up)
-                    sink.set(x, y0 + y, z, end && y < 2 * up ? o.wall : !end && k == 1 && y == 2 && q % 4 == 2 ? Mat.GLASS : hole ? Mat.AIR : o.roofFull);
-            return;
-        }
-        final boolean steep = o.style == EUROPEAN && o.old;
-        final int at = y0 + 1 + (steep ? 2 * k : k), dir = CityPlan.worldDir(c, alongA ? p == k ? 2 : 0 : p == k ? 1 : 3);
-        if (end)
-            for (int y = y0 + 1; y < at; y++)
-                sink.set(x, y, z, o.timber != 0 && (y - y0) % 4 == 0 ? Mat.SPRUCE : y == y0 + 2 && k == n / 2 - 1 ? Mat.GLASS : o.wall);
-        if (hole && !end)
-            return;
-        if (k == (n - 1) / 2) {
-            sink.set(x, at, z, o.roofFull);
-            return;
-        }
-        if (steep) {
-            sink.set(x, at, z, o.roofFull);
-            sink.set(x, at + 1, z, Mat.facing(o.roof, dir));
-        } else
-            sink.set(x, at, z, Mat.facing(o.roof, dir));
     }
 
     // ------------------------------------------------------------------ what stands alone

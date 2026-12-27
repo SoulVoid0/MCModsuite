@@ -149,7 +149,7 @@ public final class Landmarks {
                         final double u = (bu + i / 6.0) * c.pu, v = (bv + j / 6.0) * c.pv;
                         CityPlan.spot(c, (int) Math.floor(c.x + u * c.cos - v * c.sin), (int) Math.floor(c.z + u * c.sin + v * c.cos), o);
                         if (o.kind == 4 && o.district == district && !o.collapsed && (kind < CHURCH || o.special == kind - CHURCH + 1))
-                            offer(CityPlan.worldX(c, o, o.fw / 2f, o.fd / 2f) + 0.5, CityPlan.worldZ(c, o, o.fw / 2f, o.fd / 2f) + 0.5, c.ground);
+                            offer(CityPlan.middle(c, o)[0] + 0.5, CityPlan.middle(c, o)[1] + 0.5, c.ground);
                     }
             }
     }

@@ -19,6 +19,7 @@ uniform sampler2D uMask;     // 128x128 chunks, 1 = vanilla draws this chunk
 uniform float uVanillaFloor; // lowest Y vanilla draws (render distance below the camera); under it the far terrain fills in
 uniform vec2 uMaskRel;       // world min corner of mask texel 0, relative to camera
 uniform float uSea;
+uniform int uPlanet;         // 1 = no biomes: snow lies where the climate is polar (temperature under -0.45, core.planet.Climate)
 uniform int uPass;           // 0 = ground (sea floor under water), 1 = water surface
 uniform int uTreeRings;      // rings that draw tree instances; further rings show forests as canopy colour
 uniform mat4 uProjView;
@@ -140,7 +141,7 @@ void main() {
         col *= mix(1.0, 0.73, deep);
 #endif
         vWater = 1.0;
-        bool frozen = known && pal(b, 2).a > 0.5 && wl >= snowLine(pal(b, 0).a);
+        bool frozen = known && (uPlanet == 1 ? T < -0.45 : pal(b, 2).a > 0.5 && wl >= snowLine(pal(b, 0).a));
         if (frozen) { col = vec3(0.62, 0.74, 0.92); vAlpha = 0.97; vWater = 0.0; }
         top = floor(wl + 0.5) - 0.12;
     } else if (known) {
@@ -157,7 +158,7 @@ void main() {
             col = mix(col, rock, max(smoothstep(0.3, 0.5, slope), rw * smoothstep(rockSlope, rockSlope + 0.2, slope)));
             bool precip = pal(b, 2).a > 0.5;
             float sl = snowLine(t0.a) + (float((hv >> 8) & 15u) - 7.5);
-            if (precip && top >= sl) col = mix(col, snowC, 1.0 - smoothstep(0.55, 0.8, slope));
+            if (uPlanet == 1 ? T < -0.45 : precip && top >= sl) col = mix(col, snowC, 1.0 - smoothstep(0.55, 0.8, slope));
         }
     } else {
         col = cdata.rgb;

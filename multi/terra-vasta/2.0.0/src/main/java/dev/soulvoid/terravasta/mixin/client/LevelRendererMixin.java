@@ -93,7 +93,7 @@ public abstract class LevelRendererMixin {
     @Redirect(method = {"renderSnowAndRain", "tickRain"},
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/biome/Biome;getPrecipitationAt(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/biome/Biome$Precipitation;"))
     private Biome.Precipitation terravasta$localPrecipitation(final Biome biome, final BlockPos pos) {
-        final Biome.Precipitation p = biome.getPrecipitationAt(pos);
+        final Biome.Precipitation p = dev.soulvoid.terravasta.worldgen.Sky.falls(Minecraft.getInstance().level, biome, pos);
 
 
 

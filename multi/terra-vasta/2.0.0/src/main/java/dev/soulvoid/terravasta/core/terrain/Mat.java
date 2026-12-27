@@ -3,7 +3,8 @@ package dev.soulvoid.terravasta.core.terrain;
 /**
  * Block codes for generated ruins (cities, roads, bridges, farms, buildings), free of Minecraft classes: a material
  * index in the low byte, a direction in bits 8-9 (0 north, 1 east, 2 south, 3 west; for logs the axis: 0 up, 1 along
- * x, 2 along z), connections or the form of the block in bits 10-13 and a loot table in bits 14-18.
+ * x, 2 along z), connections or the form of the block in bits 10-13 and a loot table in bits 14-18, or for painted
+ * blocks their design in bits 14-25 (see {@link #design}).
  */
 public final class Mat {
 
@@ -171,6 +172,27 @@ public final class Mat {
         "minecraft:iron_trapdoor",             // 160
         "minecraft:white_glazed_terracotta",   // 161
         "minecraft:polished_blackstone",       // 162
+        "terravasta:painted_planks",           // 163
+        "terravasta:painted_slab",             // 164
+        "terravasta:painted_stairs",           // 165
+        "terravasta:painted_vertical_slab",    // 166
+        "minecraft:blue_stained_glass",        // 167
+        "minecraft:light_blue_stained_glass",  // 168
+        "minecraft:green_stained_glass",       // 169
+        "minecraft:brown_stained_glass",       // 170
+        "minecraft:polished_granite",          // 171
+        "minecraft:polished_diorite",          // 172
+        "minecraft:deepslate_bricks",          // 173
+        "minecraft:red_sandstone",             // 174
+        "minecraft:brown_terracotta",          // 175
+        "minecraft:green_terracotta",          // 176
+        "minecraft:oxidized_cut_copper_stairs",// 177
+        "minecraft:mud_brick_stairs",          // 178
+        "minecraft:brick_slab",                // 179
+        "minecraft:deepslate_tile_slab",       // 180
+        "minecraft:dark_prismarine_slab",      // 181
+        "minecraft:oxidized_cut_copper_slab",  // 182
+        "minecraft:mud_brick_slab",            // 183
     };
 
     public static final int AIR = 0, STONE_BRICKS = 1, CRACKED = 2, MOSSY = 3, BRICKS = 4, GRAY_CONCRETE = 5, LIGHT_GRAY_CONCRETE = 6,
@@ -195,7 +217,11 @@ public final class Mat {
         PODZOL = 138, SPRUCE_LEAVES = 139, CHAIN = 140, FLOWER_POT = 141, AZALEA_LEAVES = 142, DEEPSLATE_STAIRS = 143, SMOOTH_SANDSTONE = 144,
         CUT_SANDSTONE = 145, YELLOW_TERRACOTTA = 146, ORANGE_TERRACOTTA = 147, PINK_TERRACOTTA = 148, LIGHT_BLUE_TERRACOTTA = 149, CALCITE = 150,
         OXIDIZED_COPPER = 151, DARK_PRISMARINE = 152, PRISMARINE_STAIRS = 153, MANGROVE = 154, TUFF_BRICKS = 155, QUARTZ_PILLAR = 156, RAIL = 157,
-        IRON_BLOCK = 158, SEA_LANTERN = 159, IRON_TRAPDOOR = 160, WHITE_TILES = 161, BLACKSTONE = 162;
+        IRON_BLOCK = 158, SEA_LANTERN = 159, IRON_TRAPDOOR = 160, WHITE_TILES = 161, BLACKSTONE = 162,
+        PAINT = 163, PAINT_SLAB = 164, PAINT_STAIRS = 165, PAINT_UPRIGHT = 166, GLASS_BLUE = 167, GLASS_LIGHT_BLUE = 168, GLASS_GREEN = 169,
+        GLASS_BROWN = 170, POLISHED_GRANITE = 171, POLISHED_DIORITE = 172, DEEPSLATE_BRICKS = 173, RED_SANDSTONE = 174, BROWN_TERRACOTTA = 175,
+        GREEN_TERRACOTTA = 176, COPPER_STAIRS = 177, MUD_BRICK_STAIRS = 178, BRICK_SLAB = 179, DEEPSLATE_SLAB = 180, PRISMARINE_SLAB = 181,
+        COPPER_SLAB = 182, MUD_BRICK_SLAB = 183;
 
     /** Not blocks but creatures that live there: they are spawned once, with the chunk. */
     public static final int VILLAGER = 250, CHILD = 251, GOLEM = 252, CAT = 253, SHEEP = 254, CHICKEN = 255, CREATURES = 250;
@@ -249,6 +275,32 @@ public final class Mat {
     public static int links(final int code) {
         return (code >> 10) & 15;
     }
+
+    /** What the paint of the cities looks like: one colour, fading into another, papered on the inside, or with a pattern. */
+    public static final int PLAIN = 0, FADED = 1, PAPERED = 2, PATTERNED = 3;
+
+    /** The number of a painted design: two dye colours (0-15), one of four woods and how they are put on. */
+    public static int design(final int first, final int second, final int wood, final int how) {
+        return first & 15 | (second & 15) << 4 | (wood & 3) << 8 | (how & 3) << 10;
+    }
+
+    /** A painted block of a design; its front looks towards {@code dir} (stairs: the way up). */
+    public static int paint(final int mat, final int design, final int dir) {
+        return mat | dir << 8 | design << 14;
+    }
+
+    /** The design of a painted block. */
+    public static int design(final int code) {
+        return (code >> 14) & 4095;
+    }
+
+    public static boolean painted(final int code) {
+        return id(code) >= PAINT && id(code) <= PAINT_UPRIGHT;
+    }
+
+    /** The dyes as they come out of a paint bucket, in Minecraft's order. */
+    public static final int[] DYES = {0xF9FFFE, 0xF9801D, 0xC74EBD, 0x3AB3DA, 0xFED83D, 0x80C71F, 0xF38BAA, 0x474F52, 0x9D9D97, 0x169C9C, 0x8932B8, 0x3C44AA, 0x835432,
+        0x5E7C16, 0xB02E26, 0x1D1D21};
 
     public static int id(final int code) {
         return code & 0xff;

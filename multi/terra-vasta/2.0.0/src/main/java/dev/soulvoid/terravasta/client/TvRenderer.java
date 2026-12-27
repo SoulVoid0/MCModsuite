@@ -223,7 +223,7 @@ public final class TvRenderer {
             final org.joml.FrustumIntersection inView = new org.joml.FrustumIntersection(projView);
             GL11.glEnable(GL32.GL_DEPTH_CLAMP); // depth.glsl
             GL11.glEnable(GL30.GL_CLIP_DISTANCE0);
-            lod.m4("uProjView", projView).f("uSea", model.settings.seaLevel());
+            lod.m4("uProjView", projView).f("uSea", model.settings.seaLevel()).i("uPlanet", model.geo() == null ? 0 : 1);
             Gl.bindEmptyVao();
             mask.update(mc, level, camX, camZ);
             voxy.update(level, camX, camZ);

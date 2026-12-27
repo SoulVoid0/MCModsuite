@@ -114,7 +114,9 @@ public final class Ruins {
                 level.onBlockStateChange(p, old, state);
             if (links == 0 && Mat.dir(code) == 1 && (state.getBlock() instanceof CrossCollisionBlock || state.getBlock() instanceof WallBlock))
                 chunk.markPosForPostprocessing(p); // joins its neighbours when they are all there
-            if (state.hasBlockEntity())
+            if (Mat.painted(code))
+                chunk.setBlockEntityNbt(CityPaint.save(level.registryAccess(), x, y, z, Mat.design(code)));
+            else if (state.hasBlockEntity())
                 chunk.setBlockEntityNbt(contents(model, x, y, z, state.getBlock(), Mat.table(code)));
             else if (old != null && old.hasBlockEntity())
                 chunk.removeBlockEntity(p);

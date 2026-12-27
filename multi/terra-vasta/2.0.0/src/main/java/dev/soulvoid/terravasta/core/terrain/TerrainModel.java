@@ -38,6 +38,7 @@ public final class TerrainModel {
     private final int tPeriod, hPeriod, wPeriod;
     private final ThreadLocal<Cache> cache = ThreadLocal.withInitial(Cache::new);
     private final PlanetTerrain planet;
+    private final Geo geo;
 
     private TerrainModel(final long seed, final TerrainSettings settings) {
         this.seed = seed;
@@ -47,6 +48,12 @@ public final class TerrainModel {
         this.hPeriod = Math.max(64, Math.round(32768 * settings.biomeScale()));
         this.wPeriod = Math.max(64, Math.round(16384 * settings.biomeScale()));
         this.planet = settings.shape() >= 3 ? new PlanetTerrain(this) : null;
+        this.geo = planet == null ? null : new Geo(this);
+    }
+
+    /** Position on the planet and the climate that goes with it; null in worlds that are not planets (those have biomes). */
+    public Geo geo() {
+        return geo;
     }
 
     PlanetTerrain planetTerrain() {
