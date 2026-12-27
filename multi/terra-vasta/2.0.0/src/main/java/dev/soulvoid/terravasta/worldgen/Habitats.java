@@ -56,6 +56,9 @@ public final class Habitats {
     // nullable
     private final Holder<Biome> tunnels;
     private final PalettedContainerRO<Holder<Biome>> earth;
+    /** The earth of the server in this game, whose registry is not the client's; null on a client of another server. */
+    // nullable
+    public static volatile Biome local;
 
     private static final class Mine {
         boolean asking;
@@ -72,6 +75,7 @@ public final class Habitats {
         this.source = source;
         this.climate = climate;
         this.tunnels = registry.getHolder(TerraVasta.id("city_tunnels")).orElse(null);
+        local = registry.getOrThrow(EARTH);
         this.earth = SharedSections.ofOne(new PalettedContainer<>(registry.asHolderIdMap(), registry.getHolderOrThrow(EARTH),
             PalettedContainer.Strategy.SECTION_BIOMES));
         final Map<String, Holder<Biome>> vanilla = new HashMap<>();

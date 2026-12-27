@@ -30,7 +30,8 @@ public final class GeoLook {
             b = new Bound(level, Sky.geo(level), level.registryAccess().registryOrThrow(Registries.BIOME).get(Habitats.EARTH));
             bound = b;
         }
-        return b.earth == biome ? b.geo : null;
+        // sections are shared between the server and the client of one game, and so is the biome in them
+        return b.earth == biome || Habitats.local == biome ? b.geo : null;
     }
 
     public static int grass(final Biome biome, final double x, final double z) {

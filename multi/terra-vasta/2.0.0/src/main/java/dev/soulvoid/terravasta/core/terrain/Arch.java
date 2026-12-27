@@ -780,7 +780,7 @@ final class Arch {
                 hidden = j != i && o.wh[j] >= o.wh[i] && o.p0[j] <= o.p0[i] && o.p1[j] >= o.p1[i] && o.q0[j] <= o.q0[i] && o.q1[j] >= o.q1[i] && (o.wh[j] > o.wh[i] || j < i);
             if (hidden)
                 continue;
-            final float split = o.district == CityPlan.HOUSES ? 0.7f : 1f;
+            final float split = o.district == CityPlan.TOWERS ? 1f : 0.7f;
             final int nw = Math.min(3, Math.max(1, Math.round(split * w / d))), nd = Math.min(3, Math.max(1, Math.round(split * d / w)));
             for (int v = 0; v < nd; v++)
                 for (int u = 0; u < nw; u++) {
@@ -788,7 +788,7 @@ final class Arch {
                     l.add(new float[] {a(o, p, q), b(o, p, q), ((float) w / nw + (float) d / nd) * 0.25f, o.wh[i], o.wr[i] != FLAT && o.slope != MANSARD ? 1f : 0f});
                 }
         }
-        final int most = o.district == CityPlan.HOUSES ? 2 : o.h <= 20 ? 3 : 8;
+        final int most = o.district == CityPlan.HOUSES ? 2 : o.district == CityPlan.TOWERS ? 8 : 3;
         if (l.size() > most) {
             l.sort((x, y) -> Float.compare(y[2] * y[2] * y[3], x[2] * x[2] * x[3]));
             l.subList(most, l.size()).clear();

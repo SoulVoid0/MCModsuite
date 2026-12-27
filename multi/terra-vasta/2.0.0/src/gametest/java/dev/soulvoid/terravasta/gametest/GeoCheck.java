@@ -102,6 +102,9 @@ final class GeoCheck {
             if (k == STAY - 40) {
                 AutoTestClient.shot("geo_" + names.get(n));
                 final BlockPos here = mc.player.blockPosition();
+                final var bio = mc.level.getBiome(here).value();
+                LOG.info("[TV auto] geo biome is the client's {}, the server's {}, geo {}", bio == mc.level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME).get(Habitats.EARTH),
+                    bio == Habitats.local, Sky.geo(mc.level) != null);
                 LOG.info("[TV auto] geo near leaves here {} grass {}", Integer.toHexString(net.minecraft.client.renderer.BiomeColors.getAverageFoliageColor(mc.level, here)),
                     Integer.toHexString(net.minecraft.client.renderer.BiomeColors.getAverageGrassColor(mc.level, here)));
                 check("client knows one biome, " + mc.level.getBiome(here).unwrapKey(), mc.level.getBiome(here).is(Habitats.EARTH));

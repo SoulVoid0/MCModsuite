@@ -61,7 +61,7 @@ public final class Fauna {
         land(EntityType.DONKEY, 2, 1, 3, p -> p.side == Geo.MIDDLE && p.between(12f, 32f) && !p.trees && p.rain < 700f);
         land(EntityType.RABBIT, 5, 2, 3, p -> p.between(-25f, 22f) || p.dry);
         land(EntityType.WOLF, 7, 2, 4, p -> p.north() && p.between(-14f, 15f) && p.trees);
-        land(EntityType.FOX, 8, 2, 4, p -> p.north() && p.between(-25f, 11f));
+        land(EntityType.FOX, 5, 1, 3, p -> p.north() && p.between(-25f, 11f));
         land(EntityType.POLAR_BEAR, 3, 1, 2, p -> p.latitude < -0.62f && p.celsius < -6f);
         land(EntityType.GOAT, 10, 1, 3, p -> p.metres > 1200f && p.celsius < 11f);
         land(EntityType.LLAMA, 9, 4, 6, p -> p.side == Geo.WEST && p.metres > 600f && p.between(0f, 21f));
