@@ -31,22 +31,22 @@ public final class GeoLook {
             bound = b;
         }
         // sections are shared between the server and the client of one game, and so is the biome in them
-        return b.earth == biome || Habitats.local == biome ? b.geo : null;
+        return b.earth == biome || Habitats.local == biome || VoxyTint.isAsking() ? b.geo : null; // Voxy knows the land by its habitats
     }
 
     public static int grass(final Biome biome, final double x, final double z) {
         final Geo g = geo(biome);
-        return g == null ? biome.getGrassColor(x, z) : grass(g.at(Mth.floor(x), Mth.floor(z)));
+        return g == null ? biome.getGrassColor(x, z) : VoxyTint.isAsking() ? VoxyTint.marker(0) : grass(g.at(Mth.floor(x), Mth.floor(z)));
     }
 
     public static int foliage(final Biome biome, final double x, final double z) {
         final Geo g = geo(biome);
-        return g == null ? biome.getFoliageColor() : foliage(g.at(Mth.floor(x), Mth.floor(z)));
+        return g == null ? biome.getFoliageColor() : VoxyTint.isAsking() ? VoxyTint.marker(1) : foliage(g.at(Mth.floor(x), Mth.floor(z)));
     }
 
     public static int water(final Biome biome, final double x, final double z) {
         final Geo g = geo(biome);
-        return g == null ? biome.getWaterColor() : water(g.at(Mth.floor(x), Mth.floor(z)).groundC);
+        return g == null ? biome.getWaterColor() : VoxyTint.isAsking() ? VoxyTint.marker(2) : water(g.at(Mth.floor(x), Mth.floor(z)).groundC);
     }
 
     /** Vanilla's 0..1 temperature and wetness for its grass and leaf colours. */
@@ -58,11 +58,11 @@ public final class GeoLook {
         return Mth.clamp(a.rain / 1800f, 0f, 1f);
     }
 
-    private static int grass(final Geo.At a) {
+    static int grass(final Geo.At a) {
         return GrassColor.get(warm(a), wet(a));
     }
 
-    private static int foliage(final Geo.At a) {
+    static int foliage(final Geo.At a) {
         return FoliageColor.get(warm(a), wet(a));
     }
 

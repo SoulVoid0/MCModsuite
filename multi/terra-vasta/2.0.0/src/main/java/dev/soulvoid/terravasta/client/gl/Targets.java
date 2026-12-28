@@ -25,6 +25,11 @@ public final class Targets {
     public int halfW, halfH, cloudHalfFbo, cloudHalfColor, cloudHalfDist;
     /** Copy of the frame for the post pass. */
     public int copyFbo, copyColor;
+    /** How far away Voxy's land is, pixel by pixel; 0 where there is none (client.VoxyDepth). */
+    public int voxyDistFbo, voxyDist;
+    /** The picture and its depth without the game's water; 0 until they are needed. */
+    public int bedColor, bedDepth;
+    private int bedFbo;
 
     public void ensure(final RenderTarget main) {
         if (main.width == width && main.height == height && GlState.colorId(main) == mainColor)
@@ -46,6 +51,9 @@ public final class Targets {
 
         copyColor = tex(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, GL11.GL_LINEAR);
         copyFbo = fbo(copyColor, 0, 0);
+
+        voxyDist = tex(GL30.GL_R32F, GL30.GL_RED, GL11.GL_FLOAT, GL11.GL_NEAREST);
+        voxyDistFbo = fbo(voxyDist, 0, 0);
 
         halfW = Math.max(1, width / 2);
         halfH = Math.max(1, height / 2);
@@ -102,6 +110,22 @@ public final class Targets {
         GL30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
     }
 
+    /** Empties the distances of Voxy's land for a new frame. */
+    public int clearVoxyDist() {
+        bind(voxyDistFbo);
+        GL30.glClearBufferfv(GL11.GL_COLOR, 0, new float[] {0f, 0f, 0f, 0f});
+        return voxyDist;
+    }
+
+    public int bedFbo() {
+        if (bedFbo == 0) {
+            bedColor = tex(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, GL11.GL_NEAREST);
+            bedDepth = tex(GL30.GL_R32F, GL30.GL_RED, GL11.GL_FLOAT, GL11.GL_NEAREST);
+            bedFbo = fbo(bedColor, bedDepth, 0);
+        }
+        return bedFbo;
+    }
+
     /** Keeps the depth of what is in the far terrain's target so far. */
     public void copyGround() {
         if (groundFbo == 0) {
@@ -116,14 +140,20 @@ public final class Targets {
     public void delete() {
         if (width < 0)
             return;
-        for (final int f : new int[] {lodFbo, mainColorFbo, cloudFbo, copyFbo, cloudHalfFbo})
+        for (final int f : new int[] {lodFbo, mainColorFbo, cloudFbo, copyFbo, cloudHalfFbo, voxyDistFbo})
             GlState.deleteFramebuffer(f);
-        for (final int t : new int[] {lodColor, lodDepth, cloudDist, cloudDepth, copyColor, cloudHalfColor, cloudHalfDist})
+        for (final int t : new int[] {lodColor, lodDepth, cloudDist, cloudDepth, copyColor, cloudHalfColor, cloudHalfDist, voxyDist})
             GlState.deleteTexture(t);
         if (groundFbo != 0) {
             GlState.deleteFramebuffer(groundFbo);
             GlState.deleteTexture(groundDepth);
             groundFbo = groundDepth = 0;
+        }
+        if (bedFbo != 0) {
+            GlState.deleteFramebuffer(bedFbo);
+            GlState.deleteTexture(bedColor);
+            GlState.deleteTexture(bedDepth);
+            bedFbo = bedColor = bedDepth = 0;
         }
         width = height = -1;
     }

@@ -23,6 +23,15 @@ float tv_vanillaNdcZ(float d) {
     return uDepthMode.y > 0.5 ? d : d * 2.0 - 1.0;
 }
 
+uniform sampler2D uVoxyDist;       // how far away Voxy's land is (0 = none)
+
+// Voxy draws far beyond the game's far plane and leaves the depth of that plane there. For a pixel like that (d: its
+// vanilla depth) this is the distance of what it shows, else 0.
+float tv_voxyDist(vec2 uv, float d) {
+    bool atFar = uDepthMode.x > 0.5 ? d < 4e-7 : d > 1.0 - 4e-7;
+    return atFar && !tv_vanillaSky(d) ? texture(uVoxyDist, uv).r : 0.0;
+}
+
 float tv_heightAt(vec2 rel) {
     // the rings are centred on the camera and double in size: start at the first one that can reach this far
     float far = max(abs(rel.x), abs(rel.y)) / (0.55 * float(uTex) * uRingCell[0]);

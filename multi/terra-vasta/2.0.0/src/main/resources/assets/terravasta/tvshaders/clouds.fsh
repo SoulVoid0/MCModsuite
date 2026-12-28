@@ -58,7 +58,8 @@ void main() {
     float vd = texture(uSceneDepth, vUv).r;
     if (!tv_vanillaSky(vd)) {
         vec4 vp = uVanillaInvProj * vec4(vUv * 2.0 - 1.0, tv_vanillaNdcZ(vd), 1.0);
-        sceneDist = length(vp.xyz / vp.w);
+        float voxy = tv_voxyDist(vUv, vd);
+        sceneDist = voxy > 0.0 ? voxy : length(vp.xyz / vp.w);
     }
     float ld = texture(uLodDepthTex, vUv).r;
     if (ld < 1.0) {

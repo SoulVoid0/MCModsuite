@@ -7,10 +7,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.biome.Biome;
 
@@ -66,6 +69,19 @@ public abstract class LevelRendererMixin {
     private void terravasta$afterWeather(final CallbackInfo ci) {
         if (terravasta$frame != null)
             TvRenderer.INSTANCE.onStage(TvRenderer.AFTER_WEATHER, terravasta$frame);
+    }
+
+    /** The game's water is drawn between two looks at the picture (TvRenderer). */
+    @WrapOperation(method = "renderLevel", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/LevelRenderer;renderSectionLayer(Lnet/minecraft/client/renderer/RenderType;DDDLorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V"))
+    private void terravasta$water(final LevelRenderer self, final RenderType type, final double x, final double y, final double z,
+                                  final Matrix4f frustum, final Matrix4f projection, final Operation<Void> draw) {
+        final boolean water = type == RenderType.translucent() && terravasta$frame != null;
+        if (water)
+            TvRenderer.INSTANCE.onStage(TvRenderer.BEFORE_WATER, terravasta$frame);
+        draw.call(self, type, x, y, z, frustum, projection);
+        if (water)
+            TvRenderer.INSTANCE.onStage(TvRenderer.AFTER_WATER, terravasta$frame);
     }
 
     @Inject(method = "renderLevel", at = @At("RETURN"))
