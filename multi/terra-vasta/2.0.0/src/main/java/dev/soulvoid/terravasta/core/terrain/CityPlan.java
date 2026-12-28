@@ -47,6 +47,19 @@ final class CityPlan {
         boolean old;
         /** Where the building's lot lies in its street block (its walls), and the lot's number. */
         int fa0, fa1, fb0, fb1, lu, lv;
+        /** Wall to wall with the houses beside it. */
+        boolean tight;
+        /** The building {@link Arch} has made up here (none in the villages): the column seen from the street, the lot's size that way, and how high it stands there. */
+        int p, q, pw, pd, tall;
+        /** The column lies just beside its walls. */
+        boolean beside;
+        /** Its wings: bounds, height and roof; the highest of them, the ground plan, and where its door is. */
+        int wings, core, shape, doorP, doorQ;
+        final int[] p0 = new int[Arch.MAX], p1 = new int[Arch.MAX], q0 = new int[Arch.MAX], q1 = new int[Arch.MAX], wh = new int[Arch.MAX], wr = new int[Arch.MAX];
+        /** Its materials: the walls from height {@code change} up, trim, what it stands on, the roof's slabs; its roof, windows, painted parts. */
+        int wall2, change, trim, base, baseH, roofSlab, roofForm, slope, winP, winW, winLo, winHi, awning, painted, paint, accent;
+        boolean band, corners, pillars, shops, inside, chimney;
+        float balcony;
         /** How high the building still stands in the column built last. */
         int top;
         /** Local axis pointing out of the street-facing side (0 -u, 1 +u, 2 -v, 3 +v). */
@@ -137,6 +150,9 @@ final class CityPlan {
         o.yard = false;
         o.place = null;
         o.village = null;
+        o.beside = false;
+        o.tight = false;
+        o.wings = 0;
         // local, rotated coordinates; integer so every block lands in exactly one cell
         final int u = (int) Math.floor(c.u(x + 0.5, z + 0.5)), v = (int) Math.floor(c.v(x + 0.5, z + 0.5));
         final int PU = c.pu, PV = c.pv;
@@ -230,9 +246,10 @@ final class CityPlan {
                 setback = 1;
             }
             default -> {
-                nu = Math.max(1, Math.round(iw / (c.town ? 18f : 15.5f)));
+                // big gardens in one block, small ones in the next
+                nu = Math.max(1, Math.round(iw / (o.village != null ? 15.5f : (c.town ? 15f : 14f) + 9f * h01(c.seed, bu, 9, bv))));
                 nv = id >= 26 ? 2 : 1;
-                setback = nv == 1 ? 4 : 2;
+                setback = o.village != null ? nv == 1 ? 4 : 2 : nv == 1 ? 3 : 1;
             }
         }
         final int lu = Math.min(nu - 1, ia * nu / iw), lv = Math.min(nv - 1, ib * nv / id);
@@ -278,6 +295,10 @@ final class CityPlan {
         o.decay = 0.25f + 0.6f * r1;
         o.collapsed = r0 < (o.village != null ? 0.04f : district == TOWERS ? 0.10f : 0.14f);
         o.cut = r2 < 0.5f && district != HOUSES;
+        if (o.village == null) {
+            made(c, o, bt);
+            return;
+        }
         switch (district) {
             case TOWERS -> tower(o, bt, r0, r1, r2);
             case APARTMENTS -> {
@@ -312,6 +333,15 @@ final class CityPlan {
         return o.over[slot] == 2;
     }
 
+    /** Makes the building of the lot up; where the lot is open the column is ground after all. */
+    private static void made(final Civ.City c, final Spot o, final float bt) {
+        Arch.design(o, c.town, bt);
+        if (o.tall > 0)
+            return;
+        o.kind = 3;
+        o.beside = Arch.height(o, o.p - 1, o.q) + Arch.height(o, o.p + 1, o.q) + Arch.height(o, o.p, o.q - 1) + Arch.height(o, o.p, o.q + 1) > 0;
+    }
+
     private static void tower(final Spot o, final float bt, final float r0, final float r1, final float r2) {
         final float central = 1f - smoothstep(0f, 0.29f, bt);
         o.floorH = 5;
@@ -342,10 +372,10 @@ final class CityPlan {
         o.decay = 0.25f + 0.6f * r1;
         o.collapsed = r0 < 0.1f;
         o.cut = o.district != HOUSES && h01(seed, 7, 0, 0) < (o.district == TOWERS ? 0.5f : 0.28f);
-        if (o.district == TOWERS)
-            tower(o, bt, r0, r1, r2);
+        if (o.district == LANDMARK)
+            CityStyle.dress(o, r0, r1, r2);
         else
-            CityStyle.dress(o, c.town, r0, r1, r2);
+            made(c, o, bt);
     }
 
     private static int pick(final float r, final int... mats) {
@@ -383,6 +413,8 @@ final class CityPlan {
                 // open ground: left as it is (vanilla grows grass and trees on it); a little rubble
                 rubble(c, x, z, sink);
                 vines(c, x, z, nb, sink);
+                if (o.beside)
+                    Arch.beside(c, x, z, o, sink);
             }
             default -> building(c, x, z, o, sink);
         }
@@ -446,7 +478,13 @@ final class CityPlan {
     static void street(final Civ.City c, final int x, final int z, final Spot o, final boolean heaps, final Mat.Sink sink) {
         final int G = floorY(c), s = c.seed;
         if (o.boulevard) {
-            RoadPlan.surface(sub(s, 12), x, G, z, c.town ? RoadNet.COUNTRY : RoadNet.HIGHWAY, o.across, o.along, false, sink);
+            RoadPlan.surface(sub(s, 12), x, G, z, c.town ? RoadNet.COUNTRY : RoadNet.HIGHWAY, c.town, o.across, o.along, false, sink);
+            if (heaps)
+                rubble(c, x, z, sink);
+            return;
+        }
+        if (c.town) { // a small town has gravel streets
+            RoadPlan.surface(sub(s, 12), x, G, z, RoadNet.COUNTRY, true, 2f, 0f, false, sink);
             if (heaps)
                 rubble(c, x, z, sink);
             return;
@@ -494,10 +532,7 @@ final class CityPlan {
             spot(c, x + ddx[dir], z + ddz[dir], nb);
             if (nb.kind != 4 || nb.collapsed || nb.district == LANDMARK)
                 continue;
-            final boolean wall = nb.fa == 0 || nb.fb == 0 || nb.fa == nb.fw - 1 || nb.fb == nb.fd - 1;
-            if (!wall)
-                continue;
-            final int top = Math.min(nb.h, 6 + (int) (h01(c.seed, x, 11, z) * nb.h));
+            final int tall = nb.wings > 0 ? nb.tall : nb.h, top = Math.min(tall, 6 + (int) (h01(c.seed, x, 11, z) * tall));
             for (int y = 1; y <= top; y++)
                 if (h01(c.seed, x, floorY(c) + y, z * 31 + dir) < 0.85f)
                     sink.set(x, floorY(c) + y, z, Mat.facing(Mat.VINE, dir));
@@ -506,7 +541,7 @@ final class CityPlan {
     }
 
     /** How many blocks deep the broken top of a building reaches down at most. */
-    private static float broken(final Spot o) {
+    static float broken(final Spot o) {
         return o.h * (0.2f + 0.45f * h01(o.seed, 5, 0, 0));
     }
 
@@ -520,8 +555,12 @@ final class CityPlan {
             CityStyle.landmark(c, x, z, o, sink);
             return;
         }
+        if (o.wings > 0) {
+            Arch.build(c, x, z, o, sink);
+            return;
+        }
+        // where people have moved back in: plain blocks and houses, easy to mend
         final int G = floorY(c), s = o.seed;
-        final boolean styled = o.style != CityStyle.AMERICAN && o.district != TOWERS;
         final boolean edgeA = o.fa == 0 || o.fa == o.fw - 1, edgeB = o.fb == 0 || o.fb == o.fd - 1;
         final boolean perim = edgeA || edgeB, corner = edgeA && edgeB;
         // the ground floor
@@ -592,12 +631,11 @@ final class CityPlan {
                     else
                         m = h01(s, x, Y, z) < o.decay * 0.55f ? Mat.AIR : o.glass;
                 } else {
-                    final boolean window = !corner && (styled ? CityStyle.window(o, along, y, fy, frontWall) : (fy == 2 || fy == 3 && o.floorH > 3) && along % 3 != 0);
+                    final boolean window = !corner && (fy == 2 || fy == 3 && o.floorH > 3) && along % 3 != 0;
                     if (window)
                         m = h01(s, x, Y, z) < o.decay * 0.6f ? Mat.AIR : o.glass;
                     else
-                        m = h01(s, x, Y, z) < o.decay * 0.1f ? Mat.AIR
-                            : styled ? CityStyle.weathered(o, x, Y, z, CityStyle.wall(o, along, y, fy, corner, frontWall)) : wallMat(o, x, Y, z);
+                        m = h01(s, x, Y, z) < o.decay * 0.1f ? Mat.AIR : wallMat(o, x, Y, z);
                 }
             } else {
                 if (fy == 0) {
@@ -612,9 +650,7 @@ final class CityPlan {
         }
         // roofs
         if (top == o.h) {
-            if (styled && o.roofKind != CityStyle.HIP && o.roofKind != CityStyle.FLAT)
-                CityStyle.roof(c, o, x, z, G + o.h, sink);
-            else if (o.district == HOUSES && o.roofKind == CityStyle.HIP)
+            if (o.district == HOUSES)
                 roof(c, o, x, z, G + o.h, sink);
             else {
                 // a parapet round the flat roof, broken in places; moss on the roof
@@ -634,7 +670,7 @@ final class CityPlan {
     }
 
     /** Places for chests in a building; each floor uses one of them. */
-    private static final int CHESTS = 3;
+    static final int CHESTS = 3;
 
     /** Which chest place of its building column (x, z) is, or -1. */
     private static int chestAt(final Civ.City c, final Spot o, final int x, final int z) {
@@ -647,7 +683,7 @@ final class CityPlan {
     }
 
     /** The chest or barrel on a floor of a building, 0 none. */
-    private static int chestOn(final Spot o, final int floor) {
+    static int chestOn(final Spot o, final int floor) {
         final float p = h01(o.seed, floor, 22, 0);
         final float chance = o.district == HOUSES ? 0.55f : o.district == APARTMENTS ? 0.3f : 0.24f;
         if (p > chance)
@@ -657,6 +693,12 @@ final class CityPlan {
 
     static int table(final Spot o) {
         return o.district == LANDMARK ? Mat.LOOT_RUIN : o.district == HOUSES ? Mat.LOOT_HOUSE : o.district == APARTMENTS ? Mat.LOOT_APARTMENT : Mat.LOOT_TOWER;
+    }
+
+    /** The world column in the middle of a building's highest part. */
+    static int[] middle(final Civ.City c, final Spot o) {
+        final float[] m = Arch.middle(o);
+        return new int[] {worldX(c, o, m[0], m[1]), worldZ(c, o, m[0], m[1])};
     }
 
     /** World block of a place in a building's footprint. */

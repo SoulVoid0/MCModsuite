@@ -58,6 +58,21 @@ public abstract class NaturalSpawnerMixin {
         cir.setReturnValue(new BlockPos(p.getX(), Mth.randomBetweenInclusive(level.getRandom(), lo, top), p.getZ()));
     }
 
+    /** The animals a new chunk comes with: by place on the planet (worldgen.Fauna). */
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "spawnMobsForChunkGeneration", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/world/level/biome/MobSpawnSettings;getMobs(Lnet/minecraft/world/entity/MobCategory;)Lnet/minecraft/util/random/WeightedRandomList;"))
+    private static net.minecraft.util.random.WeightedRandomList<net.minecraft.world.level.biome.MobSpawnSettings.SpawnerData> terravasta$animals(
+        final net.minecraft.world.level.biome.MobSpawnSettings settings, final net.minecraft.world.entity.MobCategory category,
+        final net.minecraft.world.level.ServerLevelAccessor level, final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome,
+        final net.minecraft.world.level.ChunkPos chunk, final net.minecraft.util.RandomSource random) {
+        final dev.soulvoid.terravasta.worldgen.Habitats h = dev.soulvoid.terravasta.worldgen.Habitats.of(level.getLevel());
+        if (h == null)
+            return settings.getMobs(category);
+        final int x = chunk.getMiddleBlockX(), z = chunk.getMiddleBlockZ();
+        final BlockPos pos = new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, x, z), z);
+        return dev.soulvoid.terravasta.worldgen.Fauna.at(h, biome, category, settings.getMobs(category), pos, true);
+    }
+
     /** The level mobsAt is answering for (it is static and the generator call below does not get it). */
     @org.spongepowered.asm.mixin.Unique
     private static final ThreadLocal<ServerLevel> terravasta$level = new ThreadLocal<>();

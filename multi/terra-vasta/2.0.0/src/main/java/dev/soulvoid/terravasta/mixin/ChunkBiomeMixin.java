@@ -2,7 +2,9 @@ package dev.soulvoid.terravasta.mixin;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
@@ -12,6 +14,7 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 import dev.soulvoid.terravasta.worldgen.BiomeBand;
+import dev.soulvoid.terravasta.worldgen.Habitats;
 
 /**
  * Biome sampling for very tall columns. Vanilla runs 64 climate lookups for every section, which is 130,000 per chunk in
@@ -52,6 +55,17 @@ public abstract class ChunkBiomeMixin {
         }
         final Holder<Biome> b = resolver.getNoiseBiome(qx + 2, qy + 2, qz + 2, sampler);
         fill(section, (x, y, z, s) -> b, sampler, qx, qy, qz);
+    }
+
+    /** On the server a finished chunk of a planet world, which has no biomes, still answers what the country is like there. */
+    @Inject(method = "getNoiseBiome", at = @At("RETURN"), cancellable = true)
+    private void terravasta$habitat(final int x, final int y, final int z, final CallbackInfoReturnable<Holder<Biome>> cir) {
+        if (!((Object) this instanceof net.minecraft.world.level.chunk.LevelChunk c) || !cir.getReturnValue().is(Habitats.EARTH)
+            || !(c.getLevel() instanceof net.minecraft.server.level.ServerLevel level))
+            return;
+        final Habitats h = Habitats.of(level);
+        if (h != null)
+            cir.setReturnValue(h.at(x, y, z));
     }
 
     private static void fill(final LevelChunkSection section, final BiomeResolver resolver, final Climate.Sampler sampler,

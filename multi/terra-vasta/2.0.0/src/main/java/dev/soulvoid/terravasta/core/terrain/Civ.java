@@ -1022,6 +1022,8 @@ final class Civ {
         final float[] under = new float[3];
         /** Whether it is dug out there: in a tunnel, or so close to its mouth that the slope above may spill onto the road. */
         final boolean[] dug = new boolean[3];
+        /** Whether the nearest road of the class is laid with gravel. */
+        final boolean[] gravel = new boolean[3];
         /** The most important class whose surface covers the column, or -1; tunnels do not count. */
         int cls;
     }
@@ -1074,6 +1076,7 @@ final class Civ {
                 w2 += w;
             if (d < o.d[c]) {
                 o.d[c] = d;
+                o.gravel[c] = r.gravel;
                 o.v[c] = bs < 0f ? -d : d;
                 o.along[c] = (bi + bt) * r.step;
                 o.under[c] = RoadNet.under(lerp(r.cover[bi], r.cover[bi + 1], bt));
@@ -1205,6 +1208,8 @@ final class Civ {
             roads(t, x, z, h);
             d1 = h.under[RoadNet.COUNTRY] > 0.5f ? Float.MAX_VALUE : h.d[RoadNet.COUNTRY];
             d2 = h.under[RoadNet.HIGHWAY] > 0.5f ? Float.MAX_VALUE : h.d[RoadNet.HIGHWAY];
+            if (d1 < d2 && h.gravel[RoadNet.COUNTRY])
+                return -share(d1, RoadNet.HALF[RoadNet.COUNTRY], cell);
             if (cell <= 16 && h.d[RoadNet.LANE] < 20f && Math.min(d1, d2) > RoadNet.HALF[RoadNet.HIGHWAY] + cell)
                 return -share(h.d[RoadNet.LANE], RoadNet.HALF[RoadNet.LANE], cell);
         } else {

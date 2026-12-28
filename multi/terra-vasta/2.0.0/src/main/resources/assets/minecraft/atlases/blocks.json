@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:directory",
+      "source": "entity/banner",
+      "prefix": "entity/banner/"
+    },
+    {
+      "type": "terravasta:grey"
+    }
+  ]
+}

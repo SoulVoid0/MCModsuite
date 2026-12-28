@@ -144,7 +144,7 @@ public final class Config {
         "Rain falls only under rain clouds (local showers and storms that drift with the wind)",
         "instead of everywhere at once. Turned off automatically when PMWeather is installed.");
     private static final Bool SHOWERS = new Bool(COMMON, "weather.showersInClearWeather", true,
-        "Occasional local showers even while the global weather is clear.");
+        "The climate makes the weather: rain, storms and dry spells by place and time of day. Off: vanilla's random rain, under the local clouds.");
     private static final Bool MASSIVE_CAVES = new Bool(COMMON, "worldgen.massiveCaves", true,
         "Huge caverns hundreds of blocks wide and tall deep under Terra Vasta terrain (affects newly generated chunks).");
     private static final Bool NETHER_MATCHES = new Bool(COMMON, "worldgen.netherBiomesMatchOverworld", true,

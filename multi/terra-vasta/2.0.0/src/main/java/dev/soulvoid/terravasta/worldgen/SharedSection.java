@@ -13,4 +13,6 @@ public interface SharedSection {
      * containers in one go, see DeepRock).
      */
     void terravasta$install(PalettedContainer<BlockState> states, short nonEmpty, short tickingBlocks, short tickingFluids);
+
+    void terravasta$setBiomes(net.minecraft.world.level.chunk.PalettedContainerRO<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> biomes);
 }

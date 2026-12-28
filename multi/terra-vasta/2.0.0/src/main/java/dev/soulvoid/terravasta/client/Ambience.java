@@ -20,6 +20,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
+
+import dev.soulvoid.terravasta.core.terrain.Column;
+import dev.soulvoid.terravasta.core.terrain.Geo;
+import dev.soulvoid.terravasta.core.terrain.TerrainModel;
+import dev.soulvoid.terravasta.net.TvClientState;
+import dev.soulvoid.terravasta.worldgen.Sky;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import dev.soulvoid.terravasta.Config;
@@ -168,9 +174,11 @@ public final class Ambience {
         }
 
         final Holder<Biome> biome = level.getBiome(pos);
-        final boolean ocean = biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN);
+        final Geo geo = Sky.geo(level); // planet worlds have no biomes: the land and the climate say what is here
+        final boolean ocean = geo != null ? sea(level, pos.getX(), pos.getZ()) : biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN);
         final boolean beach = biome.is(BiomeTags.IS_BEACH);
-        final boolean frozen = ocean && biome.value().coldEnoughToSnow(pos);
+        final boolean freezing = !Sky.warm(level, biome.value(), pos);
+        final boolean frozen = ocean && freezing;
         final boolean onIce = level.getBlockState(p.blockPosition().below()).is(BlockTags.ICE);
         final boolean boat = p.getVehicle() instanceof Boat;
         // Open water: the sea reaches out 12 blocks every way; otherwise near the sea is the shore.
@@ -205,25 +213,26 @@ public final class Ambience {
         final float animals = level.isRaining() ? 0.35f : 1f;
         final long time = level.getDayTime() % 24000L;
         final boolean night = time >= 13000L && time < 23000L;
-        final boolean cold = biome.value().coldEnoughToSnow(pos);
-        final boolean wet = biome.is(BiomeTags.IS_RIVER) || biome.is(Biomes.SWAMP) || biome.is(Biomes.MANGROVE_SWAMP)
-            || waterAround(level, pos, 0) && !biome.is(BiomeTags.IS_BADLANDS) && !biome.is(Biomes.DESERT);
-        final boolean dry = biome.is(BiomeTags.IS_BADLANDS) || biome.is(Biomes.DESERT);
+        final boolean cold = freezing;
+        final boolean dry = geo != null ? geo.at(pos.getX(), pos.getZ()).rain < 330f && !cold : biome.is(BiomeTags.IS_BADLANDS) || biome.is(Biomes.DESERT);
+        final boolean wet = biome.is(BiomeTags.IS_RIVER) || biome.is(Biomes.SWAMP) || biome.is(Biomes.MANGROVE_SWAMP) || waterAround(level, pos, 0) && !dry;
+        final boolean forest = geo != null ? woods(level, pos) : biome.is(BiomeTags.IS_FOREST) || biome.is(BiomeTags.IS_TAIGA) || biome.is(BiomeTags.IS_JUNGLE);
+        final boolean high = geo != null ? geo.metres(pos.getY()) > 1500f : biome.is(BiomeTags.IS_MOUNTAIN) || pos.getY() > level.getSeaLevel() + 90;
         if (night) {
-            if (cold || pos.getY() > level.getSeaLevel() + 100)
+            if (cold || high)
                 Bed.NIGHT_QUIET.target = animals;
             else if (wet)
                 Bed.FROGS.target = animals;
             else if (!dry || r.nextInt(3) == 0)
                 Bed.CRICKETS.target = dry ? 0.5f * animals : animals;
-            if (!dry && !level.isRaining() && (biome.is(BiomeTags.IS_FOREST) || biome.is(BiomeTags.IS_TAIGA)))
+            if (!dry && !level.isRaining() && forest)
                 roll(mc, Shot.OWL, r, 1f, 2, 10);
         } else if (!dry) {
             if (wet)
                 Bed.MARSH.target = animals;
-            else if (cold || biome.is(BiomeTags.IS_MOUNTAIN) || pos.getY() > level.getSeaLevel() + 90)
+            else if (cold || high)
                 Bed.ALPINE.target = animals;
-            else if (biome.is(BiomeTags.IS_FOREST) || biome.is(BiomeTags.IS_TAIGA) || biome.is(BiomeTags.IS_JUNGLE))
+            else if (forest)
                 Bed.FOREST.target = animals;
             else
                 Bed.MEADOW.target = animals;
@@ -244,9 +253,34 @@ public final class Ambience {
         return d == 0 ? hits >= 1 : hits == 4;
     }
 
+    /** Whether the sea is here (planet worlds). */
+    private static boolean sea(final Level level, final int x, final int z) {
+        final TerrainModel m = TvClientState.model(level.dimension().location());
+        final Column c = m == null ? null : m.farColumn(x, z, 1024); // the bare land: cheap anywhere
+        return c != null && c.continent < 0f && c.height < m.settings.seaLevel();
+    }
+
+    /** Whether trees stand on several sides. */
+    private static boolean woods(final Level level, final BlockPos pos) {
+        int trees = 0;
+        for (int i = 0; i < 12; i++) {
+            final double a = i * Math.PI / 6;
+            final int d = i % 2 == 0 ? 7 : 15, x = pos.getX() + (int) (Math.cos(a) * d), z = pos.getZ() + (int) (Math.sin(a) * d);
+            if (level.getBlockState(new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1, z)).is(BlockTags.LEAVES))
+                trees++;
+        }
+        return trees >= 4;
+    }
+
     /** True when an ocean or beach biome lies within this many blocks along the four directions. */
     private static boolean seaWithin(final Level level, final BlockPos pos, final int d) {
+        final boolean planet = Sky.geo(level) != null;
         for (final int[] o : new int[][] { { d, 0 }, { -d, 0 }, { 0, d }, { 0, -d } }) {
+            if (planet) {
+                if (sea(level, pos.getX() + o[0], pos.getZ() + o[1]))
+                    return true;
+                continue;
+            }
             final Holder<Biome> b = level.getBiome(pos.offset(o[0], 0, o[1]));
             if (b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_BEACH))
                 return true;

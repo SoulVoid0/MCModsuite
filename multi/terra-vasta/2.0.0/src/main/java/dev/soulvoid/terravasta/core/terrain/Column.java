@@ -27,6 +27,8 @@ public final class Column {
     /** Shape 3: climate zone ({@code Climate.TROPICAL..POLAR}), mean temperature (°C) and rain (mm a year). */
     public int zone;
     public float tempC, rain;
+    /** Shape 3: mean temperature this place would have at sea level, and 0..1 how seasonal it is. */
+    public float seaC, season;
     /** Shape 3: dominant fault kind near the column ({@code Plates.KIND_*}) and distance to the nearest fault. */
     public int fault;
     public float faultDist;

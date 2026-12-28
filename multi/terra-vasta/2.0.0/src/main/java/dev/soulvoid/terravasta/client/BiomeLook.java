@@ -70,6 +70,11 @@ public final class BiomeLook {
         this.perChunk = d;
     }
 
+    /** The same country where the climate gives it these colours (planet worlds). */
+    BiomeLook in(final int grass, final int foliage, final int water) {
+        return new BiomeLook(key, top, floor, temperature, precipitation, grass, foliage, water, trees);
+    }
+
     /** Fraction of the ground covered by tree crowns (for far rings that show forests as colour only). */
     public float canopy() {
         double a = 0;

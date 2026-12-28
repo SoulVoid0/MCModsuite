@@ -35,6 +35,9 @@ final class RoadNet {
     /** Steepest a road climbs, by class, unless its two ends leave it no choice. Where the land is steeper it runs through a tunnel. */
     static final float[] SLOPE = {0.30f, 0.15f, 0.11f};
 
+    /** How much steeper a road may get where it would fall behind the mountainside otherwise. */
+    private static final float HARD = 1.6f;
+
     /** Whether a road runs under ground that lies {@code cover} blocks above its bed: 0 in a cutting, 1 in a tunnel, between them at the portals. */
     static float under(final float cover) {
         return smoothstep(17f, 22f, cover);
@@ -50,9 +53,12 @@ final class RoadNet {
         /** How far the natural ground lies above the bed at each point (negative: below it). */
         final float[] cover;
         final double minX, minZ, maxX, maxZ;
+        /** Laid with gravel instead of asphalt: the lanes and side roads, as opposed to the roads between the cities. */
+        final boolean gravel;
 
-        Road(final int cls, final float step, final double[] x, final double[] z, final float[] y, final float[] cover) {
+        Road(final int cls, final boolean gravel, final float step, final double[] x, final double[] z, final float[] y, final float[] cover) {
             this.cls = cls;
+            this.gravel = gravel;
             this.step = step;
             this.x = x;
             this.z = z;
@@ -120,7 +126,8 @@ final class RoadNet {
     private final int s, sea;
     private final RiverNet net;
     /** The land as nature made it, and as the cities have levelled it (that needs their layouts, so only for roads being built). */
-    private final Heights raw, heights;
+    final Heights raw;
+    private final Heights heights;
     /** Cost of a place where one of the terrain model's own (small) lakes may lie. */
     private final Obstacle lakes;
     private final Civ.City[] cities;
@@ -537,7 +544,12 @@ final class RoadNet {
     // ------------------------------------------------------------------ the course of a road between two junctions
 
     /** Farthest a road strays from the straight line between its junctions (share of its length), and its lead-in. */
-    private static final float STRAY = 0.26f, LEAD = 700f;
+    private static final float STRAY = 0.34f, LEAD = 700f;
+    /**
+     * What a block of height costs that a road must cut or tunnel through because the way is too steep, by class: more
+     * than the detour that climbs it, so roads go up a mountain in bends and only the longest detours lose to a tunnel.
+     */
+    private static final float[] TOO_STEEP = {40f, 40f, 30f};
 
     /** The highways and country roads that pass within {@code rad} blocks of (x, z) or nearly so, their courses worked out. */
     List<Road> near(final double x, final double z, final float rad) {
@@ -590,7 +602,7 @@ final class RoadNet {
         course(a, p[0], p[1], q[0], q[1], cls == HIGHWAY ? 1_100f : 640f, line, sub(s, id), ob, cls);
         for (int k = b.size() - 1; k >= 0; k--)
             a.add(b.get(k));
-        return grade(a, cls, STEP, nodeY(i), ga, nodeY(j), gb, cls == HIGHWAY ? 5 : 3);
+        return grade(a, cls, false, STEP, nodeY(i), ga, nodeY(j), gb, cls == HIGHWAY ? 5 : 3);
     }
 
     /** Road bed height at a junction. */
@@ -697,7 +709,7 @@ final class RoadNet {
             px = qx;
             pz = qz;
         }
-        if (over < 70f || !wind(out, ax, az, bx, bz, line, ob, cls))
+        if (over < 25f || !wind(out, ax, az, bx, bz, line, ob, cls))
             out.addAll(easy);
     }
 
@@ -716,7 +728,7 @@ final class RoadNet {
                          final int cls) {
         final double ex = bx - ax, ez = bz - az;
         final float len = (float) Math.hypot(ex, ez);
-        final int nu = Math.max(4, Math.round(len / clamp(len / 70f, 90f, 170f)));
+        final int nu = Math.max(4, Math.round(len / clamp(len / 110f, 64f, 130f)));
         final float st = len / nu;
         final int nv = Math.max(2, (int) (line.stray * len / st)), w = 2 * nv + 1, n = (nu + 1) * w;
         final double ux = ex / len, uz = ez / len;
@@ -747,7 +759,7 @@ final class RoadNet {
                     if (au < 0 || av < 0 || au > nu || av >= w)
                         continue;
                     final int j = au * w + av;
-                    if (closed[j])
+                    if (closed[j] || c != start && loops(prev, c, j, start, w))
                         continue;
                     if (hh[j] != hh[j]) {
                         final double x = ax + ux * au * st - uz * (av - nv) * st, z = az + uz * au * st + ux * (av - nv) * st;
@@ -762,8 +774,8 @@ final class RoadNet {
                     }
                     if (extra[j] == Float.POSITIVE_INFINITY)
                         continue;
-                    final float d = st * (float) Math.sqrt(du * du + dv * dv), up = Math.abs(hh[j] - hh[c]) / (SLOPE[cls] * d);
-                    final float ng = g[c] + d * (1f + 1.5f * Math.min(1f, up * up)) + (up > 1f ? 9f * (up - 1f) * SLOPE[cls] * d : 0f) + extra[j];
+                    final float d = st * (float) Math.sqrt(du * du + dv * dv), up = Math.abs(hh[j] - hh[c]) / (0.58f * SLOPE[cls] * d); // the bends get rounded: a little in hand
+                    final float ng = g[c] + d * (1f + 1.5f * Math.min(1f, up * up)) + (up > 1f ? TOO_STEEP[cls] * (up - 1f) * SLOPE[cls] * d : 0f) + extra[j];
                     if (ng < g[j]) {
                         g[j] = ng;
                         prev[j] = c;
@@ -778,9 +790,21 @@ final class RoadNet {
             final int au = c / w, av = c % w - nv;
             way.add(new double[] {ax + ux * au * st - uz * av * st, az + uz * au * st + ux * av * st});
         }
-        // from a to b, every other point: the bends come out rounder
-        for (int i = way.size() - 1; i >= 0; i -= 2)
-            out.add(way.get(i));
+        // from a to b, every other point where the way is more or less straight, so that it comes out smooth; hairpins stay
+        double lx = ax, lz = az;
+        boolean dropped = true;
+        for (int i = way.size() - 1; i >= 0; i--) {
+            final double[] p = way.get(i), q = i > 0 ? way.get(i - 1) : new double[] {bx, bz};
+            final double ix = p[0] - lx, iz = p[1] - lz, ox = q[0] - p[0], oz = q[1] - p[1];
+            if (!dropped && ix * ox + iz * oz > 0.7 * Math.hypot(ix, iz) * Math.hypot(ox, oz)) {
+                dropped = true;
+                continue;
+            }
+            dropped = false;
+            out.add(p);
+            lx = p[0];
+            lz = p[1];
+        }
         return true;
     }
 
@@ -838,11 +862,53 @@ final class RoadNet {
             p.add(new double[] {sx, sz});
         refine(p, sx, sz, bx, bz, 110f, new Line(ax, az, bx, bz, 0.3f), salt, ob);
         p.add(new double[] {bx, bz});
-        return grade(p, LANE, LANE_STEP, ya, 6f, yb, 0f, 3);
+        return grade(p, LANE, true, LANE_STEP, ya, 6f, yb, 0f, 3);
+    }
+
+    /** True if the step from cell c to j would cross the way that led to c (the last stretch of it). */
+    private static boolean loops(final int[] prev, final int c, final int j, final int start, final int w) {
+        final int cu = c / w, cv = c % w, ju = j / w, jv = j % w;
+        int b = prev[c];
+        for (int k = 0; k < 40 && b != start; k++) {
+            final int a = prev[b], au = a / w, av = a % w, bu = b / w, bv = b % w;
+            if (Math.min(au, bu) <= Math.max(cu, ju) && Math.max(au, bu) >= Math.min(cu, ju) && Math.min(av, bv) <= Math.max(cv, jv) && Math.max(av, bv) >= Math.min(cv, jv)
+                && (long) turn(au, av, bu, bv, cu, cv) * turn(au, av, bu, bv, ju, jv) <= 0 && (long) turn(cu, cv, ju, jv, au, av) * turn(cu, cv, ju, jv, bu, bv) <= 0)
+                return true;
+            b = a;
+        }
+        return false;
+    }
+
+    private static int turn(final int ax, final int az, final int bx, final int bz, final int x, final int z) {
+        return (bx - ax) * (z - az) - (bz - az) * (x - ax);
+    }
+
+    /** The course without its loops: where it crosses itself, it goes straight on. */
+    static List<double[]> unloop(final List<double[]> p) {
+        final List<double[]> o = new ArrayList<>(p.size());
+        o.add(p.get(0));
+        for (int i = 0; i + 1 < p.size(); i++) {
+            double[] a = o.get(o.size() - 1);
+            for (int j = p.size() - 2; j > i + 1; j--) { // the last crossing takes the most out
+                final double[] b = p.get(i + 1), c = p.get(j), d = p.get(j + 1);
+                final double rx = b[0] - a[0], rz = b[1] - a[1], sx = d[0] - c[0], sz = d[1] - c[1], det = rx * sz - rz * sx;
+                if (det == 0)
+                    continue;
+                final double s = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / det, v = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / det;
+                if (s <= 0 || s >= 1 || v <= 0 || v >= 1)
+                    continue;
+                a = new double[] {a[0] + rx * s, a[1] + rz * s};
+                o.add(a);
+                i = j;
+                break;
+            }
+            o.add(p.get(i + 1));
+        }
+        return o;
     }
 
     /**
-     * A country road through the given places (first to last, each {x, z}), between heights ya and yb; it stays level
+     * A side road of gravel, as wide as a country road, through the given places (first to last, each {x, z}), between heights ya and yb; it stays level
      * for {@code levelA} blocks at its start. Places after the first {@code fixed} are joined by a course that suits the
      * land.
      */
@@ -853,7 +919,7 @@ final class RoadNet {
             course(p, a[0], a[1], b[0], b[1], 330f, new Line(a[0], a[1], b[0], b[1], 0.3f), sub(salt, i), ob, COUNTRY);
             p.add(b);
         }
-        return grade(p, COUNTRY, STEP, ya, levelA, yb, 0f, 3);
+        return grade(p, COUNTRY, true, STEP, ya, levelA, yb, 0f, 3);
     }
 
     /**
@@ -861,9 +927,9 @@ final class RoadNet {
      * {@code win} points either way, over the water where there is any, level with the junctions at both ends, and never
      * steeper than its class allows: it cuts through what stands in the way, in a tunnel if that is high.
      */
-    private Road grade(final List<double[]> pts, final int cls, final float step, final float ya, final float levelA, final float yb, final float levelB,
+    private Road grade(final List<double[]> pts, final int cls, final boolean gravel, final float step, final float ya, final float levelA, final float yb, final float levelB,
                        final int win) {
-        List<double[]> sm = pts;
+        List<double[]> sm = unloop(pts);
         for (int it = 0; it < 3; it++) {
             final List<double[]> o = new ArrayList<>(sm.size() * 2);
             o.add(sm.get(0));
@@ -877,6 +943,7 @@ final class RoadNet {
             o.add(sm.get(sm.size() - 1));
             sm = o;
         }
+        sm = unloop(sm);
         float total = 0f;
         for (int i = 0; i + 1 < sm.size(); i++)
             total += segLen(sm, i);
@@ -924,11 +991,11 @@ final class RoadNet {
             // both ends must be within reach
             y[i] = Math.min(Math.max(y[i], Math.max(ya - g * da, yb - g * db)), Math.min(ya + g * da, yb + g * db));
         }
-        // no steeper than that: down from every height that is too much
+        // no steeper than that: down from every height that is too much (steeper where it would soon run under ground)
         for (int i = 1; i < n; i++)
-            y[i] = Math.min(y[i], y[i - 1] + g * st);
+            y[i] = Math.min(y[i], y[i - 1] + (raw[i] - y[i - 1] > 10f ? HARD * g : g) * st);
         for (int i = n - 2; i >= 0; i--)
-            y[i] = Math.min(y[i], y[i + 1] + g * st);
+            y[i] = Math.min(y[i], y[i + 1] + (raw[i] - y[i + 1] > 10f ? HARD * g : g) * st);
         // crests and dips rounded off
         final float[] bed = new float[n], cover = new float[n];
         for (int i = 0; i < n; i++) {
@@ -941,7 +1008,7 @@ final class RoadNet {
             // the ground a town was levelled on is not the natural one
             cover[i] = da <= 0.6f * levelA || db <= 0.6f * levelB ? 0f : raw[i] - bed[i];
         }
-        return new Road(cls, st, x, z, bed, cover);
+        return new Road(cls, gravel, st, x, z, bed, cover);
     }
 
     private static float segLen(final List<double[]> p, final int i) {

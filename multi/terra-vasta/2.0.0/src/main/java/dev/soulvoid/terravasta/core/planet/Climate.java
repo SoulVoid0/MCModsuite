@@ -44,6 +44,15 @@ public final class Climate {
      */
     public static void compute(final Planet p, final int x, final int z, final float inland, final float elevation, final float[] shadow,
                                final Out o) {
+        compute(p, x, z, inland, elevation, shadow, 0f, 1f, o);
+    }
+
+    /**
+     * As above; what grows here (the vanilla parameters) goes by a climate {@code warmer} °C warmer and {@code wetter} times
+     * as wet. Varied from grove to grove, one kind of country runs into the next over a long way instead of along a line.
+     */
+    public static void compute(final Planet p, final int x, final int z, final float inland, final float elevation, final float[] shadow,
+                               final float warmer, final float wetter, final Out o) {
         final float lat = Math.min(1.2f, p.latitude(z));
         final int s = sub(p.seed, 400);
         // regional wobble so zone borders are not straight lines
@@ -67,21 +76,30 @@ public final class Climate {
         rain *= 0.75f + 0.5f * (fbm(sub(s, 2), x, 0f, z, 0f, 65_536, 3, 0.5f) * 0.5f + 0.5f);
         rain = Math.max(30f, rain);
 
-        int zone;
-        if (t < -6f - 6f * season) // seasonal interiors keep warm summers (taiga) down to a colder mean
-            zone = POLAR;
-        else if (rain < 20f * t + 140f)
-            zone = DRY;
-        else if (t >= 22f)
-            zone = TROPICAL;
-        else if (t < 2f || t < 9f && season > 0.45f)
-            zone = CONTINENTAL;
-        else
-            zone = TEMPERATE;
-        o.zone = zone;
+        o.zone = zone(t, rain, season);
         o.tempC = t;
         o.rain = rain;
         o.season = season;
+        grows(t + warmer, rain * wetter, season, o);
+    }
+
+    /** Below this mean (°C) it never gets warm: snow stays on the ground and water on the surface is frozen. */
+    public static float frost(final float season) {
+        return -6f - 6f * season; // seasonal interiors keep warm summers (taiga) down to a colder mean
+    }
+
+    private static int zone(final float t, final float rain, final float season) {
+        if (t < frost(season))
+            return POLAR;
+        if (rain < 20f * t + 140f)
+            return DRY;
+        if (t >= 22f)
+            return TROPICAL;
+        return t < 2f || t < 9f && season > 0.45f ? CONTINENTAL : TEMPERATE;
+    }
+
+    private static void grows(final float t, final float rain, final float season, final Out o) {
+        final int zone = zone(t, rain, season);
 
         // vanilla parameters: the zone's band, placed in it by the temperature; humidity band from the rain
         final int band;

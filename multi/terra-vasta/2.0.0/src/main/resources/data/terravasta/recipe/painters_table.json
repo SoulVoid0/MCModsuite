@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": {
+      "item": "minecraft:brush"
+    },
+    "I": {
+      "item": "minecraft:paper"
+    },
+    "P": {
+      "tag": "minecraft:planks"
+    }
+  },
+  "pattern": [
+    "BI",
+    "PP",
+    "PP"
+  ],
+  "result": {
+    "id": "terravasta:painters_table",
+    "count": 1
+  }
+}

@@ -223,7 +223,7 @@ public final class TvRenderer {
             final org.joml.FrustumIntersection inView = new org.joml.FrustumIntersection(projView);
             GL11.glEnable(GL32.GL_DEPTH_CLAMP); // depth.glsl
             GL11.glEnable(GL30.GL_CLIP_DISTANCE0);
-            lod.m4("uProjView", projView).f("uSea", model.settings.seaLevel());
+            lod.m4("uProjView", projView).f("uSea", model.settings.seaLevel()).i("uPlanet", model.geo() == null ? 0 : 1);
             Gl.bindEmptyVao();
             mask.update(mc, level, camX, camZ);
             voxy.update(level, camX, camZ);
@@ -339,7 +339,7 @@ public final class TvRenderer {
             f = new WeatherField(model != null ? model.s : 0x5eed1234);
         final float rainG = dev.soulvoid.terravasta.weather.LocalWeather.globalRain(level);
         final float thunderG = dev.soulvoid.terravasta.weather.LocalWeather.globalThunder(level);
-        cloudGrid.update(f, level.getGameTime(), pt, rainG, thunderG, local && Config.showers(), camX, camZ);
+        cloudGrid.update(f, ClientWeather.clock(pt), rainG, thunderG, local && Config.showers(), camX, camZ);
 
         // clouds march at half resolution (the most expensive pass), then get scaled up onto the frame
         targets.bindHalf(targets.cloudHalfFbo);

@@ -26,6 +26,7 @@ public final class TvClient {
 
     public static void init() {
         LocalWeather.clientRain = ClientWeather::rain;
+        LocalWeather.clientThunder = ClientWeather::thunder;
     }
 
     public static void tick() {

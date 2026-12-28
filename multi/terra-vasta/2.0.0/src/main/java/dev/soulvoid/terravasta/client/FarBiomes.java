@@ -39,11 +39,11 @@ import dev.soulvoid.terravasta.core.terrain.TerrainModel;
  */
 public final class FarBiomes {
 
-    public static final int MAX_BIOMES = 1024, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 512;
+    public static final int MAX_BIOMES = 4096, ROWS = 11, TREE_RINGS = 4, TREE_W = 1024, TREE_H = 512;
     public static final int TREE_CAP = TREE_W * TREE_H / 2;
     private static final int[] CAP_PER_CELL = {3, 2, 1, 1};
     /** Buildings per ring: enough for every house of a city over the whole of the last tree ring. */
-    private static final int STRUCTURE_CAP = 196_608;
+    private static final int STRUCTURE_CAP = 262_144;
     /** The trees and buildings of a ring are kept in TILES x TILES squares, so that only those in view are drawn. */
     public static final int TILES = 16;
     public static final int UNKNOWN = 0xFFFF;
@@ -59,7 +59,11 @@ public final class FarBiomes {
     private record Result(int ring, int ox, int oz, int cell, int tex, short[] ids, float[] trees, int count, int[] starts,
                           float[] bounds, int stamp) {}
 
-    private final Map<Holder<Biome>, Integer> ids = new ConcurrentHashMap<>();
+    /** What a cell looks like: its habitat, and in planet worlds the climate that colours it ({@code GeoLook.step}, else -1). */
+    private record Kind(Holder<Biome> biome, int climate) {}
+
+    private final Map<Kind, Integer> ids = new ConcurrentHashMap<>();
+    private final Map<Holder<Biome>, BiomeLook> plain = new java.util.HashMap<>(); // guarded by looks
     private final List<BiomeLook> looks = new ArrayList<>(); // guarded by itself
     private final AtomicInteger stamp = new AtomicInteger();
     private final Request[] pending = new Request[FarTerrain.MAX_RINGS];
@@ -181,6 +185,7 @@ public final class FarBiomes {
         ids.clear();
         synchronized (looks) {
             looks.clear();
+            plain.clear();
         }
         paletteUploaded = 0;
         BlockLook.clear();
@@ -291,7 +296,8 @@ public final class FarBiomes {
         }
     }
 
-    private int idOf(final Holder<Biome> h) {
+    private int idOf(final Holder<Biome> biome, final int climate) {
+        final Kind h = new Kind(biome, climate);
         final Integer known = ids.get(h);
         if (known != null)
             return known;
@@ -303,7 +309,11 @@ public final class FarBiomes {
                 return UNKNOWN;
             BiomeLook look;
             try {
-                look = BiomeLook.of(h);
+                look = plain.get(biome);
+                if (look == null)
+                    plain.put(biome, look = BiomeLook.of(biome));
+                if (climate >= 0)
+                    look = look.in(GeoLook.grassOf(climate), GeoLook.foliageOf(climate), GeoLook.waterOf(climate));
             } catch (final RuntimeException e) {
                 return UNKNOWN;
             }
@@ -354,7 +364,10 @@ public final class FarBiomes {
                     h[j * tex + i] = c.height;
                     bare[j * tex + i] = c.city != 0 || c.farm != 0 || c.site != 0 || c.lakeLevel > c.height || cell <= 32 && Math.abs(m.farRoad(x, z, cell)) > 0.25f;
                     final int y = (int) Math.floor(Math.max(c.height, sea - 40));
-                    out[j * tex + i] = (short) idOf(s.at(x, y, z));
+                    final int r = hash(x, z, cell);
+                    final dev.soulvoid.terravasta.core.terrain.Geo g = m.geo();
+                    final int climate = g == null ? -1 : GeoLook.step(cell < 512 ? g.at(x, z) : g.of(c), (r & 1023) / 1024f, (r >>> 10 & 1023) / 1024f);
+                    out[j * tex + i] = (short) idOf(s.at(x, y, z), climate);
                 } finally {
                     m.endFar();
                 }
@@ -653,6 +666,8 @@ public final class FarBiomes {
                     final BiomeLook.Tree t = b.trees.get(slot);
                     rgb = leaves ? BlockLook.color(t.leaves(), true, b.grass, b.foliage) : BlockLook.color(t.log(), false, b.grass, b.foliage);
                     a = leaves ? t.height() : t.radius() + 100f * t.shape();
+                    if (leaves && System.getenv("TV_GEO") != null)
+                        dev.soulvoid.terravasta.TerraVasta.LOGGER.info("[TV auto] far tree {} {} {} foliage {} seen {}", b.key, t.leaves().getBlock(), t.shape(), Integer.toHexString(b.foliage), Integer.toHexString(rgb));
                 } else {
                     rgb = 0x406020;
                     a = leaves ? 6f : 2f;

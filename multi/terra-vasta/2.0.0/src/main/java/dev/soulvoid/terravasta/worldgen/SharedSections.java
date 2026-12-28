@@ -46,6 +46,10 @@ public final class SharedSections {
         return shared;
     }
 
+    static PalettedContainerRO<Holder<Biome>> ofOne(final PalettedContainer<Holder<Biome>> c) {
+        return unlocked(c);
+    }
+
     /** Shared containers are read by many threads (saving, chunk packets) and never written, so they skip the lock check. */
     private static <T> PalettedContainer<T> unlocked(final PalettedContainer<T> c) {
         ((dev.soulvoid.terravasta.mixin.PalettedContainerAccessor) c).terravasta$setThreadingDetector(NO_LOCK);

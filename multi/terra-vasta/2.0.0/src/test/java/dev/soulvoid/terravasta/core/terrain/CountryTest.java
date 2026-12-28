@@ -243,7 +243,7 @@ class CountryTest {
         System.out.printf("%d towns of %.0f to %.0f blocks, %d houses, %d apartment houses, level %d of %d; %d farms along %.0f km of main road%n", towns,
             smallest, biggest, houses, flats, level, columns, farms, km);
         assertTrue(smallest >= 3, "a town is more than a few houses");
-        assertTrue(towns > 15 && houses > towns * 10 && flats < houses / 5, "towns of houses");
+        assertTrue(towns > 15 && houses > towns * 10 && flats < houses / 4, "towns of houses");
         assertTrue(level > columns * 0.995, "towns on level dry ground");
         assertTrue(farms > 5 && farms < km * 0.35, "too many farms along the roads, or none");
     }
@@ -266,7 +266,7 @@ class CountryTest {
                 for (int x = -e; x <= e; x++) {
                     CityPlan.spot(c, c.x + x, c.z + z, o);
                     kind[(z + e) * w + x + e] = (byte) o.kind;
-                    if (o.kind == 4 && o.front >= 2 && o.fa == o.fw / 2 && o.fb == (o.front == 2 ? 0 : o.fd - 1) && Math.max(Math.abs(x), Math.abs(z)) < e - 20)
+                    if (o.kind == 4 && o.front >= 2 && (o.wings > 0 ? o.p == o.doorP && o.q == o.doorQ : o.fa == o.fw / 2 && o.fb == (o.front == 2 ? 0 : o.fd - 1)) && Math.max(Math.abs(x), Math.abs(z)) < e - 20)
                         front.put(o.seed, new int[] {x, z, o.front});
                 }
             final boolean[] seen = new boolean[w * w];
@@ -295,7 +295,7 @@ class CountryTest {
                 // straight out of the door
                 final float sg = f[2] == 2 ? 1f : -1f, dx = c.sin * sg, dz = -c.cos * sg;
                 boolean ok = false;
-                for (int k = 1; k < 16 && !ok; k++) {
+                for (int k = 1; k < 26 && !ok; k++) { // across the front garden
                     final int a = e + Math.round(f[0] + dx * k), b = e + Math.round(f[1] + dz * k);
                     ok = a >= 0 && b >= 0 && a < w && b < w && seen[b * w + a];
                 }

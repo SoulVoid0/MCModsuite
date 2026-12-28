@@ -56,6 +56,19 @@ public abstract class LevelChunkMixin extends ChunkAccess implements DeltaChunk,
         super(pos, upgrade, height, biomes, inhabited, sections, blending);
     }
 
+    /** No biomes in planet worlds: what the chunk was generated with is not kept, whether it is new or from an older save. */
+    @Inject(method = "<init>(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/world/level/chunk/UpgradeData;Lnet/minecraft/world/ticks/LevelChunkTicks;Lnet/minecraft/world/ticks/LevelChunkTicks;J[Lnet/minecraft/world/level/chunk/LevelChunkSection;Lnet/minecraft/world/level/chunk/LevelChunk$PostLoadProcessor;Lnet/minecraft/world/level/levelgen/blending/BlendingData;)V",
+        at = @At("TAIL"))
+    private void terravasta$noBiomes(final net.minecraft.world.level.Level level, final ChunkPos pos, final UpgradeData upgrade,
+                                     final LevelChunkTicks<Block> blocks, final LevelChunkTicks<Fluid> fluids, final long inhabited,
+                                     final LevelChunkSection[] given, final LevelChunk.PostLoadProcessor post, final BlendingData blending,
+                                     final CallbackInfo ci) {
+        final dev.soulvoid.terravasta.worldgen.Habitats h = level instanceof ServerLevel s ? dev.soulvoid.terravasta.worldgen.Habitats.of(s) : null;
+        if (h != null)
+            for (final LevelChunkSection s : getSections())
+                ((dev.soulvoid.terravasta.worldgen.SharedSection) s).terravasta$setBiomes(h.earth());
+    }
+
     /** A chunk that just finished generating: from now on record every block change. */
     @Inject(method = "<init>(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/chunk/ProtoChunk;Lnet/minecraft/world/level/chunk/LevelChunk$PostLoadProcessor;)V",
         at = @At("TAIL"))

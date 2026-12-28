@@ -1,0 +1,17 @@
+{
+  "type": "terravasta:paint_bucket",
+  "category": "misc",
+  "group": "terravasta:paint_bucket",
+  "ingredients": [
+    {
+      "item": "minecraft:water_bucket"
+    },
+    {
+      "tag": "c:dyes/blue"
+    }
+  ],
+  "result": {
+    "id": "terravasta:blue_paint_bucket",
+    "count": 1
+  }
+}

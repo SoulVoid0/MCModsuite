@@ -86,12 +86,15 @@ public final class TerraVastaNeoForge implements Platform {
     public TerraVastaNeoForge(final IEventBus modBus, final ModContainer container) {
         TerraVasta.init(this);
         DENSITY_TYPES.register(modBus);
+        dev.soulvoid.terravasta.paint.TvContent.register(modBus);
         STRUCTURE_TYPES.register(modBus);
 
         modBus.addListener(RegisterPayloadHandlersEvent.class, e -> {
             // optional: vanilla clients / servers without the mod still connect
             final var r = e.registrar("1").optional();
             r.playToClient(WorldInfo.TYPE, WorldInfo.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> TvClientState.accept(payload)));
+            r.playToClient(dev.soulvoid.terravasta.net.WeatherPayload.TYPE, dev.soulvoid.terravasta.net.WeatherPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> TvClientState.accept(payload)));
             r.playToClient(dev.soulvoid.terravasta.net.FarBuildsPayload.TYPE, dev.soulvoid.terravasta.net.FarBuildsPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> dev.soulvoid.terravasta.net.TvClientBuilds.accept(payload)));
@@ -106,6 +109,7 @@ public final class TerraVastaNeoForge implements Platform {
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.server.ServerStoppedEvent.class, e -> dev.soulvoid.terravasta.core.terrain.TerrainModel.forget());
         NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, e -> {
             for (final ServerLevel level : e.getServer().getAllLevels()) {
+                dev.soulvoid.terravasta.weather.WeatherClock.tick(level);
                 dev.soulvoid.terravasta.worldgen.Heading.tick(level);
                 dev.soulvoid.terravasta.worldgen.LakeLife.tick(level);
             }
@@ -148,6 +152,12 @@ public final class TerraVastaNeoForge implements Platform {
 
 
 
+    }
+
+    @Override
+    public void sendWeather(final ServerPlayer player, final dev.soulvoid.terravasta.net.WeatherPayload weather) {
+        if (player.connection != null && player.connection.hasChannel(dev.soulvoid.terravasta.net.WeatherPayload.TYPE))
+            PacketDistributor.sendToPlayer(player, weather);
     }
 
     @Override
