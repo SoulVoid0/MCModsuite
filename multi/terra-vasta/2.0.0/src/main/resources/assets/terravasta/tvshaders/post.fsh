@@ -6,6 +6,7 @@ uniform sampler2D uScene;        // copy of the frame
 uniform sampler2D uSceneDepth;   // vanilla depth
 uniform sampler2D uLodDepthTex;  // far terrain log depth
 uniform sampler2D uCloudDist;    // cloud distance (0 = none)
+uniform sampler2D uCloudColor;   // clouds: colour times alpha, alpha
 uniform mat4 uInvProj;           // vanilla projection inverse
 uniform mat4 uInvView;           // view rotation inverse
 uniform mat4 uProjView;          // vanilla proj * view (for screen-space shadows)
@@ -34,6 +35,12 @@ void main() {
     if (!tv_vanillaSky(d) && uUnderFluid < 0.5) {
         vec3 vpos = viewPosAt(vUv, d);
         vec3 rel = (uInvView * vec4(vpos, 1.0)).xyz;
+        float voxy = tv_voxyDist(vUv, d);
+        if (voxy > 0.0) rel = viewDir * voxy;
+        // clouds that hang in front of it were drawn over it already and have a haze of their own: they stay as they are
+        vec4 cloud = texture(uCloudDist, vUv).r > 0.0 ? texture(uCloudColor, vUv) : vec4(0.0);
+        float seen = 1.0 - cloud.a;
+        col = seen > 0.01 ? max(col - cloud.rgb, 0.0) / seen : vec3(0.0);
         if (uShadows > 0.0 && uDay > 0.0) {
             vec3 dx = dFdx(rel), dy = dFdy(rel);
             vec3 n = normalize(cross(dy, dx));
@@ -42,6 +49,7 @@ void main() {
             col *= tv_shade(rel, n);
         }
         if (uHazeVanilla > 0.5) col = tv_haze(col, rel, viewDir);
+        col = cloud.rgb + col * seen;
     }
 
     // god rays: march towards the sun on screen and count sky samples

@@ -41,12 +41,12 @@ public final class TvRenderer {
     private VoxyMask voxy;
     private final FarBiomes biomes = new FarBiomes();
     private final FarBuilds farBuilds = new FarBuilds();
-    private Program sky, lod, tree, builds, composite, clouds, cloudUp, post;
+    private Program sky, lod, tree, builds, composite, clouds, cloudUp, keep, water, post;
     private boolean broken;
-    private final GpuTimer landTime = new GpuTimer(), cloudTime = new GpuTimer(), postTime = new GpuTimer();
+    private final GpuTimer landTime = new GpuTimer(), cloudTime = new GpuTimer(), waterTime = new GpuTimer(), postTime = new GpuTimer();
 
     // per frame
-    private boolean effects, lodDrawn, cloudsDrawn, frameOk;
+    private boolean effects, lodDrawn, cloudsDrawn, waterKept, frameOk;
     private float spooky;
     private Matrix4f proj, view, lodProj;
     private double camX, camY, camZ;
@@ -84,7 +84,7 @@ public final class TvRenderer {
         return Config.get(Config.SPOOKY, false) ? Config.get(Config.SPOOKY_DARKNESS, 0.55).floatValue() : 0f;
     }
 
-    public static final int AFTER_SKY = 0, AFTER_WEATHER = 1, AFTER_LEVEL = 2;
+    public static final int AFTER_SKY = 0, AFTER_WEATHER = 1, AFTER_LEVEL = 2, BEFORE_WATER = 3, AFTER_WATER = 4;
 
     /** What the render hooks pass in: camera, view rotation, projection and partial tick of this frame. */
     public record Frame(Vec3 cameraPos, boolean underFluid, Matrix4f modelView, Matrix4f proj, float partialTick) {}
@@ -97,7 +97,7 @@ public final class TvRenderer {
         GlState.scissorOff();
         GlState.colorMaskAll();
         try {
-            final GpuTimer timer = stage == AFTER_SKY ? landTime : stage == AFTER_WEATHER ? cloudTime : postTime;
+            final GpuTimer timer = stage == AFTER_SKY ? landTime : stage == AFTER_WEATHER ? cloudTime : stage == AFTER_LEVEL ? postTime : waterTime;
             timer.begin();
             if (stage == AFTER_SKY)
                 afterSky(e);
@@ -105,6 +105,10 @@ public final class TvRenderer {
                 afterWeather(e);
             else if (stage == AFTER_LEVEL)
                 afterLevel(e);
+            else if (stage == BEFORE_WATER)
+                beforeWater(e);
+            else if (stage == AFTER_WATER)
+                afterWater(e);
             timer.end();
         } catch (final RuntimeException ex) {
             broken = true;
@@ -140,6 +144,8 @@ public final class TvRenderer {
         composite = new Program("composite", "fullscreen.vsh", "composite.fsh");
         clouds = new Program("clouds", "fullscreen.vsh", "clouds.fsh");
         cloudUp = new Program("cloudup", "fullscreen.vsh", "cloudup.fsh");
+        keep = new Program("keep", "fullscreen.vsh", "keep.fsh");
+        water = new Program("water", "fullscreen.vsh", "water.fsh");
         post = new Program("post", "fullscreen.vsh", "post.fsh");
     }
 
@@ -147,8 +153,8 @@ public final class TvRenderer {
         final Minecraft mc = Minecraft.getInstance();
         final ClientLevel level = mc.level;
         frameOk = false;
-        effects = lodDrawn = cloudsDrawn = false;
-        VoxyDepth.none();
+        effects = lodDrawn = cloudsDrawn = waterKept = false;
+        VoxyDepth.begin(0);
         if (level == null || !ClientMc.overworldSky(level))
             return;
         final RenderTarget main = ClientMc.mainTarget();
@@ -176,6 +182,9 @@ public final class TvRenderer {
         final int distance = Config.get(Config.LOD_DISTANCE, 65536);
         lodFar = distance * 1.6f + 4000f;
         lodProj = lodProjection(proj, lodFar, zeroToOne);
+
+        VoxyDepth.begin(targets.clearVoxyDist());
+        VoxyTint.frame(model, camX, camZ, Config.get(Config.LOD_ENABLED, true) && !far.ready());
 
         // clear our LOD target (depth 1 = nothing) so later passes can always sample it
         targets.bind(targets.lodFbo);
@@ -354,6 +363,7 @@ public final class TvRenderer {
         Gl.bind2D(0, GlState.depthId(main));
         Gl.bind2D(1, targets.lodDepth);
         final int maxDist = Math.min(Config.get(Config.LOD_DISTANCE, 65536), 60000);
+        voxyDistance(clouds);
         clouds.i("uSceneDepth", 0).i("uLodDepthTex", 1)
             .m4("uVanillaInvProj", new Matrix4f(proj).invert())
             .m4("uInvProj", new Matrix4f(lodProj).invert()).m4("uInvView", new Matrix4f(view).invert())
@@ -373,6 +383,57 @@ public final class TvRenderer {
         GlState.depthMask(true);
         GlState.depthTest(true);
         cloudsDrawn = true;
+        finish(main);
+    }
+
+    /** For tv_voxyDist in the shaders. */
+    private void voxyDistance(final Program p) {
+        if (VoxyDepth.wrote())
+            org.lwjgl.opengl.GL42.glMemoryBarrier(org.lwjgl.opengl.GL42.GL_TEXTURE_FETCH_BARRIER_BIT); // Voxy's last step wrote it as an image
+        Gl.bind2D(5, targets.voxyDist);
+        p.i("uVoxyDist", 5);
+    }
+
+    /** The game draws its water next: keep what lies under it. */
+    private void beforeWater(final Frame e) {
+        if (!frameOk || !effects || model == null || e.underFluid())
+            return;
+        final RenderTarget main = ClientMc.mainTarget();
+        targets.bind(targets.bedFbo());
+        GlState.depthTest(false);
+        GlState.depthMask(false);
+        GlState.blend(false);
+        keep.use();
+        Gl.bind2D(0, GlState.colorId(main));
+        Gl.bind2D(1, GlState.depthId(main));
+        keep.i("uSrc", 0).i("uSrcDepth", 1);
+        Gl.fullscreen();
+        waterKept = true;
+        finish(main);
+    }
+
+    /** The game has drawn its water: the deeper it is, the less of its floor shows (water.fsh). */
+    private void afterWater(final Frame e) {
+        if (!waterKept)
+            return;
+        waterKept = false;
+        final RenderTarget main = ClientMc.mainTarget();
+        targets.copyMainColor(main);
+        targets.bind(targets.mainColorFbo);
+        GlState.depthTest(false);
+        GlState.depthMask(false);
+        GlState.blend(false);
+        water.use();
+        commonUniforms(water);
+        Gl.bind2D(0, targets.copyColor);
+        Gl.bind2D(1, GlState.depthId(main));
+        Gl.bind2D(2, targets.bedColor);
+        Gl.bind2D(3, targets.bedDepth);
+        water.i("uAfter", 0).i("uAfterDepth", 1).i("uBefore", 2).i("uBeforeDepth", 3)
+            .m4("uInvProj", new Matrix4f(proj).invert()).m4("uInvView", new Matrix4f(view).invert())
+            .f2("uPixel", 1f / targets.width, 1f / targets.height)
+            .f("uPixelAngle", 2f / (targets.height * (float) Math.sqrt(proj.m01() * proj.m01() + proj.m11() * proj.m11() + proj.m21() * proj.m21())));
+        Gl.fullscreen();
         finish(main);
     }
 
@@ -396,7 +457,9 @@ public final class TvRenderer {
         Gl.bind2D(2, targets.lodDepth);
         Gl.bind2D(3, targets.cloudHalfDist);
         Gl.bindArray(4, far.n > 0 ? far.heightArray : 0);
-        post.i("uScene", 0).i("uSceneDepth", 1).i("uLodDepthTex", 2).i("uCloudDist", 3);
+        post.i("uScene", 0).i("uSceneDepth", 1).i("uLodDepthTex", 2).i("uCloudDist", 3).i("uCloudColor", 6);
+        Gl.bind2D(6, targets.cloudHalfColor);
+        voxyDistance(post);
         far.ringUniforms(post, camX, camZ, 4);
         if (model == null || !lodDrawn)
             post.i("uRings", 0);
@@ -446,7 +509,7 @@ public final class TvRenderer {
 
     /** Time per frame of the mod's passes since the last call (diagnostics, see {@link GpuTimer}). */
     public String times() {
-        return "sky and far land " + landTime.take() + ", clouds " + cloudTime.take() + ", post " + postTime.take();
+        return "sky and far land " + landTime.take() + ", water " + waterTime.take() + ", clouds " + cloudTime.take() + ", post " + postTime.take();
     }
 
     public FarTerrain far() {

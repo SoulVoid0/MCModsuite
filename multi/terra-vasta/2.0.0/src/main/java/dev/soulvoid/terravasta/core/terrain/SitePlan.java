@@ -458,10 +458,10 @@ final class SitePlan {
     private static final int[] HOME = {Mat.OAK, Mat.SPRUCE, Mat.BIRCH, Mat.DARK_OAK, Mat.WHITE_TERRACOTTA, Mat.BRICKS, Mat.CALCITE, Mat.STONE_BRICKS, Mat.YELLOW_TERRACOTTA, Mat.TUFF_BRICKS,
         Mat.LIGHT_BLUE_TERRACOTTA, Mat.RED_TERRACOTTA, Mat.MUD_BRICKS};
 
-    /** The walls of a lone house; one in five is painted. */
+    /** The walls of a lone house; every other one is painted. */
     private static int homeWall(final Civ.Site s) {
         final float k = h01(s.seed, 9, 5, 0), r = h01(s.seed, 9, 11, 0);
-        return r < 0.2f ? Mat.paint(Mat.PAINT, Mat.design(s.seed >>> 4, s.seed >>> 9, s.seed >>> 14, r < 0.12f ? Mat.PLAIN : Mat.FADED), 0) : HOME[(int) (k * HOME.length)];
+        return r < 0.5f ? Mat.paint(Mat.PAINT, Mat.design(s.seed >>> 4, s.seed >>> 9, s.seed >>> 14, r < 0.3f ? Mat.PLAIN : Mat.FADED), 0) : HOME[(int) (k * HOME.length)];
     }
 
     private static void house(final At p) {

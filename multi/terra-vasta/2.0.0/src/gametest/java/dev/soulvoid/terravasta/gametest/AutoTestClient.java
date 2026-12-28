@@ -972,6 +972,7 @@ public final class AutoTestClient {
             }
             final var dim = mc.level.dimension();
             mc.getSingleplayerServer().execute(() -> oreCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, pz));
+            mc.getSingleplayerServer().execute(() -> paintCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, pz));
             if (s.name.startsWith("42"))
                 mc.getSingleplayerServer().execute(() -> mineLog(mc.getSingleplayerServer().getLevel(dim), px, pz));
             if (s.name.startsWith("11")) {
@@ -1124,6 +1125,7 @@ public final class AutoTestClient {
         SCENES.add(new Scene("80_lake_day", "time set 6000", back, -90f, 14f, 22, false));
         SCENES.add(new Scene("80_lake_under", "time set 6000", new int[] {shallow, shore[1]}, -90f, 10f, 3, false));
         SCENES.add(new Scene("80_lake_life", "gamerule doMobSpawning true", new int[] {shallow, shore[1]}, -90f, 60f, lc.lakeLevel - Math.max(lc.height, 63) + 14, false));
+        planSea(m, sx, sz);
         final int[] high = {shore[0] - 200, shore[1]};
         SCENES.add(new Scene("81_day", "time set 6000", high, -90f, 12f, 70, false));
         SCENES.add(new Scene("81_afternoon", "time set 10500", high, -90f, 12f, 70, false));
@@ -1145,6 +1147,32 @@ public final class AutoTestClient {
         for (int x = 0; x < 1600; x += 8)
             top = Math.max(top, m.height(from[0] + x, from[1]));
         SCENES.add(new Scene("83_flight", "time set 6000", from, -90f, 25f, top + 70 - Math.max(m.height(from[0], from[1]), 63), false));
+    }
+
+    /** 3.0.1 scenes: a sea by its coast from close above, from higher up, and with its land from over the clouds. */
+    private static void planSea(final TerrainModel m, final int sx, final int sz) {
+        for (int r = 0; r <= 1_500_000; r += 4000)
+            for (int i = -r; i < Math.max(r, 1); i += 4000)
+                for (int k = 0; k < 4; k++) {
+                    int x = sx + (k == 0 ? i : k == 1 ? r : k == 2 ? -i : -r), z = sz + (k == 0 ? -r : k == 1 ? i : k == 2 ? r : -i);
+                    if (m.height(x, z) > 63 - 80)
+                        continue;
+                    // towards the spawn until it is no more than 60 deep
+                    final double far = Math.hypot(x - sx, z - sz), ux = (sx - x) / far, uz = (sz - z) / far;
+                    double go = 0;
+                    while (go < far && m.height((int) (x + ux * go), (int) (z + uz * go)) < 63 - 60)
+                        go += 16;
+                    x += (int) (ux * go);
+                    z += (int) (uz * go);
+                    final float yaw = (float) Math.toDegrees(Math.atan2(-ux, uz));
+                    LOG.info("[TV auto] sea at {},{}: {} deep, land to {}", x, z, 63 - m.height(x, z), yaw);
+                    SCENES.add(new Scene("85_sea", "time set 6000", new int[] {x, z}, yaw, 45f, 40, false));
+                    SCENES.add(new Scene("85_sea_high", "time set 6000", new int[] {x, z}, yaw, 35f, 250, false));
+                    SCENES.add(new Scene("85_clouds", "time set 6000", new int[] {x, z}, yaw, 40f, 3200, false));
+                    SCENES.add(new Scene("85_clouds_out", "time set 6000", new int[] {x, z}, yaw + 180f, 25f, 3200, false));
+                    return;
+                }
+        LOG.warn("[TV auto] no sea");
     }
 
     /** 2.6 scenes: a city from above and from its streets, the metro under it, and the city left behind; TV_AT=x,z: the city nearest to there. */
@@ -2444,6 +2472,37 @@ public final class AutoTestClient {
             if (!lvl.getBlockState(new net.minecraft.core.BlockPos(px, y, pz)).isAir()) solidAbove++;
         LOG.info("[TV auto] deep {} at y {} (surface {}): air {}/{}, sky light {}, solid above {}, blocks {}", name, py, top, air, total,
             lvl.getBrightness(net.minecraft.world.level.LightLayer.SKY, new net.minecraft.core.BlockPos(px, py, pz)), solidAbove, blocks);
+    }
+
+    /** Painted blocks that were made with the chunks round here, and how many of them know their paint. */
+    private static void paintCount(final String name, final net.minecraft.server.level.ServerLevel lvl, final int px, final int pz) {
+        int chunks = 0, with = 0, blocks = 0, entities = 0, waiting = 0, lost = 0;
+        for (int dx = -8; dx <= 8; dx++)
+            for (int dz = -8; dz <= 8; dz++) {
+                final net.minecraft.world.level.chunk.LevelChunk c = lvl.getChunkSource().getChunkNow((px >> 4) + dx, (pz >> 4) + dz);
+                if (c == null)
+                    continue;
+                chunks++;
+                final int before = blocks;
+                for (int k = 0; k < c.getSectionsCount(); k++) {
+                    final var s = c.getSection(k);
+                    if (!s.hasOnlyAir() && s.getStates().maybeHas(b -> b.getBlock().getDescriptionId().startsWith("block.terravasta.painted")))
+                        for (int i = 0; i < 4096; i++)
+                            if (s.getBlockState(i & 15, i >> 8, i >> 4 & 15).getBlock().getDescriptionId().startsWith("block.terravasta.painted"))  {
+                                blocks++;
+                                final var at = c.getPos().getBlockAt(i & 15, (c.getSectionYFromSectionIndex(k) << 4) + (i >> 8), i >> 4 & 15);
+                                if (c.getBlockEntities().get(at) != null)
+                                    entities++;
+                                else if (c.getBlockEntityNbt(at) != null)
+                                    waiting++; // until the chunk is close enough to be sent to players
+                                else
+                                    lost++;
+                            }
+                }
+                if (blocks > before)
+                    with++;
+            }
+        LOG.info("[TV auto] paint {}: {} painted blocks, {} with their paint, {} still to load it, {} without, in {} of {} chunks", name, blocks, entities, waiting, lost, with, chunks);
     }
 
     private static void oreCount(final String name, final net.minecraft.server.level.ServerLevel lvl, final int px, final int pz) {

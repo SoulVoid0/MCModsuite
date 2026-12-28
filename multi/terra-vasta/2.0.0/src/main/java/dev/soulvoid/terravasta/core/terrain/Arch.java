@@ -80,7 +80,7 @@ final class Arch {
         return of[Math.min(of.length - 1, (int) (r * of.length))];
     }
 
-    private static boolean wood(final int mat) {
+    static boolean wood(final int mat) {
         return mat == Mat.OAK || mat == Mat.SPRUCE || mat == Mat.DARK_OAK || mat == Mat.BIRCH || mat == Mat.MANGROVE;
     }
 
@@ -362,16 +362,19 @@ final class Arch {
         paint(o, house, tower);
     }
 
-    /** Painted planks: whole houses now and then, the odd storey, gables, shop fronts and the hoods over doors. */
+    /** Painted planks: most wooden houses and a good part of the others, some low blocks of flats, gables, shop fronts and the hoods over doors. */
     private static void paint(final Spot o, final boolean house, final boolean tower) {
         final float r = r(o, 80);
         final int first = (int) (r(o, 81) * 16f), second = (int) (r(o, 82) * 16f), wood = (int) (r(o, 83) * 4f);
         o.painted = 0;
         o.paint = Mat.design(first, second, wood, r(o, 84) < 0.45f ? Mat.PLAIN : r(o, 84) < 0.75f ? Mat.FADED : Mat.PAPERED);
         o.accent = Mat.design(second, first, wood, r(o, 85) < 0.5f ? Mat.PLAIN : Mat.PATTERNED);
-        if (house && wood(o.wall) && r < 0.3f || house && r < 0.05f)
-            o.painted = r < 0.1f ? WALLS : GABLES;
-        else if (house && r < 0.3f || !house && !tower && o.shops && r < 0.6f)
+        final boolean wooden = wood(o.wall);
+        if (r < (house ? wooden ? 0.75f : o.timber != 0 ? 0.4f : 0.3f : tower || o.h > 5 * o.floorH ? 0f : 0.15f))
+            o.painted = WALLS;
+        else if (house && wooden && o.roofForm != FLAT)
+            o.painted = GABLES;
+        else if (house && r < 0.65f || !house && !tower && o.shops && r < 0.6f)
             o.painted = TRIM;
     }
 
@@ -470,7 +473,7 @@ final class Arch {
         if (o.timber != 0) {
             if (y <= o.baseH)
                 return worn(o, x, y, z, o.base);
-            return corner || along % 4 == 0 ? o.timber : fy == 0 ? o.trim : worn(o, x, y, z, m);
+            return corner || along % 4 == 0 ? o.timber : fy == 0 ? o.trim : o.painted == WALLS ? Mat.paint(Mat.PAINT, o.paint, dir(c, o, side)) : worn(o, x, y, z, m);
         }
         if (o.sign != 0 && side == 0 && along % 10 == 5 && y > F && y < own - 2 && y % 13 > 2)
             return o.sign;

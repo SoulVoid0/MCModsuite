@@ -98,6 +98,7 @@
     "compat.SeedGenTreesMixin",
     "compat.VoxyShaderMixin",
     "compat.VoxyFinishMixin",
+    "compat.VoxyColourMixin",
     "compat.VoxyCloseMixin",
     "client.LevelLoadingScreenMixin",
     "client.FogRendererMixin",

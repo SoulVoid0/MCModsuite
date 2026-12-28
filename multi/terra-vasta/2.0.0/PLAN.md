@@ -378,3 +378,26 @@ The terrain changes, so 2.2.0 needs a new world.
   above and near, painted houses, a gravel road, and the Painter's Table from bucket to finished stairs.
 - Not looked at in game: upright slabs and stairs of other mods in the table, visited land with Voxy, a hairpin road from close up
   (only drawn as a map from the real course).
+
+## 3.0.1: more paint, clouds, colours and deep water with Voxy
+
+- **Paint in ruins** (`Arch.paint`, `SitePlan.homeWall`): it was there, but only 6 % of the houses had painted walls, and half-timbered ones among
+  those never showed it, nor flat-roofed ones with painted gables. Now three of four wooden houses, 40 % of the half-timbered, 30 % of
+  the others and every other lone house are painted. Chunks explored before keep what they have.
+- **Clouds behind Voxy's land** (`VoxyDepth`, `tv_voxyDist`): Voxy gives all its land beyond the game's far plane the depth of that
+  plane, so land 3 km below hid clouds. Its last step now writes the true distance into a texture of ours; clouds, haze and mountain
+  shadows use that. The haze of the ground is also no longer laid over clouds in front of it (pale squares).
+- **One colour for each biome in Voxy's land** (`VoxyTint`, `VoxyColourMixin`): Voxy asks once for each biome, and SeedGen's land has the
+  habitats' biomes. It gets a marker instead, and its shaders look the marker up in a map of the climate's colours. Blocks that change the
+  colour they get keep Voxy's own way. If Voxy's shaders are not the known ones, nothing is changed (a warning in the log).
+- **Deep water** (`water.fsh`, `VoxyTint`): the floor fades with the way the eye looks through the water, for the game's water and Voxy's,
+  as the far terrain's did. Not under water, not with shader packs. The sides of Voxy's water where its land ends are left out.
+- **Known**: for some seconds after arriving, a strip between the game's chunks and Voxy's shows the far terrain's sea, a little patchy.
+  Quitting while SeedGen still lays out land can hang in Voxy's shutdown ("Tried executing on a dead service"); 3.0.0 does the same.
+
+### 3.0.1: checks (2026-12-28)
+
+- All unit tests, among them the share of painted houses (`ArchTest.paint`).
+- In game, NeoForge 1.21.1 with Voxy, Roxy, SeedGen, Sodium and Biomes O' Plenty, the same places with 3.0.0 and 3.0.1: sea, lake, land,
+  over the clouds. New scenes `85_*`. In a new part of a city 22,157 painted blocks round three places, all with their paint.
+- Not looked at in game: shader packs, Fabulous graphics, waterfalls in Voxy's land, lone houses from close up, the game without Sodium. Without Voxy (with Sodium) sea, lake and clouds were looked at.
