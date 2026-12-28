@@ -53,6 +53,10 @@ public final class Habitats {
     private final Climate.Sampler climate;
     /** What takes a biome's place on the side of the world (x 2, + 1 in the south) where its plants are not at home. */
     private final Map<Holder<Biome>, Holder<Biome>[]> instead = new IdentityHashMap<>();
+    /** Swamps and the like, which dig pools: not between houses, where {@link #lawn} grows. */
+    private final java.util.Set<Holder<Biome>> pools = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+    // nullable
+    private final Holder<Biome> lawn;
     // nullable
     private final Holder<Biome> tunnels;
     private final PalettedContainerRO<Holder<Biome>> earth;
@@ -81,8 +85,11 @@ public final class Habitats {
         final Map<String, Holder<Biome>> vanilla = new HashMap<>();
         for (final Holder<Biome> b : source.possibleBiomes())
             b.unwrapKey().filter(k -> k.location().getNamespace().equals("minecraft")).ifPresent(k -> vanilla.put(k.location().getPath(), b));
+        this.lawn = vanilla.get("plains");
         for (final Holder<Biome> b : source.possibleBiomes()) {
             final String path = b.unwrapKey().map(k -> k.location().getPath()).orElse("");
+            if (has(path, "swamp", "marsh", "wetland", "bog", "floodplain", "fen", "bayou", "mire", "muskeg", "hot_springs", "lush_desert"))
+                pools.add(b);
             Holder<Biome>[] to = null;
             for (int i = 0; i < 6; i++) {
                 final String name = foreign(path, i >> 1, (i & 1) != 0);
@@ -205,6 +212,8 @@ public final class Habitats {
         } finally {
             m.asking = false;
         }
+        if (lawn != null && pools.contains(b) && model.built(x, z, 8f))
+            return lawn;
         final Holder<Biome>[] to = instead.get(b);
         if (to == null)
             return b;

@@ -39,6 +39,10 @@ class RoadsTest {
                 sum[0]++;
                 sum[1] += line;
                 sum[2] += q.step * (q.x.length - 1);
+                for (int i = 0; i + 1 < q.x.length; i++)
+                    for (int j = i + 2; j + 1 < q.x.length; j++)
+                        assertFalse(java.awt.geom.Line2D.linesIntersect(q.x[i], q.z[i], q.x[i + 1], q.z[i + 1], q.x[j], q.z[j], q.x[j + 1], q.z[j + 1]),
+                            "road crosses itself at " + (int) q.x[i] + " " + (int) q.z[i]);
                 boolean deep = false;
                 for (int i = 0; i < q.cover.length; i++)
                     if (q.cover[i] > 20f) {

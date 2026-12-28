@@ -348,3 +348,33 @@ The terrain changes, so 2.2.0 needs a new world.
 - In game, NeoForge 1.21.1, with Voxy, SeedGen and a long list of other mods: an American and a European city, their stations and
   platforms; 0 monsters in the tunnels, 70 elsewhere near the player; 360-560 fps. Sea and lake without walls or stripes.
 - Not looked at in game: Mediterranean, Eastern and Asian cities (pictures from the unit test only), `/locate` of the new places.
+
+## 3.0.0: no biomes, buildings made up from scratch, the Painter's Table
+
+- **No biomes on planets** (`Geo`, `Habitats`, `Fauna`, `Sky`, `GeoLook`): trees, plants, animals and colours follow from latitude,
+  side of the planet, climate and height. Polar bears live only by the north pole. The biomes of the
+  installed mods (tried with Biomes O' Plenty) serve only as habitats: what grows there is taken over where the climate suits it.
+  Swamps and the like, which dig pools, are kept out of towns: they had flooded streets and lots.
+- **Procedural buildings** (`Arch`): every city building is made up from its seed: ground plan (I, L, T, U, cross, two halves,
+  court), size, height, materials, windows, roof, trim, balconies and awnings. Landmarks and the villages in the ruins stay as they were.
+  Far away they are at most three boxes for a flat, so that a city still fits (`FarBiomes.STRUCTURE_CAP` 262,144).
+- **Painter's Table** (`paint/`, `client/paint/`): planks of any mod, stairs, slabs and upright slabs and stairs become painted ones.
+  Each side has its own look (planks, log, smooth), eight corner colours that mix like leather dye, and banner patterns; the block
+  is locked in its direction or turns with the player; each side is labelled with where it will face. Paint buckets (water bucket and
+  dye) never run out and stay in the table; a paper keeps favourite designs. Minecraft 1.21.1 has no upright slabs and stairs, so the
+  mod brings painted ones.
+- **Painted blocks in ruins** (`Mat.PAINT*`, `CityPaint`): in city buildings and one lone house in five.
+- **Weather by place and time**: clouds, rain and storms follow from the planet's climate and a clock saved on the server. With
+  `doDaylightCycle` off, clouds and weather stand still.
+- **Roads**: in mountains they climb in hairpins, go round peaks, and tunnel only where nothing else will do. A road never crosses
+  itself: the search refuses it, and loops from rounding corners are cut out. Small places have gravel roads.
+- **Known**: worlds explored with an older version change at the edge of the old land.
+
+### 3.0.0: checks (2026-12-28)
+
+- All unit tests, among them `ArchTest` (buildings stand, have doors, no gaps) and `RoadsTest` (5.0 % of mountain roads on Earth-sized
+  planets in tunnels, none crosses itself).
+- In game, NeoForge 1.21.1 with Biomes O' Plenty: 11 places from pole to pole, weather standing still and moving again, cities from
+  above and near, painted houses, a gravel road, and the Painter's Table from bucket to finished stairs.
+- Not looked at in game: upright slabs and stairs of other mods in the table, visited land with Voxy, a hairpin road from close up
+  (only drawn as a map from the real course).

@@ -759,7 +759,7 @@ final class RoadNet {
                     if (au < 0 || av < 0 || au > nu || av >= w)
                         continue;
                     final int j = au * w + av;
-                    if (closed[j])
+                    if (closed[j] || c != start && loops(prev, c, j, start, w))
                         continue;
                     if (hh[j] != hh[j]) {
                         final double x = ax + ux * au * st - uz * (av - nv) * st, z = az + uz * au * st + ux * (av - nv) * st;
@@ -865,6 +865,48 @@ final class RoadNet {
         return grade(p, LANE, true, LANE_STEP, ya, 6f, yb, 0f, 3);
     }
 
+    /** True if the step from cell c to j would cross the way that led to c (the last stretch of it). */
+    private static boolean loops(final int[] prev, final int c, final int j, final int start, final int w) {
+        final int cu = c / w, cv = c % w, ju = j / w, jv = j % w;
+        int b = prev[c];
+        for (int k = 0; k < 40 && b != start; k++) {
+            final int a = prev[b], au = a / w, av = a % w, bu = b / w, bv = b % w;
+            if (Math.min(au, bu) <= Math.max(cu, ju) && Math.max(au, bu) >= Math.min(cu, ju) && Math.min(av, bv) <= Math.max(cv, jv) && Math.max(av, bv) >= Math.min(cv, jv)
+                && (long) turn(au, av, bu, bv, cu, cv) * turn(au, av, bu, bv, ju, jv) <= 0 && (long) turn(cu, cv, ju, jv, au, av) * turn(cu, cv, ju, jv, bu, bv) <= 0)
+                return true;
+            b = a;
+        }
+        return false;
+    }
+
+    private static int turn(final int ax, final int az, final int bx, final int bz, final int x, final int z) {
+        return (bx - ax) * (z - az) - (bz - az) * (x - ax);
+    }
+
+    /** The course without its loops: where it crosses itself, it goes straight on. */
+    static List<double[]> unloop(final List<double[]> p) {
+        final List<double[]> o = new ArrayList<>(p.size());
+        o.add(p.get(0));
+        for (int i = 0; i + 1 < p.size(); i++) {
+            double[] a = o.get(o.size() - 1);
+            for (int j = p.size() - 2; j > i + 1; j--) { // the last crossing takes the most out
+                final double[] b = p.get(i + 1), c = p.get(j), d = p.get(j + 1);
+                final double rx = b[0] - a[0], rz = b[1] - a[1], sx = d[0] - c[0], sz = d[1] - c[1], det = rx * sz - rz * sx;
+                if (det == 0)
+                    continue;
+                final double s = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / det, v = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / det;
+                if (s <= 0 || s >= 1 || v <= 0 || v >= 1)
+                    continue;
+                a = new double[] {a[0] + rx * s, a[1] + rz * s};
+                o.add(a);
+                i = j;
+                break;
+            }
+            o.add(p.get(i + 1));
+        }
+        return o;
+    }
+
     /**
      * A side road of gravel, as wide as a country road, through the given places (first to last, each {x, z}), between heights ya and yb; it stays level
      * for {@code levelA} blocks at its start. Places after the first {@code fixed} are joined by a course that suits the
@@ -887,7 +929,7 @@ final class RoadNet {
      */
     private Road grade(final List<double[]> pts, final int cls, final boolean gravel, final float step, final float ya, final float levelA, final float yb, final float levelB,
                        final int win) {
-        List<double[]> sm = pts;
+        List<double[]> sm = unloop(pts);
         for (int it = 0; it < 3; it++) {
             final List<double[]> o = new ArrayList<>(sm.size() * 2);
             o.add(sm.get(0));
@@ -901,6 +943,7 @@ final class RoadNet {
             o.add(sm.get(sm.size() - 1));
             sm = o;
         }
+        sm = unloop(sm);
         float total = 0f;
         for (int i = 0; i + 1 < sm.size(); i++)
             total += segLen(sm, i);
