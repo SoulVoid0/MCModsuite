@@ -58,8 +58,14 @@ final class PaintCheck {
         mc.gameMode.handleInventoryButtonClick(mc.player.containerMenu.containerId, PaintersMenu.op(op, a, b));
     }
 
-    static void tick(final int t) {
+    private static int late;
+
+    static void tick(final int ticks) {
         final Minecraft mc = Minecraft.getInstance();
+        // a server busy with new land may open the table late: wait up to a minute for it
+        if (ticks - late == 320 && late < 1200 && !(mc.player.containerMenu instanceof PaintersMenu))
+            late++;
+        final int t = ticks - late;
         final var server = mc.getSingleplayerServer();
         final ServerLevel l = server.overworld();
         if (t == 60)

@@ -37,12 +37,13 @@ import dev.soulvoid.terravasta.paint.PaintData;
 import dev.soulvoid.terravasta.paint.PaintData.Face;
 import dev.soulvoid.terravasta.paint.PaintData.Look;
 import dev.soulvoid.terravasta.paint.PaintedBlockEntity;
+import dev.soulvoid.terravasta.core.terrain.Mat;
 import dev.soulvoid.terravasta.paint.PaintedBlocks;
 import dev.soulvoid.terravasta.paint.Woods;
 
 /**
  * Draws painted blocks. Every shape is made of eight half-size cubes; what is left of their sides is drawn the way the
- * design says, with a colour at each vertex worked out from the colours at the block's corners.
+ * design says, in the colour of the block's corner that cube is at: each corner paints an eighth of the block, with a hard edge.
  */
 public final class PaintedModel extends BakedModelWrapper<BakedModel> {
 
@@ -69,19 +70,26 @@ public final class PaintedModel extends BakedModelWrapper<BakedModel> {
     /** Textures were loaded anew. */
     static void clear() {
         QUADS.clear();
-        WoodColors.SEEN.clear();
     }
 
-    private static PaintData paint(final ModelData d) {
+    private static final PaintData[] DYED = new PaintData[17];
+
+    static {
+        DYED[0] = PaintData.PLAIN;
+        for (int i = 1; i < 17; i++)
+            DYED[i] = PaintData.PLAIN.withAll(Mat.DYES[i - 1]);
+    }
+
+    private static PaintData paint(final BlockState s, final ModelData d) {
         final PaintData p = d.get(PaintedBlockEntity.PAINT);
-        return p == null ? PaintData.PLAIN : p;
+        return p != null ? p : s != null && s.hasProperty(PaintedBlocks.COLOUR) ? DYED[s.getValue(PaintedBlocks.COLOUR)] : PaintData.PLAIN;
     }
 
     @Override
     public List<BakedQuad> getQuads(final BlockState state, final Direction side, final RandomSource rand, final ModelData data, final RenderType type) {
         if (state == null)
             return List.of();
-        final Quads q = quads(state, paint(data));
+        final Quads q = quads(state, paint(state, data));
         final int i = side == null ? 6 : side.get3DDataValue();
         if (type == null) {
             if (!q.printed)
@@ -95,7 +103,7 @@ public final class PaintedModel extends BakedModelWrapper<BakedModel> {
 
     @Override
     public ChunkRenderTypeSet getRenderTypes(final BlockState state, final RandomSource rand, final ModelData data) {
-        for (final Face f : paint(data).faces())
+        for (final Face f : paint(state, data).faces())
             if (!f.layers().isEmpty())
                 return BOTH;
         return SOLID;
@@ -103,7 +111,7 @@ public final class PaintedModel extends BakedModelWrapper<BakedModel> {
 
     @Override
     public TextureAtlasSprite getParticleIcon(final ModelData data) {
-        return sprite(paint(data).base(), Direction.NORTH);
+        return sprite(paint(null, data).base(), Direction.NORTH);
     }
 
     @Override
@@ -278,7 +286,7 @@ public final class PaintedModel extends BakedModelWrapper<BakedModel> {
                 if (open == 0)
                     continue;
                 final float at = depth == 0 ? up : 0.5f;
-                final Pen pen = new Pen(paint, f, d, front, axis, at, depth == 0 ? solid[turn(front, d).get3DDataValue()] : solid[6],
+                final Pen pen = new Pen(paint, f, d, front, axis, plane, at, depth == 0 ? solid[turn(front, d).get3DDataValue()] : solid[6],
                     depth == 0 ? prints[turn(front, d).get3DDataValue()] : prints[6]);
                 if (open == 15 && pen.flat())
                     pen.side(0f, 0f, 1f, 1f);
@@ -301,14 +309,15 @@ public final class PaintedModel extends BakedModelWrapper<BakedModel> {
         private final PaintData paint;
         private final Face face;
         private final Direction d, front, to;
-        private final int axis;
+        private final int axis, plane;
         private final float at;
         private final List<BakedQuad> solid, prints;
-        private final TextureAtlasSprite sprite;
-        private final boolean bare;
-        private final int wood;
+        private final TextureAtlasSprite own, grey;
+        /** What the quarter being drawn is made of. */
+        private TextureAtlasSprite sprite;
+        private int tint;
 
-        Pen(final PaintData paint, final Face face, final Direction d, final Direction front, final int axis, final float at, final List<BakedQuad> solid,
+        Pen(final PaintData paint, final Face face, final Direction d, final Direction front, final int axis, final int plane, final float at, final List<BakedQuad> solid,
             final List<BakedQuad> prints) {
             this.paint = paint;
             this.face = face;
@@ -316,48 +325,30 @@ public final class PaintedModel extends BakedModelWrapper<BakedModel> {
             this.front = front;
             this.to = turn(front, d);
             this.axis = axis;
+            this.plane = plane;
             this.at = at;
             this.solid = solid;
             this.prints = prints;
-            boolean none = true;
-            for (int i = 0; i < 8; i++)
-                none &= at == 0.5f || (i >> axis & 1) == (at > 0.5f ? 1 : 0) ? paint.corners().get(i) == PaintData.BARE : true;
-            final Block from = Woods.of(paint.base(), face.look());
-            final TextureAtlasSprite own = sprite(from, face.look() == Look.END ? Direction.UP : face.look() == Look.PLANKS || face.look() == Look.SMOOTH ? d : Direction.NORTH);
-            final TextureAtlasSprite grey = atlas(GreySprites.grey(own.contents().name()));
-            bare = none;
-            sprite = none || grey == null ? own : grey;
-            wood = none || grey == null ? 0xffffff : WoodColors.of(own);
+            own = sprite(Woods.of(paint.base(), face.look()),
+                face.look() == Look.END ? Direction.UP : face.look() == Look.PLANKS || face.look() == Look.SMOOTH ? d : Direction.NORTH);
+            grey = atlas(GreySprites.grey(own.contents().name()));
         }
 
-        /** Whether one quad will do: the colour runs evenly over it. */
+        /** The paint of a quarter of the side: that of the corner whose eighth of the block it belongs to. */
+        private int paint(final int p, final int q) {
+            return paint.corners().get(cube(axis, plane, p, q));
+        }
+
+        /** Whether one quad will do: all four quarters have the same paint. */
         boolean flat() {
-            if (bare)
-                return true;
-            final int a = color(0f, 0f), b = color(1f, 0f), c = color(0f, 1f), e = color(1f, 1f);
-            for (int s = 0; s <= 16; s += 8)
-                if (Math.abs((a >> s & 255) + (e >> s & 255) - (b >> s & 255) - (c >> s & 255)) > 6)
-                    return false;
-            return true;
+            return paint(0, 0) == paint(1, 0) && paint(0, 0) == paint(0, 1) && paint(0, 0) == paint(1, 1);
         }
 
-        /** The colour at (p, q) of the side, between those of the eight corners. */
-        private int color(final float p, final float q) {
-            if (bare)
-                return 0xffffff;
-            final float x = axis == 0 ? at : p, y = axis == 1 ? at : axis == 0 ? p : q, z = axis == 2 ? at : q;
-            float r = 0f, g = 0f, b = 0f;
-            for (int i = 0; i < 8; i++) {
-                final float w = ((i & 1) == 0 ? 1f - x : x) * ((i & 2) == 0 ? 1f - y : y) * ((i & 4) == 0 ? 1f - z : z);
-                final int own = paint.corners().get(i), c = own == PaintData.BARE ? wood : own;
-                r += w * (c >> 16 & 255);
-                g += w * (c >> 8 & 255);
-                b += w * (c & 255);
-            }
-            return Math.round(r) << 16 | Math.round(g) << 8 | Math.round(b);
-        }
-
+        /** Draws a quarter of the side, or all of it if it is {@link #flat}. */
         void side(final float p0, final float q0, final float p1, final float q1) {
+            final int c = paint(p0 < 0.5f ? 0 : 1, q0 < 0.5f ? 0 : 1);
+            sprite = c == PaintData.BARE || grey == null ? own : grey;
+            tint = c == PaintData.BARE ? 0xffffff : c;
             if (face.look() != Look.SMOOTH)
                 quad(solid, sprite, p0, q0, p1, q1, 0f, 0f, 1f, 1f, 0, 0f);
             else {
@@ -415,7 +406,7 @@ public final class PaintedModel extends BakedModelWrapper<BakedModel> {
                     t = Math.max(0f, Math.min(3 / 16f, t - tv)) - tv;
                 uv[2 * i] = s.getU(tu + tw * u);
                 uv[2 * i + 1] = s.getV(tv + th * t);
-                col[i] = (kind & 3) == 2 ? kind >> 2 & 0xffffff : color(p, q);
+                col[i] = (kind & 3) == 2 ? kind >> 2 & 0xffffff : tint;
             }
             emit(out, s, pos, uv, col);
         }
@@ -475,24 +466,4 @@ public final class PaintedModel extends BakedModelWrapper<BakedModel> {
         return q.isEmpty() ? m.getParticleIcon(ModelData.EMPTY) : q.get(0).getSprite();
     }
 
-    /** The mean colour of a sprite, as it has to be on a grey one to look like the wood. */
-    static final class WoodColors {
-        private static final Map<ResourceLocation, Integer> SEEN = new ConcurrentHashMap<>();
-
-        static int of(final TextureAtlasSprite s) {
-            return SEEN.computeIfAbsent(s.contents().name(), k -> {
-                long r = 0, g = 0, b = 0;
-                final int w = s.contents().width(), h = s.contents().height();
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++) {
-                        final int c = s.getPixelRGBA(0, x, y);
-                        r += c & 255;
-                        g += c >> 8 & 255;
-                        b += c >> 16 & 255;
-                    }
-                final float n = w * h * 222f / 255f;
-                return Math.min(255, Math.round(r / n)) << 16 | Math.min(255, Math.round(g / n)) << 8 | Math.min(255, Math.round(b / n));
-            });
-        }
-    }
 }

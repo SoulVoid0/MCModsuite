@@ -276,7 +276,7 @@ public final class Mat {
         return (code >> 10) & 15;
     }
 
-    /** What the paint of the cities looks like: one colour, fading into another, papered on the inside, or with a pattern. */
+    /** What the paint of the cities looks like: one colour, its lower half mixed with another, papered on the inside, or with a pattern. */
     public static final int PLAIN = 0, FADED = 1, PAPERED = 2, PATTERNED = 3;
 
     /** The number of a painted design: two dye colours (0-15), one of four woods and how they are put on. */

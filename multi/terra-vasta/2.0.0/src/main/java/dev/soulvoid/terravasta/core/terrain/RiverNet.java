@@ -471,6 +471,29 @@ final class RiverNet {
         return lerp(p[k], p[k + 1], f - k);
     }
 
+    /** Whether a river, or the dry bed of one, comes within {@code r} of (x, z). */
+    boolean near(final int x, final int z, final float r) {
+        final int gx = Math.floorDiv(x, cell) - ox, gz = Math.floorDiv(z, cell) - oz, R = 2 + (int) (r / cell);
+        for (int az = Math.max(0, gz - R); az <= Math.min(nz - 1, gz + R); az++)
+            for (int ax = Math.max(0, gx - R); ax <= Math.min(nx - 1, gx + R); ax++) {
+                final int i = az * nx + ax;
+                if (kind[i] == 0)
+                    continue;
+                final float ex = px[recv[i]] - px[i], ez = pz[recv[i]] - pz[i], len = (float) Math.sqrt(ex * ex + ez * ez), reach = r + w[i] + 6f;
+                final float rx = x - px[i], rz = z - pz[i], v = Math.abs(rx * -ez + rz * ex) / len;
+                if (v > reach + Math.abs(a1[i]) + 1.2f * Math.abs(a2[i]))
+                    continue;
+                final int n = (int) (len / 8f) + 1;
+                for (int k = 0; k <= n; k++) {
+                    final float u = k / (float) n, off = curve(i, u);
+                    final float dx = ex * u - ez / len * off - rx, dz = ez * u + ex / len * off - rz;
+                    if (dx * dx + dz * dz < reach * reach)
+                        return true;
+                }
+            }
+        return false;
+    }
+
     /** Sideways offset of segment {@code i}'s curve from its chord at {@code u}; the same curve {@link #apply} draws. */
     float curve(final int i, final float u) {
         final float pi = (float) Math.PI;

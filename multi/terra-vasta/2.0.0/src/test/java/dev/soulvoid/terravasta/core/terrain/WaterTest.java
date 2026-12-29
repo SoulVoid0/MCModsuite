@@ -63,6 +63,41 @@ class WaterTest {
             id < 0 ? Float.NaN : l.level[id], c.riverKind, c.city, c.farm, c.site, c.road, c.roadClass) + (c.riverKind != 0 ? m.planetTerrain().net(c.continentId).describe(x, z) : "");
     }
 
+    /** No stream runs through one of the small round lakes: it keeps its own level, a trench or a wall in the lake. */
+    @Test
+    void noStreamsThroughSmallLakes() {
+        final TerrainModel m = TerrainModel.get(seeds()[0], VAST);
+        final PlanetTerrain pt = m.planetTerrain();
+        final RiverNet n = pt.net(0);
+        pt.civ(0);
+        int mid = 0;
+        for (int i = 0; i < n.kind.length; i++)
+            if (n.kind[i] != 0 && Math.hypot(n.px[i] - pt.planet.continents.cx[0], n.pz[i] - pt.planet.continents.cz[0])
+                < Math.hypot(n.px[mid] - pt.planet.continents.cx[0], n.pz[mid] - pt.planet.continents.cz[0]))
+                mid = i;
+        final int x0 = (int) n.px[mid], z0 = (int) n.pz[mid], step = 48, R = 48_000 / step;
+        final java.util.concurrent.atomic.AtomicInteger wet = new java.util.concurrent.atomic.AtomicInteger(), crossed = new java.util.concurrent.atomic.AtomicInteger();
+        IntStream.rangeClosed(-R, R).parallel().forEach(j -> {
+            for (int i = -R; i <= R; i++) {
+                final int x = x0 + i * step, z = z0 + j * step;
+                final Column c = m.column(x, z);
+                if (!(c.lakeLevel > c.height) || c.riverKind != 0 || n.lakes.at(x, z) >= 0)
+                    continue;
+                final float level = c.lakeLevel;
+                wet.incrementAndGet();
+                for (int k = 6; k <= 24; k += 6)
+                    if (m.column(x + k, z).riverKind != 0 || m.column(x, z + k).riverKind != 0) {
+                        if (crossed.incrementAndGet() < 5)
+                            System.out.printf("a stream in the lake at %d %d, level %.0f%n", x, z, level);
+                        break;
+                    }
+            }
+        });
+        System.out.printf("%d places in small lakes, %d by a stream%n", wet.get(), crossed.get());
+        assertTrue(wet.get() > 100, "small lakes looked at");
+        assertEquals(0, crossed.get(), "streams run through small lakes");
+    }
+
     @Test
     void noWalls() {
         int lakes = 0, walls = 0, river = 0;

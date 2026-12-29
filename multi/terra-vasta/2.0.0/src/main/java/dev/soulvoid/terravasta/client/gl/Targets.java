@@ -105,7 +105,12 @@ public final class Targets {
     }
 
     public void copyMainColor(final RenderTarget main) {
-        GlState.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, mainColorFbo);
+        copyColor(mainColorFbo);
+    }
+
+    /** Copies the colours of a target as large as the main one to {@link #copyColor}. */
+    public void copyColor(final int from) {
+        GlState.bindFramebuffer(GL30.GL_READ_FRAMEBUFFER, from);
         GlState.bindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copyFbo);
         GL30.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
     }

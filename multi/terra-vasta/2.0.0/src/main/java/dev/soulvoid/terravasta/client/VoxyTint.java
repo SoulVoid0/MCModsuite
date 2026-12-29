@@ -133,9 +133,6 @@ public final class VoxyTint {
                     #ifdef TRANSLUCENT
                     if (tvKind(interData.z) == 2) { // as in water.fsh
                         float t = tvThrough();
-                        // the sides of the water where Voxy's land ends so far: a wall down to the sea's floor. Behind it lies
-                        // the far terrain's sea
-                        if (((interData.x >> 5) & 3u) != 0u && t > 6.0) discard;
                         colour.rgb *= mix(0.85, 1.0, exp(-t / 25.0));
                         colour.a = 1.0 - (1.0 - colour.a) * exp(-t / 9.0);
                     }

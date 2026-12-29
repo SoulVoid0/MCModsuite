@@ -401,3 +401,27 @@ The terrain changes, so 2.2.0 needs a new world.
 - In game, NeoForge 1.21.1 with Voxy, Roxy, SeedGen, Sodium and Biomes O' Plenty, the same places with 3.0.0 and 3.0.1: sea, lake, land,
   over the clouds. New scenes `85_*`. In a new part of a city 22,157 painted blocks round three places, all with their paint.
 - Not looked at in game: shader packs, Fabulous graphics, waterfalls in Voxy's land, lone houses from close up, the game without Sodium. Without Voxy (with Sodium) sea, lake and clouds were looked at.
+
+## 3.0.2: hard paint corners, painted houses with Voxy, water, quitting
+
+- **Painted corners are exactly an eighth of the block** (`PaintedModel`): hard edges, no gradient; a bare corner keeps the real wood.
+- **Paint in Voxy's land** (`PaintedBlocks.COLOUR`): Voxy keeps block states only, not block entities, so painted houses were bare wood
+  there. The state now carries the nearest dye; blocks from before get it when they load.
+- **Black slits in Voxy's water** (`VoxyTint`): came from 3.0.1 leaving out the side faces; they are drawn again.
+- **Deep water with Fabulous graphics** (`TvRenderer.waterLayer`, `water.fsh`, `post.fsh`): the game keeps water in a layer of its own
+  there, so the floor stayed in sight. It is now faded in that layer, and shadows and haze take the water's depth, not the floor's.
+- **Streams through small round lakes** (`TerrainModel.lake`, `RiverNet.near`): such lakes are left out. In a world explored before, one
+  can end at the edge of new land.
+- **Freeze on quitting with SeedGen** (`VoxySavingMixin`): sections handed in after Voxy's save service stopped are saved at once.
+- **Known**: thin dark lines in the sea where Voxy's detail levels meet (thicker in 3.0.0). Quitting while SeedGen lays out land can take
+  about 30 s, until it has finished what it had begun. With shader packs the deep water look does not apply.
+
+### 3.0.2: checks (2026-12-29)
+
+- All unit tests, among them the new `WaterTest.noStreamsThroughSmallLakes` (fails with the old code). They ran before the Fabulous
+  water change, which touches drawing only.
+- In game, NeoForge 1.21.1: Painter's Table from bucket to upright stairs; painted houses and a city, near and in Voxy's land; sea and
+  clouds without Sodium, with Fabulous graphics with and without Voxy, and with Photon and Complementary.
+- Quitting early at three new places: two closed cleanly, one of them with 6,476 late sections, the case that froze before. The third
+  run ended in an error of the test code before it could quit.
+- Not looked at in game: waterfalls in Voxy's land, deep lakes from under water with Fabulous graphics.

@@ -412,24 +412,33 @@ public final class TvRenderer {
         finish(main);
     }
 
+    /** Where the game draws its water with Fabulous graphics: a layer of its own, laid over the picture later. Null otherwise. */
+    private RenderTarget waterLayer() {
+        final Minecraft mc = Minecraft.getInstance();
+        final RenderTarget own = Minecraft.useShaderTransparency() ? mc.levelRenderer.getTranslucentTarget() : null;
+        return own != null && own.width == targets.width && own.height == targets.height ? own : null;
+    }
+
     /** The game has drawn its water: the deeper it is, the less of its floor shows (water.fsh). */
     private void afterWater(final Frame e) {
         if (!waterKept)
             return;
         waterKept = false;
         final RenderTarget main = ClientMc.mainTarget();
-        targets.copyMainColor(main);
-        targets.bind(targets.mainColorFbo);
+        final RenderTarget own = waterLayer(), drawn = own == null ? main : own;
+        final int into = own == null ? targets.mainColorFbo : own.frameBufferId;
+        targets.copyColor(into);
+        targets.bind(into);
         GlState.depthTest(false);
         GlState.depthMask(false);
         GlState.blend(false);
         water.use();
         commonUniforms(water);
         Gl.bind2D(0, targets.copyColor);
-        Gl.bind2D(1, GlState.depthId(main));
+        Gl.bind2D(1, GlState.depthId(drawn));
         Gl.bind2D(2, targets.bedColor);
         Gl.bind2D(3, targets.bedDepth);
-        water.i("uAfter", 0).i("uAfterDepth", 1).i("uBefore", 2).i("uBeforeDepth", 3)
+        water.i("uAfter", 0).i("uAfterDepth", 1).i("uBefore", 2).i("uBeforeDepth", 3).i("uLayer", own == null ? 0 : 1)
             .m4("uInvProj", new Matrix4f(proj).invert()).m4("uInvView", new Matrix4f(view).invert())
             .f2("uPixel", 1f / targets.width, 1f / targets.height)
             .f("uPixelAngle", 2f / (targets.height * (float) Math.sqrt(proj.m01() * proj.m01() + proj.m11() * proj.m11() + proj.m21() * proj.m21())));
@@ -459,6 +468,9 @@ public final class TvRenderer {
         Gl.bindArray(4, far.n > 0 ? far.heightArray : 0);
         post.i("uScene", 0).i("uSceneDepth", 1).i("uLodDepthTex", 2).i("uCloudDist", 3).i("uCloudColor", 6);
         Gl.bind2D(6, targets.cloudHalfColor);
+        final RenderTarget own = waterLayer();
+        Gl.bind2D(9, GlState.depthId(own == null ? main : own));
+        post.i("uWaterDepth", 9);
         voxyDistance(post);
         far.ringUniforms(post, camX, camZ, 4);
         if (model == null || !lodDrawn)
