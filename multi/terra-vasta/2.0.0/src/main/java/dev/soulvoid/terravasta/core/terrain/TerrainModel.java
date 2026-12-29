@@ -873,6 +873,9 @@ public final class TerrainModel {
         if (col.continent < 0.03f || col.mountain > 0.45f || col.rock == 5 || col.river > 0.02f || col.height < sea + 4f
             || col.lakeLevel == col.lakeLevel || col.riverKind != 0 || col.city != 0 || col.road > 0f || planet != null && planet.occupied(lx, lz, 1.5f * r))
             return k;
+        // a stream between the points below would run through the lake in a trench, lower or higher than its water
+        if (planet != null && planet.riverNear(col.continentId, lx, lz, 1.45f * r))
+            return k;
         final float centre = col.height;
         float level = Float.MAX_VALUE;
         for (int i = 0; i < 8; i++) {

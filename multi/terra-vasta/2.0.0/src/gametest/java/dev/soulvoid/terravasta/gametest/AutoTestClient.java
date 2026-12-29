@@ -972,6 +972,7 @@ public final class AutoTestClient {
             }
             final var dim = mc.level.dimension();
             mc.getSingleplayerServer().execute(() -> oreCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, pz));
+            clientPaint(s.name);
             mc.getSingleplayerServer().execute(() -> paintCount(s.name, mc.getSingleplayerServer().getLevel(dim), px, pz));
             if (s.name.startsWith("42"))
                 mc.getSingleplayerServer().execute(() -> mineLog(mc.getSingleplayerServer().getLevel(dim), px, pz));
@@ -1097,6 +1098,8 @@ public final class AutoTestClient {
 
     /** 2.5 scenes: a big lake by day, at dusk and by night from its shore, its life, and a fast flight over new land. */
     private static void planLakes(final TerrainModel m, final int sx, final int sz) {
+        if (System.getenv("TV_SCENES").contains("86"))
+            planFalls(m, sx, sz);
         final int step = 192;
         int[] in = null;
         for (int r = 0; r <= 60_000 && in == null; r += step)
@@ -1147,6 +1150,56 @@ public final class AutoTestClient {
         for (int x = 0; x < 1600; x += 8)
             top = Math.max(top, m.height(from[0] + x, from[1]));
         SCENES.add(new Scene("83_flight", "time set 6000", from, -90f, 25f, top + 70 - Math.max(m.height(from[0], from[1]), 63), false));
+    }
+
+    /** 3.0.1 scenes: the steepest river near the spawn from close by and from where Voxy draws it, and lone houses. */
+    private static void planFalls(final TerrainModel m, final int sx, final int sz) {
+        int[] at = null;
+        float drop = 0;
+        for (int x = sx - 48000; x <= sx + 48000 && drop < 5; x += 80)
+            for (int z = sz - 48000; z <= sz + 48000; z += 80) {
+                final float w = m.column(x, z).lakeLevel;
+                if (Float.isNaN(w))
+                    continue;
+                for (final int[] d : new int[][] {{12, 0}, {-12, 0}, {0, 12}, {0, -12}}) {
+                    final Column c = m.column(x + d[0], z + d[1]);
+                    if (w - c.lakeLevel > drop && c.lakeLevel > c.height) {
+                        drop = w - c.lakeLevel;
+                        at = new int[] {x, z, d[0], d[1]};
+                    }
+                }
+            }
+        if (at == null)
+            LOG.warn("[TV auto] no steep river");
+        else {
+            final float yaw = (float) Math.toDegrees(Math.atan2(at[2], -at[3])); // from downstream, looking up
+            LOG.info("[TV auto] steep river at {},{}: {} down in 12, level {}", at[0], at[1], drop, m.column(at[0], at[1]).lakeLevel);
+            for (int dz = -12; dz <= 12; dz += 2) {
+                final StringBuilder row = new StringBuilder();
+                for (int dx = -12; dx <= 12; dx += 2) {
+                    final Column c = m.column(at[0] + dx, at[1] + dz);
+                    row.append(String.format(java.util.Locale.ROOT, " %4.0f/%4.0f%s", c.height, c.lakeLevel, c.riverKind != 0 ? "r" : " "));
+                }
+                LOG.info("[TV auto] ground/water {}: {}", dz, row);
+            }
+            for (final int[] far : new int[][] {{4, 25, 30}, {30, 140, 25}, {60, 300, 25}}) {
+                final int x = at[0] + at[2] * far[0], z = at[1] + at[3] * far[0];
+                final double up = m.column(at[0], at[1]).lakeLevel + far[1] - Math.max(m.height(x, z), 63);
+                SCENES.add(new Scene("86_fall_" + far[0], "time set 6000", new int[] {x, z}, yaw, far[2], Math.max(up, 20), false));
+            }
+        }
+        final java.util.List<int[]> homes = new ArrayList<>();
+        for (int x = sx - 8000; x <= sx + 8000; x += 2000)
+            for (int z = sz - 8000; z <= sz + 8000; z += 2000)
+                for (final int[] b : m.buildings(x, z, 1000))
+                    if (TerrainModel.buildingName(b[3]).equals("house") && homes.stream().noneMatch(o -> o[0] == b[0] && o[1] == b[1]))
+                        homes.add(b);
+        LOG.info("[TV auto] {} lone houses", homes.size());
+        homes.sort(java.util.Comparator.comparingDouble(b -> Math.hypot(b[0] - sx, b[1] - sz)));
+        for (int k = 0; k < Math.min(6, homes.size()); k++) {
+            final int[] b = homes.get(k);
+            SCENES.add(new Scene("86_house_" + k, "time set 6000", new int[] {b[0] + 16, b[1] + 16}, 135f, 22f, b[2] + 13 - Math.max(m.height(b[0] + 16, b[1] + 16), 63), false));
+        }
     }
 
     /** 3.0.1 scenes: a sea by its coast from close above, from higher up, and with its land from over the clouds. */
@@ -2475,6 +2528,48 @@ public final class AutoTestClient {
     }
 
     /** Painted blocks that were made with the chunks round here, and how many of them know their paint. */
+    /** The same on the client: painted blocks whose paint did not reach it, and ones it would draw without the paint it has. */
+    private static void clientPaint(final String name) {
+        final Minecraft mc = Minecraft.getInstance();
+        final int cx = mc.player.chunkPosition().x, cz = mc.player.chunkPosition().z;
+        int blocks = 0, none = 0, bare = 0, stale = 0;
+        for (int dx = -8; dx <= 8; dx++)
+            for (int dz = -8; dz <= 8; dz++) {
+                final var c = mc.level.getChunkSource().getChunk(cx + dx, cz + dz, false);
+                if (c == null)
+                    continue;
+                for (int k = 0; k < c.getSectionsCount(); k++) {
+                    final var s = c.getSection(k);
+                    if (s.hasOnlyAir() || !s.getStates().maybeHas(b -> b.getBlock().getDescriptionId().startsWith("block.terravasta.painted")))
+                        continue;
+                    int here = 0, bad = 0;
+                    for (int i = 0; i < 4096; i++) {
+                        if (!s.getBlockState(i & 15, i >> 8, i >> 4 & 15).getBlock().getDescriptionId().startsWith("block.terravasta.painted"))
+                            continue;
+                        here++;
+                        final var at = c.getPos().getBlockAt(i & 15, (c.getSectionYFromSectionIndex(k) << 4) + (i >> 8), i >> 4 & 15);
+                        if (!(c.getBlockEntities().get(at) instanceof dev.soulvoid.terravasta.paint.PaintedBlockEntity e)) {
+                            none++;
+                            bad++;
+                            continue;
+                        }
+                        if (e.paint() == dev.soulvoid.terravasta.paint.PaintData.PLAIN) {
+                            bare++;
+                            bad++;
+                        }
+                        if (mc.level.getModelDataManager().getAt(at).get(dev.soulvoid.terravasta.paint.PaintedBlockEntity.PAINT) != e.paint()) {
+                            stale++;
+                            bad++;
+                        }
+                    }
+                    blocks += here;
+                    if (bad > 0)
+                        LOG.warn("[TV auto] client paint: section {} {} {}: {} of {} wrong", c.getPos().x, c.getSectionYFromSectionIndex(k), c.getPos().z, bad, here);
+                }
+            }
+        LOG.info("[TV auto] client paint {}: {} painted blocks, {} without block entity, {} without paint, {} drawn with other data", name, blocks, none, bare, stale);
+    }
+
     private static void paintCount(final String name, final net.minecraft.server.level.ServerLevel lvl, final int px, final int pz) {
         int chunks = 0, with = 0, blocks = 0, entities = 0, waiting = 0, lost = 0;
         for (int dx = -8; dx <= 8; dx++)

@@ -401,3 +401,28 @@ The terrain changes, so 2.2.0 needs a new world.
 - In game, NeoForge 1.21.1 with Voxy, Roxy, SeedGen, Sodium and Biomes O' Plenty, the same places with 3.0.0 and 3.0.1: sea, lake, land,
   over the clouds. New scenes `85_*`. In a new part of a city 22,157 painted blocks round three places, all with their paint.
 - Not looked at in game: shader packs, Fabulous graphics, waterfalls in Voxy's land, lone houses from close up, the game without Sodium. Without Voxy (with Sodium) sea, lake and clouds were looked at.
+
+## 3.0.2 (in progress, not released)
+
+- **Paint in Voxy's land** (`PaintedBlocks.COLOUR`): Voxy keeps block states only, not block entities, so painted houses were bare wood
+  there. The state now carries the nearest dye; blocks from before get it when they load.
+- **Painted corners are exactly an eighth of the block** (`PaintedModel`): hard edges, no gradient; a bare corner keeps the real wood.
+- **Black slits in Voxy's water** (`VoxyTint`): came from 3.0.1 leaving out the side faces; they are drawn again.
+- **Streams through small round lakes** (`TerrainModel.lake`, `RiverNet.near`): such lakes are left out. In a world explored before, one
+  can end at the edge of new land.
+- **Freeze on quitting with SeedGen** (`VoxySavingMixin`): sections handed in after Voxy's save service stopped are saved at once.
+- **Known**: thin seams between Voxy's detail levels in water, thicker in 3.0.0.
+
+### 3.0.2: checked so far (2026-12-29)
+
+- `WaterTest` (old code fails the new stream test, new code passes). RiverTest and ArchTest passed, but before the last changes.
+- In game: paint of every block in new houses and a city, coloured houses in Voxy's land, the lake gone in new land, sea; Photon and
+  Complementary packs run (the deep water look does not apply with packs).
+
+### 3.0.2: left to do
+
+1. Look at the pictures of the run without Sodium (`build/voxy/out/nosodium`); it ran, nobody looked yet.
+2. Fabulous graphics without Voxy (`game4`, already set to `graphicsMode:2`) and with Voxy (`game2`, set 2 and back to 1 after).
+3. Painter's Table with hard corners (`TV_PAINT=1 sh build/voxy/run.sh paint game2 82_at 0 ""`).
+4. Quit freeze: `TV_QUIT_AT=200` at 2300000,-3300000, 2340000,-3350000 and 2380000,-3400000. The mixin has never been tested.
+5. All unit tests, assemble, jar to `1.21.1/neoforge/terra-vasta/3.0.2/`, commit, merge into `main`, push.

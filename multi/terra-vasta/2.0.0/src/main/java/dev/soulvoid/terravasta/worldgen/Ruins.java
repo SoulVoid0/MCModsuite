@@ -124,7 +124,9 @@ public final class Ruins {
     }
 
     private static BlockState look(final BlockState[][] st, final int id, final int code, final int links) {
-        final BlockState state = id == Mat.AIR ? Blocks.AIR.defaultBlockState() : st[id][Mat.dir(code)];
+        BlockState state = id == Mat.AIR ? Blocks.AIR.defaultBlockState() : st[id][Mat.dir(code)];
+        if (Mat.painted(code))
+            state = state.setValue(dev.soulvoid.terravasta.paint.PaintedBlocks.COLOUR, CityPaint.colour(Mat.design(code)));
         return links == 0 ? state : joined(state, links);
     }
 

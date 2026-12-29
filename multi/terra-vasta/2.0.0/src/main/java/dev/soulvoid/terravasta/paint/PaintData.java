@@ -17,9 +17,11 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BannerPattern;
 
+import dev.soulvoid.terravasta.core.terrain.Mat;
+
 /**
- * How a painted block looks: the wood it was made of, a colour at each of its eight corners (they run into each other
- * across the block), what each side shows and the patterns printed on it, and how it turns when it is placed.
+ * How a painted block looks: the wood it was made of, a colour for each of its eight corners (an eighth of the
+ * block each, with hard edges), what each side shows and the patterns printed on it, and how it turns when it is placed.
  *
  * @param corners RGB per corner, {@link #BARE} where the wood shows; index: 1 = east, 2 = top, 4 = south
  * @param faces   per side, in the order of {@code Direction}: down, up, north, south, west, east. North is the front of a
@@ -121,6 +123,34 @@ public record PaintData(Block base, List<Integer> corners, List<Face> faces, Mod
         final List<Face> l = new ArrayList<>(faces);
         l.set(side, f);
         return new PaintData(base, corners, l, mode);
+    }
+
+    /** The number of the dye nearest to a paint, plus one; 0 if most of the wood shows. */
+    public static int colour(final List<Integer> corners) {
+        int r = 0, g = 0, b = 0, n = 0;
+        for (final int c : corners)
+            if (c != BARE) {
+                r += c >> 16 & 255;
+                g += c >> 8 & 255;
+                b += c & 255;
+                n++;
+            }
+        if (n <= 4)
+            return 0;
+        int best = 0, off = Integer.MAX_VALUE;
+        for (int i = 0; i < Mat.DYES.length; i++) {
+            final int dr = r / n - (Mat.DYES[i] >> 16 & 255), dg = g / n - (Mat.DYES[i] >> 8 & 255), db = b / n - (Mat.DYES[i] & 255);
+            final int d = dr * dr + dg * dg + db * db;
+            if (d < off) {
+                off = d;
+                best = i + 1;
+            }
+        }
+        return best;
+    }
+
+    public int colour() {
+        return colour(corners);
     }
 
     /** The colours mixed the way leather armour mixes its dyes: the mean, as bright as the paints were on average. */

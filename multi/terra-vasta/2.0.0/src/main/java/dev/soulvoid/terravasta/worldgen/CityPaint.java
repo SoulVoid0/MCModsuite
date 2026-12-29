@@ -49,16 +49,29 @@ final class CityPaint {
         return t;
     }
 
+    private static List<Integer> corners(final int design) {
+        final int a = Mat.DYES[design & 15], low = (design >> 10 & 3) == Mat.FADED ? PaintData.mix(a, Mat.DYES[design >> 4 & 15]) : a;
+        final List<Integer> c = new ArrayList<>(8); // faded: the lower half of each block is mixed with another colour
+        for (int i = 0; i < 8; i++)
+            c.add((i & 2) == 0 ? low : a);
+        return c;
+    }
+
+    private static final byte[] COLOURS = new byte[4096];
+
+    static {
+        for (int i = 0; i < COLOURS.length; i++)
+            COLOURS[i] = (byte) PaintData.colour(corners(i));
+    }
+
+    /** The colour of a design as the block state has it ({@code PaintedBlocks.COLOUR}). */
+    static int colour(final int design) {
+        return COLOURS[design];
+    }
+
     private static PaintData paint(final RegistryAccess access, final int design) {
-        final int a = Mat.DYES[design & 15], b = Mat.DYES[design >> 4 & 15], how = design >> 10 & 3;
-        PaintData p = new PaintData(WOODS[design >> 8 & 3], PaintData.PLAIN.corners(), PaintData.PLAIN.faces(), PaintData.Mode.TURNS).withAll(a);
-        if (how == Mat.FADED) { // each board runs from one colour into the other
-            final List<Integer> c = new ArrayList<>(p.corners());
-            for (int i = 0; i < 8; i++)
-                if ((i & 2) == 0)
-                    c.set(i, PaintData.mix(a, b));
-            p = new PaintData(p.base(), c, p.faces(), p.mode());
-        }
+        final int b = Mat.DYES[design >> 4 & 15], how = design >> 10 & 3;
+        PaintData p = new PaintData(WOODS[design >> 8 & 3], corners(design), PaintData.PLAIN.faces(), PaintData.Mode.TURNS);
         if (how == Mat.PAPERED) // painted boards outside, wallpaper in the rooms behind them
             p = p.withFace(Direction.SOUTH.get3DDataValue(), printed(access, PAPERS.get(design & 3), b));
         if (how == Mat.PATTERNED)

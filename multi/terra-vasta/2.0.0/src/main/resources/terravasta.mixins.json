@@ -100,6 +100,7 @@
     "compat.VoxyFinishMixin",
     "compat.VoxyColourMixin",
     "compat.VoxyCloseMixin",
+    "compat.VoxySavingMixin",
     "client.LevelLoadingScreenMixin",
     "client.FogRendererMixin",
     "client.ClientChunkDirtyMixin",

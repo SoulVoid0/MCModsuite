@@ -465,6 +465,12 @@ final class PlanetTerrain {
         return ci >= 0 && civ(ci).occupied(x, z, margin, cell == 0);
     }
 
+    /** Whether a river of the continent comes within {@code r} of (x, z). */
+    boolean riverNear(final int continent, final int x, final int z, final float r) {
+        final RiverNet n = continent < 0 || continent >= nets.length ? null : nets[continent];
+        return n != null && n.near(x, z, r);
+    }
+
     /** See {@link TerrainModel#farRoad}. */
     float farRoad(final int x, final int z, final int cell) {
         final int ci = owner(x, z);

@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
@@ -38,6 +39,12 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** The blocks that come out of the painter's table. Their paint is in a {@link PaintedBlockEntity}. */
 public final class PaintedBlocks {
+
+    /**
+     * The dye nearest to the paint ({@link PaintData#colour}), 0 for none. What draws a block without its block entity shows
+     * this: Voxy knows only block states, and painted houses were bare wood in its land.
+     */
+    public static final IntegerProperty COLOUR = IntegerProperty.create("colour", 0, 16);
 
     /** A block that carries paint. */
     public interface Painted extends EntityBlock {
@@ -78,7 +85,7 @@ public final class PaintedBlocks {
 
         @Override
         protected void createBlockStateDefinition(final StateDefinition.Builder<Block, BlockState> b) {
-            b.add(FACING);
+            b.add(FACING, COLOUR);
         }
 
         @Override
@@ -127,7 +134,7 @@ public final class PaintedBlocks {
         @Override
         protected void createBlockStateDefinition(final StateDefinition.Builder<Block, BlockState> b) {
             super.createBlockStateDefinition(b);
-            b.add(FACING);
+            b.add(FACING, COLOUR);
         }
 
         @Override
@@ -169,6 +176,12 @@ public final class PaintedBlocks {
         }
 
         @Override
+        protected void createBlockStateDefinition(final StateDefinition.Builder<Block, BlockState> b) {
+            super.createBlockStateDefinition(b);
+            b.add(COLOUR);
+        }
+
+        @Override
         public Woods.Shape shape() {
             return Woods.Shape.STAIRS;
         }
@@ -195,7 +208,7 @@ public final class PaintedBlocks {
 
         @Override
         protected void createBlockStateDefinition(final StateDefinition.Builder<Block, BlockState> b) {
-            b.add(FACING, WATERLOGGED);
+            b.add(FACING, WATERLOGGED, COLOUR);
         }
 
         BlockState wet(final BlockState s, final BlockPlaceContext ctx) {
@@ -353,6 +366,12 @@ public final class PaintedBlocks {
     public static final class PaintedItem extends BlockItem {
         public PaintedItem(final Block b, final Properties p) {
             super(b, p);
+        }
+
+        @Override
+        protected BlockState getPlacementState(final BlockPlaceContext ctx) {
+            final BlockState s = super.getPlacementState(ctx);
+            return s == null ? null : s.setValue(COLOUR, paint(ctx.getItemInHand()).colour());
         }
 
         @Override

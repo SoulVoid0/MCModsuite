@@ -34,8 +34,24 @@ public final class PaintedBlockEntity extends BlockEntity {
     public void paint(final PaintData p) {
         paint = p;
         setChanged();
-        if (level != null && !level.isClientSide())
+        if (level != null && !level.isClientSide()) {
+            colour();
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
+    }
+
+    /** Blocks from before 3.0.2 do not have their colour in the block state yet. */
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level != null && !level.isClientSide())
+            colour();
+    }
+
+    private void colour() {
+        final BlockState s = getBlockState();
+        if (s.hasProperty(PaintedBlocks.COLOUR) && s.getValue(PaintedBlocks.COLOUR) != paint.colour())
+            level.setBlock(worldPosition, s.setValue(PaintedBlocks.COLOUR, paint.colour()), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
     }
 
     @Override
