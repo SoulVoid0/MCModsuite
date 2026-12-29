@@ -4,6 +4,7 @@ in vec2 vUv;
 out vec4 oColor;
 uniform sampler2D uScene;        // copy of the frame
 uniform sampler2D uSceneDepth;   // vanilla depth
+uniform sampler2D uWaterDepth;   // the same with the water, which Fabulous graphics keep apart
 uniform sampler2D uLodDepthTex;  // far terrain log depth
 uniform sampler2D uCloudDist;    // cloud distance (0 = none)
 uniform sampler2D uCloudColor;   // clouds: colour times alpha, alpha
@@ -28,7 +29,8 @@ bool isSky(vec2 uv) {
 
 void main() {
     vec3 col = texture(uScene, vUv).rgb;
-    float d = texture(uSceneDepth, vUv).r;
+    float d = texture(uSceneDepth, vUv).r, dw = texture(uWaterDepth, vUv).r;
+    d = uDepthMode.x > 0.5 ? max(d, dw) : min(d, dw);
     vec4 vdir4 = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
     vec3 viewDir = normalize((uInvView * vec4(normalize(vdir4.xyz / vdir4.w), 0.0)).xyz);
 

@@ -12,6 +12,7 @@ uniform mat4 uInvProj;
 uniform mat4 uInvView;
 uniform vec2 uPixel;             // a pixel's width and height in uv
 uniform float uPixelAngle;       // and its height as seen from one block away
+uniform int uLayer;              // 1: the water is in a layer of its own (Fabulous graphics), its colour times its alpha
 out vec4 oColor;
 
 const float ALPHA = 0.706;       // of vanilla's water
@@ -35,7 +36,15 @@ void main() {
 
     float through = tv_vanillaSky(d0) ? 1e4 : max(length(place(vUv, d0)) - z, 0.0);
     float clear = exp(-through / 9.0);
+    float dim = mix(0.85, 1.0, exp(-through / 25.0));
+    if (uLayer == 1) {
+        vec4 own = texture(uAfter, vUv);
+        if (own.a <= 0.0) discard;
+        float a = 1.0 - clear * (1.0 - own.a);
+        oColor = vec4(min(own.rgb / own.a, 1.0) * mix(dim, 1.0, clear) * a, a);
+        return;
+    }
     vec3 after = texture(uAfter, vUv).rgb, before = texture(uBefore, vUv).rgb;
-    vec3 water = clamp((after - (1.0 - ALPHA) * before) / ALPHA, 0.0, 1.0) * mix(0.85, 1.0, exp(-through / 25.0));
+    vec3 water = clamp((after - (1.0 - ALPHA) * before) / ALPHA, 0.0, 1.0) * dim;
     oColor = vec4(mix(water, after, clear), 1.0);
 }

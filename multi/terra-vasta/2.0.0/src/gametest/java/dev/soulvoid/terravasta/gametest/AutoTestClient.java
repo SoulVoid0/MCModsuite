@@ -1098,6 +1098,14 @@ public final class AutoTestClient {
 
     /** 2.5 scenes: a big lake by day, at dusk and by night from its shore, its life, and a fast flight over new land. */
     private static void planLakes(final TerrainModel m, final int sx, final int sz) {
+        int spot = 0;
+        for (final String at : System.getenv().getOrDefault("TV_AT", "").split(";")) { // x,z,yaw,pitch,height over the ground; and the next place
+            final double[] a = at.isEmpty() ? new double[0] : java.util.Arrays.stream(at.split(",")).mapToDouble(Double::parseDouble).toArray();
+            if (a.length == 5)
+                SCENES.add(new Scene("82_at" + (spot++ == 0 ? "" : "_" + spot), "time set 6000", new int[] {(int) a[0], (int) a[1]}, (float) a[2], (float) a[3], a[4], false));
+        }
+        if ("82_at".equals(System.getenv("TV_SCENES")))
+            return; // only the given places: no search for a lake
         if (System.getenv("TV_SCENES").contains("86"))
             planFalls(m, sx, sz);
         final int step = 192;
@@ -1138,12 +1146,6 @@ public final class AutoTestClient {
         SCENES.add(new Scene("81_night", "time set 18000", high, -90f, 12f, 70, false));
         SCENES.add(new Scene("81_night_land", "time set 18000", high, 90f, 12f, 70, false));
         SCENES.add(new Scene("81_day_land", "time set 6000", high, 90f, 12f, 70, false));
-        int spot = 0;
-        for (final String at : System.getenv().getOrDefault("TV_AT", "").split(";")) { // x,z,yaw,pitch,height over the ground; and the next place
-            final double[] a = at.isEmpty() ? new double[0] : java.util.Arrays.stream(at.split(",")).mapToDouble(Double::parseDouble).toArray();
-            if (a.length == 5)
-                SCENES.add(new Scene("82_at" + (spot++ == 0 ? "" : "_" + spot), "time set 6000", new int[] {(int) a[0], (int) a[1]}, (float) a[2], (float) a[3], a[4], false));
-        }
         SCENES.add(new Scene("82_villages", "time set 6000", back, 90f, 12f, 40, false));
         final int[] from = {shore[0] - 9000, shore[1] - 5000};
         float top = 0;

@@ -402,27 +402,26 @@ The terrain changes, so 2.2.0 needs a new world.
   over the clouds. New scenes `85_*`. In a new part of a city 22,157 painted blocks round three places, all with their paint.
 - Not looked at in game: shader packs, Fabulous graphics, waterfalls in Voxy's land, lone houses from close up, the game without Sodium. Without Voxy (with Sodium) sea, lake and clouds were looked at.
 
-## 3.0.2 (in progress, not released)
+## 3.0.2: hard paint corners, painted houses with Voxy, water, quitting
 
+- **Painted corners are exactly an eighth of the block** (`PaintedModel`): hard edges, no gradient; a bare corner keeps the real wood.
 - **Paint in Voxy's land** (`PaintedBlocks.COLOUR`): Voxy keeps block states only, not block entities, so painted houses were bare wood
   there. The state now carries the nearest dye; blocks from before get it when they load.
-- **Painted corners are exactly an eighth of the block** (`PaintedModel`): hard edges, no gradient; a bare corner keeps the real wood.
 - **Black slits in Voxy's water** (`VoxyTint`): came from 3.0.1 leaving out the side faces; they are drawn again.
+- **Deep water with Fabulous graphics** (`TvRenderer.waterLayer`, `water.fsh`, `post.fsh`): the game keeps water in a layer of its own
+  there, so the floor stayed in sight. It is now faded in that layer, and shadows and haze take the water's depth, not the floor's.
 - **Streams through small round lakes** (`TerrainModel.lake`, `RiverNet.near`): such lakes are left out. In a world explored before, one
   can end at the edge of new land.
 - **Freeze on quitting with SeedGen** (`VoxySavingMixin`): sections handed in after Voxy's save service stopped are saved at once.
-- **Known**: thin seams between Voxy's detail levels in water, thicker in 3.0.0.
+- **Known**: thin dark lines in the sea where Voxy's detail levels meet (thicker in 3.0.0). Quitting while SeedGen lays out land can take
+  about 30 s, until it has finished what it had begun. With shader packs the deep water look does not apply.
 
-### 3.0.2: checked so far (2026-12-29)
+### 3.0.2: checks (2026-12-29)
 
-- `WaterTest` (old code fails the new stream test, new code passes). RiverTest and ArchTest passed, but before the last changes.
-- In game: paint of every block in new houses and a city, coloured houses in Voxy's land, the lake gone in new land, sea; Photon and
-  Complementary packs run (the deep water look does not apply with packs).
-
-### 3.0.2: left to do
-
-1. Look at the pictures of the run without Sodium (`build/voxy/out/nosodium`); it ran, nobody looked yet.
-2. Fabulous graphics without Voxy (`game4`, already set to `graphicsMode:2`) and with Voxy (`game2`, set 2 and back to 1 after).
-3. Painter's Table with hard corners (`TV_PAINT=1 sh build/voxy/run.sh paint game2 82_at 0 ""`).
-4. Quit freeze: `TV_QUIT_AT=200` at 2300000,-3300000, 2340000,-3350000 and 2380000,-3400000. The mixin has never been tested.
-5. All unit tests, assemble, jar to `1.21.1/neoforge/terra-vasta/3.0.2/`, commit, merge into `main`, push.
+- All unit tests, among them the new `WaterTest.noStreamsThroughSmallLakes` (fails with the old code). They ran before the Fabulous
+  water change, which touches drawing only.
+- In game, NeoForge 1.21.1: Painter's Table from bucket to upright stairs; painted houses and a city, near and in Voxy's land; sea and
+  clouds without Sodium, with Fabulous graphics with and without Voxy, and with Photon and Complementary.
+- Quitting early at three new places: two closed cleanly, one of them with 6,476 late sections, the case that froze before. The third
+  run ended in an error of the test code before it could quit.
+- Not looked at in game: waterfalls in Voxy's land, deep lakes from under water with Fabulous graphics.
